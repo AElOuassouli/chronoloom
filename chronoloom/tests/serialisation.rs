@@ -296,8 +296,8 @@ fn record(random: &mut Random) -> Value {
 }
 
 /// A system with a stream of every shape and value type, metadata, a schema,
-/// and processors of every kind: a transform, derived streams and a family
-/// per entity.
+/// and processors of every kind: derived points, derived timelines and a
+/// family per entity.
 fn full_system(random: &mut Random) -> StreamSystem {
     let mut system = StreamSystem::new();
     let at = |random: &mut Random| random.between(DOMAIN_START, DOMAIN_END);
@@ -373,8 +373,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
         ("x", Schema::optional(Schema::Float)),
         ("note", Schema::optional(Schema::Text)),
     ]);
-    // The schema is set before or after a transform of the stream, which
-    // keeps it with the recorded data.
+    // The schema is set before or after a processor reads the stream.
     let schema_first = random.chance(1, 2);
     let with_schema = random.chance(2, 3);
     if with_schema && schema_first {
@@ -387,17 +386,19 @@ fn full_system(random: &mut Random) -> StreamSystem {
             Condition::NotEquals(Value::Integer(99)),
         ));
         system
-            .add_processor(Processor::new("record", kept))
+            .add_processor(Processor::new("record.kept", kept))
             .unwrap();
     }
     if with_schema && !schema_first {
         system.set_schema("record", schema).unwrap();
     }
 
-    // The processors read what is above, a transform before its readers.
+    // The processors read what is above.
     if random.chance(2, 3) {
         let kept = Events::Matching(Pattern::new("count", Condition::Less(3_i64)));
-        system.add_processor(Processor::new("count", kept)).unwrap();
+        system
+            .add_processor(Processor::new("count.kept", kept))
+            .unwrap();
     }
     if random.chance(2, 3) {
         let busy = Formula::state("up").or(Formula::state("shifted"));
@@ -444,7 +445,6 @@ fn random_systems_round_trip_losslessly() {
         for key in system.keys() {
             let key = key.as_str();
             assert_eq!(loaded.get(key), system.get(key), "{key}");
-            assert_eq!(loaded.raw(key), system.raw(key), "{key}");
             assert_eq!(loaded.schema(key), system.schema(key), "{key}");
             assert_eq!(loaded.entity(key), system.entity(key), "{key}");
             assert_eq!(loaded.is_derived(key), system.is_derived(key), "{key}");
@@ -511,7 +511,7 @@ fn a_slice_loads_with_the_derived_streams_of_its_own_streams() {
     // again over the streams the slice holds.
     let loaded = round_trip(&slice);
     assert_ne!(loaded, slice);
-    assert_eq!(loaded.raw("motion"), slice.raw("motion"));
+    assert_eq!(loaded.get("motion"), slice.get("motion"));
     assert_eq!(loaded.processors(), slice.processors());
     assert!(loaded.intervals("presence").unwrap().is_empty());
     assert_eq!(round_trip(&loaded), loaded);
@@ -611,34 +611,45 @@ fn a_system_document_has_a_stable_shape() {
 }
 
 #[test]
-fn a_transformed_stream_is_saved_as_it_was_recorded() {
+fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() {
     let mut system = StreamSystem::new();
     system
         .insert_stream(
-            "count",
+            "motion",
             TimePointSequence::from_events(
-                "count",
-                vec![TimePointEvent::new(1, 1_i64), TimePointEvent::new(2, 9_i64)],
+                "motion",
+                vec![
+                    TimePointEvent::new(1, "start".to_owned()),
+                    TimePointEvent::new(2, "noise".to_owned()),
+                    TimePointEvent::new(3, "end".to_owned()),
+                ],
             ),
         )
         .unwrap();
-    let kept = Events::Matching(Pattern::new("count", Condition::Less(5_i64)));
-    system.add_processor(Processor::new("count", kept)).unwrap();
-    assert_eq!(system.points::<i64>("count").unwrap().len(), 1);
+    let clean = Events::Matching(Pattern::new(
+        "motion",
+        Condition::NotEquals("noise".to_owned()),
+    ));
+    system
+        .add_processor(Processor::new("motion.clean", clean))
+        .unwrap();
 
+    // Only the recorded stream is saved, noise included.
     let saved = serde_json::to_value(&system).unwrap();
+    let streams = saved["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 1);
+    assert_eq!(streams[0]["key"], "motion");
     assert_eq!(
-        saved["streams"][0]["sequence"]["events"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
+        streams[0]["sequence"]["events"].as_array().unwrap().len(),
+        3
     );
 
     let loaded: StreamSystem = round_trip(&system);
-    assert_eq!(loaded.points::<i64>("count").unwrap().len(), 1);
-    assert_eq!(loaded.raw("count"), system.raw("count"));
-    assert_eq!(loaded.transforms("count").len(), 1);
+    assert_eq!(loaded, system);
+    assert_eq!(loaded.points::<String>("motion").unwrap().len(), 3);
+    assert_eq!(loaded.get("motion.clean"), system.get("motion.clean"));
+    assert_eq!(loaded.points::<String>("motion.clean").unwrap().len(), 2);
+    assert!(loaded.is_derived("motion.clean"));
 }
 
 #[test]
@@ -818,8 +829,7 @@ fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
     );
     assert!(refusal::<StreamSystem>(&wrong_shape).contains("`out`"));
 
-    // A processor that writes a stream the system already holds, without
-    // reading it, is not a transform.
+    // A processor that writes a stream the system already holds.
     let taken = system_of(
         streams.clone(),
         vec![rules("up", json!({"state": {"state": "first"}}))],
@@ -1059,9 +1069,9 @@ fn processor_of(output: &str, formula: Json) -> Json {
 }
 
 #[test]
-fn a_processor_that_reads_its_own_output_is_a_transform_and_loads() {
-    let transform: Processor = load(&processor_of("a", json!({"state": {"state": "a"}}))).unwrap();
-    assert!(transform.check().is_ok());
+fn a_processor_that_reads_its_own_output_is_a_cycle_and_is_refused() {
+    let message = refusal::<Processor>(&processor_of("a", json!({"state": {"state": "a"}})));
+    assert!(message.contains("circle"), "{message}");
 
     let chain: Processor = load(&processor_of("a", json!({"state": {"state": "b"}}))).unwrap();
     assert!(chain.check().is_ok());

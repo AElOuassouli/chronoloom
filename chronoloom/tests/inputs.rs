@@ -184,23 +184,31 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
 }
 
 #[test]
-fn a_transform_is_a_valid_processor() {
-    // Reading its own output, declared or not, is what a transform does.
+fn reading_its_own_output_is_a_cycle_declared_or_not() {
+    let cycle = || ProcessError::Cycle {
+        keys: vec!["a".into()],
+    };
     let plain = Processor::new("a", Formula::state("a"));
-    assert_eq!(plain.validate(), Ok(()));
-    assert_eq!(plain.check(), Ok(()));
+    assert_eq!(plain.validate(), Err(vec![cycle()]));
+    assert_eq!(plain.check(), Err(cycle()));
 
+    // Declaring the output as an input is a dead declaration on top.
     let with_declaration = declared("a", Formula::state("a")).with_input("a", Input::Timeline);
-    assert_eq!(with_declaration.validate(), Ok(()));
-    assert_eq!(with_declaration.check(), Ok(()));
+    assert_eq!(
+        with_declaration.validate(),
+        Err(vec![
+            cycle(),
+            ProcessError::InputIsOutput { key: "a".into() }
+        ])
+    );
+    assert_eq!(with_declaration.check(), Err(cycle()));
 
-    // Its other reads are still checked, and agree with `check`.
+    // Its other reads are still checked, after the cycle.
     let processor = declared("a", Formula::state("a").or(Formula::state("nowhere")));
     let problems = processor.validate().unwrap_err();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0], cycle());
     assert_eq!(Err(problems[0].clone()), processor.check());
-    assert!(problems
-        .iter()
-        .all(|problem| !matches!(problem, ProcessError::Cycle { .. })));
 }
 
 #[test]
@@ -381,12 +389,18 @@ fn evaluating_a_processor_once_names_a_missing_or_shadowed_input() {
 
     let shadowed =
         Processor::new("door", Formula::state("door")).with_input("door", Input::Timeline);
-    assert!(shadowed.evaluate(&system).is_ok());
+    assert_eq!(
+        shadowed.evaluate(&system),
+        Err(ProcessError::InputIsOutput { key: "door".into() })
+    );
 
-    // Reading its own output is a transform: evaluated over the stream.
-    assert!(Processor::new("door", Formula::state("door"))
-        .evaluate(&system)
-        .is_ok());
+    // Reading its own output is a cycle, even over a stream of that key.
+    assert_eq!(
+        Processor::new("door", Formula::state("door")).evaluate(&system),
+        Err(ProcessError::Cycle {
+            keys: vec!["door".into()]
+        })
+    );
 
     // Without declarations the recipe alone is evaluated, and an unread key is an error of the recipe.
     assert!(Processor::new("open", Formula::state("door"))

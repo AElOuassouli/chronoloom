@@ -18,8 +18,8 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 
 The document goes from the parts to the whole: events and sequences, the
 algebra on timelines, what was observed, streams and the processors that derive
-one from another, record values and one timeline per entity, transforms, the
-batch mode of a `StreamSystem`, and saving and loading.
+one from another, record values and one timeline per entity, cleaning a
+stream, the batch mode of a `StreamSystem`, and saving and loading.
 
 ## Primitives
 
@@ -373,8 +373,8 @@ assert_eq!(spans, [(10, 15), (30, 33)]);
 A formula may name the key of the output of another processor, and then reads
 that output. A processor reads only what the system already holds, so the
 processors are added in the order they depend on each other. A formula reading
-its own output transforms that stream (see Transforms), and
-a per-entity output reading its own members is `ProcessError::Cycle`.
+its own output, or a per-entity output reading its own members, is
+`ProcessError::Cycle`.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -401,9 +401,9 @@ room.add_processor(Processor::new(
 )).unwrap();
 assert_eq!(room.intervals("occupied").unwrap().len(), 2);
 
-// A formula reading its own output transforms that stream, so it needs one.
+// A formula reading its own output is a cycle.
 let rewriting = Processor::new("loop", Formula::state("loop"));
-assert!(rewriting.check().is_ok());
+assert!(rewriting.check().is_err());
 assert!(StreamSystem::new().add_processor(rewriting).is_err());
 ```
 
@@ -761,24 +761,13 @@ starting ones at one instant so that a hand-over counts once. Within a fully kno
 extent, the durations of the entities add up to the count times the duration it
 held.
 
-## Transforms
+## Cleaning a stream
 
-In a `StreamSystem` (see Batch mode), a processor whose output key is a stream it reads rewrites that stream, instead
-of deriving a new one: it cleans, filters or projects it. The stream reads as
-its last version (`get`, `points`, `intervals`) while `raw` gives the recorded
-data, and recording into it records into that data, after which the transforms
-run again. Several transforms of one stream chain in the order they are added,
-each reading the version before it, and every other processor reads the last
-version, so a transform is added before the processors that read its stream.
-A transform keeps the shape of the stream, points as points and a timeline as a
-timeline (the value type may change, as a projection does); anything else is
-`ProcessError::TransformShape`. `transforms(key)` lists the chain, and
-`remove_processor` takes the last transform of a stream away, as long as no
-processor reads the stream. The system does not track which version each reader
-reads: a transform is refused (`UpdateError::Read`) once another processor reads
-the stream, and a transform in the middle of a chain cannot be removed on its
-own. `producer(key)` gives the processor that derives a stream, or the last
-transform of a transformed one.
+A recorded stream always stays as it was recorded: no processor rewrites it,
+and a processor reading its own output is `ProcessError::Cycle`. Cleaning,
+filtering or projecting a stream is a processor writing a new derived stream,
+such as `motion.clean`, which follows every update of `motion` like any other
+derived stream (see Batch mode).
 
 ```rust
 use chronoloom::{Condition, Events, Pattern, Processor, StreamSystem};
@@ -787,7 +776,7 @@ use chronoloom::{TimePointEvent, TimePointSequence, Update};
 let mut room = StreamSystem::new();
 room.insert_stream("motion", TimePointSequence::<&str>::new("motion")).unwrap();
 room.add_processor(Processor::new(
-    "motion",
+    "motion.clean",
     Events::Matching(Pattern::new("motion", Condition::NotEquals("noise"))),
 )).unwrap();
 
@@ -795,8 +784,8 @@ let mut update = Update::new();
 update.points("motion", [TimePointEvent::new(1, "noise"), TimePointEvent::new(2, "start")]);
 room.update(update).unwrap();
 
-assert_eq!(room.points::<&str>("motion").unwrap().len(), 1);
-assert_eq!(room.raw("motion").unwrap().len(), 2);
+assert_eq!(room.points::<&str>("motion").unwrap().len(), 2);
+assert_eq!(room.points::<&str>("motion.clean").unwrap().len(), 1);
 ```
 
 ## Batch mode
@@ -854,8 +843,8 @@ run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
 documents that start with a format version, `{ "format": 1, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
-A system is saved as its recorded streams (key, data, metadata and schema, a
-transformed stream as it was recorded) and its processors, with
+A system is saved as its recorded streams (key, data, metadata and schema) and
+its processors, with
 `"mode": "batch"`. The derived streams are not saved: loading adds the
 processors in order, which evaluates them again over the saved streams, and the
 metadata of a derived stream is not kept. A `slice` of a system holds derived streams that are not what the processors

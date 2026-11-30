@@ -23,22 +23,10 @@ use super::pipeline::Pipeline;
 ///   processor that reads its output, if that output changed, so a derived stream never goes stale.
 ///   Recording into one is [`UpdateError::Derived`].
 ///
-/// A processor may also rewrite a stream instead of deriving a new one: when
-/// its output key is a stream it reads, it is a **transform** of that stream
-/// (it cleans, filters or projects it). The stream then reads as its last
-/// version, [`raw`](StreamSystem::raw) gives the recorded data, and recording
-/// into it records into that data, after which the transforms run again.
-/// Transforms of one stream chain in the order they are added, each reading
-/// the version before it; every other processor reads the last version, so a
-/// transform is added before the processors that read its stream
-/// ([`UpdateError::Read`] otherwise). A transform keeps the shape of the
-/// stream, points as points and a timeline as a timeline, though the value
-/// type may change. [`transforms`](StreamSystem::transforms) lists the chain.
-/// The system does not track which version each reader reads: a later
-/// transform is refused once a processor reads the stream, and
-/// [`remove_processor`](StreamSystem::remove_processor) takes only the last
-/// transform away. [`producer`](StreamSystem::producer) gives the last
-/// transform, [`transforms`](StreamSystem::transforms) the whole chain.
+/// A recorded stream always stays as it was recorded: no processor rewrites
+/// it. Cleaning a stream is a processor writing a new derived stream, such as
+/// `motion.clean`, which then follows every change to `motion`; a processor
+/// reading its own output is a cycle ([`ProcessError::Cycle`]).
 ///
 /// Reading is the same for all: [`get`](StreamSystem::get),
 /// [`points`](StreamSystem::points) and [`intervals`](StreamSystem::intervals)
@@ -107,15 +95,12 @@ use super::pipeline::Pipeline;
 ///
 /// [`Report`]: super::Report
 /// [`UpdateError::Derived`]: super::UpdateError::Derived
-/// [`UpdateError::Read`]: super::UpdateError::Read
+/// [`ProcessError::Cycle`]: crate::processing::ProcessError::Cycle
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// Streams and derived streams together, so that a processor reads both
     /// the same way.
     pub(super) members: Store,
-    /// The recorded data of the streams that transforms rewrite: their
-    /// `members` entry holds the last version.
-    pub(super) raw: Store,
     /// The processors, each after what it reads.
     pub(super) pipeline: Pipeline,
 }

@@ -117,9 +117,8 @@
 //! streams are read-only and follow every change: an
 //! [`update`](StreamSystem::update) records into the streams, all or nothing,
 //! and evaluates again the processors that read what changed, and no others,
-//! returning a [`Report`]. A processor whose output is a stream it reads is a
-//! transform: it rewrites that stream, and the transforms of one stream chain
-//! in the order they are added.
+//! returning a [`Report`]. A recorded stream is never rewritten: cleaning one
+//! is a processor writing a new derived stream.
 //!
 //! # Saving and loading
 //!

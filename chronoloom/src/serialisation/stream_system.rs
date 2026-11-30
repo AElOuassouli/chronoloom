@@ -103,8 +103,7 @@ struct SystemBodyRef<'a> {
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the recorded data of the streams, so that a transformed stream is
-    /// saved as it was recorded, and the processors, which give the rest back.
+    /// Saves the streams and the processors, which give the rest back.
     /// A derived stream is not saved, nor is its metadata, and loading
     /// evaluates the processors again over the saved streams: a system whose
     /// derived streams differ from that, a slice, loads with the others.
@@ -117,7 +116,7 @@ impl Serialize for StreamSystem {
         let streams = self
             .streams()
             .map(|key| {
-                let recorded = self.raw(key.as_str()).expect("a stream has recorded data");
+                let recorded = self.get(key.as_str()).expect("every stream key is held");
                 Ok(StreamRef {
                     key,
                     sequence: SequenceRef::of(key, recorded).map_err(ser::Error::custom)?,

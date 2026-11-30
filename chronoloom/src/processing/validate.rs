@@ -252,9 +252,7 @@ fn check_read(read: &Read<'_>, input: &Input) -> Option<ProcessError> {
 
 /// Every problem `processor` has on its own, without a system, in a stable
 /// order (see [`Processor`] for what is checked and in what order), or only the
-/// first when `stop_at_first` is set. A transform reads its own output on
-/// purpose: that is neither a cycle nor a dead declaration, and a read of it is
-/// checked as any input.
+/// first when `stop_at_first` is set.
 ///
 /// # Errors
 ///
@@ -263,33 +261,30 @@ pub(crate) fn problems(
     processor: &Processor,
     stop_at_first: bool,
 ) -> Result<(), Vec<ProcessError>> {
-    let transform = processor.is_transform();
     let output = processor.output();
     let recipe = processor.recipe();
     let per_entity = matches!(recipe, Recipe::PerEntity { .. });
     let mut problems = Vec::new();
 
-    if !transform {
-        let mut read = Vec::new();
-        recipe.read_keys(&mut read);
-        let cyclic = read.into_iter().any(|key| {
-            if per_entity {
-                group::is_under(key, output)
-            } else {
-                key == output
-            }
+    let mut read = Vec::new();
+    recipe.read_keys(&mut read);
+    let cyclic = read.into_iter().any(|key| {
+        if per_entity {
+            group::is_under(key, output)
+        } else {
+            key == output
+        }
+    });
+    if cyclic {
+        problems.push(ProcessError::Cycle {
+            keys: vec![output.clone()],
         });
-        if cyclic {
-            problems.push(ProcessError::Cycle {
-                keys: vec![output.clone()],
-            });
-            if stop_at_first {
-                return Err(problems);
-            }
+        if stop_at_first {
+            return Err(problems);
         }
     }
     for key in processor.declared_inputs().keys() {
-        if !transform && key == output {
+        if key == output {
             problems.push(ProcessError::InputIsOutput { key: key.clone() });
             if stop_at_first {
                 return Err(problems);
@@ -299,7 +294,7 @@ pub(crate) fn problems(
 
     for read in output_reads(recipe) {
         let key = read.key();
-        let own = (!transform && output == key) || (per_entity && group::is_under(key, output));
+        let own = output == key || (per_entity && group::is_under(key, output));
         if own {
             continue;
         }

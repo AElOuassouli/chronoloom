@@ -3,29 +3,17 @@
 ## Added
 
 - `StreamSystem` is a `serde` document, `{ "format": 1, "mode": "batch",
-  metadata, streams, processors }`: the recorded streams (a transformed stream
-  as it was recorded) with their metadata and schema, and the processors in
-  order. Derived streams are not stored but evaluated again on load over the
+  metadata, streams, processors }`: the recorded streams with their metadata
+  and schema, and the processors in order. Derived streams are not stored but evaluated again on load over the
   saved streams, so a `slice`, whose derived streams are not what the
   processors give over its own streams, loads with different ones. A processor
   that fails over the streams is the error of the load, and a document whose
   `mode` is not `"batch"` is refused.
-- Transformed streams in a `StreamSystem`: a processor whose output key is a
-  stream it reads rewrites that stream, and several chain in the order they are
-  added. `get` gives the last version and every other processor reads it;
-  `StreamSystem::raw` gives the recorded data, which updates record into;
-  `transforms` lists the chain and `is_transformed` tells. A transform that
-  changes the shape of its stream is `ProcessError::TransformShape`, and one
-  added after a processor reads the stream is `UpdateError::Read`.
-  `remove_processor` takes the last transform of a stream away, and `producer`
-  gives the last transform of a transformed stream. The version each reader
-  reads is not tracked.
 - `Processor::evaluate`, the output of a processor over a `StreamSystem`, once:
   nothing is stored and the system is not changed. It refuses what
-  `add_processor` would refuse on its own (a per-entity output reading a member
-  under it), evaluates a transform over the last version of its stream, and
-  holds the system to the declared inputs. `Processor::validate` and `check`
-  accept a transform.
+  `add_processor` would refuse on its own (a processor reading its own output,
+  or a per-entity output reading a member under it, as `ProcessError::Cycle`),
+  and holds the system to the declared inputs.
 - `StreamSystem::len` and `StreamSystem::is_empty`, the number of streams and
   derived streams it holds.
 - `Report::evaluated`, the outputs of the processors a change evaluated again,

@@ -130,43 +130,26 @@ impl Processor {
     }
 
     /// The sequence the recipe denotes over the members of `system`, once:
-    /// nothing is stored, and the system is not changed. A transform is
-    /// evaluated over the last version of the stream it rewrites.
+    /// nothing is stored, and the system is not changed.
     ///
     /// # Errors
     ///
     /// The first declared input the system does not satisfy, in key order;
-    /// [`ProcessError::Cycle`] for a per-entity processor reading a member
-    /// under its output, as adding it to a stream system would refuse;
+    /// [`ProcessError::Cycle`] for a processor reading its own output (or, for
+    /// a per-entity one, a member under it), as adding it to a stream system
+    /// would refuse;
     /// otherwise the first [`ProcessError`] the recipe meets. For a per-entity
     /// output that is
     /// [`ProcessError::SeveralMembers`], as it has no single sequence (add its
     /// processor to a stream system).
     pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
-        let transform = self.is_transform();
-        processing::check_declared(
-            &self.declared,
-            |key| !transform && key == &self.output,
-            system.members(),
-        )?;
-        if !transform && self.inputs().into_iter().any(|key| writes(self, key)) {
+        processing::check_declared(&self.declared, |key| key == &self.output, system.members())?;
+        if self.inputs().into_iter().any(|key| writes(self, key)) {
             return Err(ProcessError::Cycle {
                 keys: vec![self.output.clone()],
             });
         }
         self.recipe.evaluate(system.members())
-    }
-
-    /// Whether the processor transforms the stream under its output key: its
-    /// recipe reads that key (declaring it alone does not) and it is not a
-    /// per-entity output, which is a family of members and not one stream.
-    pub(crate) fn is_transform(&self) -> bool {
-        if matches!(self.recipe, Recipe::PerEntity { .. }) {
-            return false;
-        }
-        let mut read = Vec::new();
-        self.recipe.read_keys(&mut read);
-        read.contains(&&self.output)
     }
 
     /// The inputs whose shape was declared.
@@ -182,12 +165,7 @@ impl Processor {
     /// The first declared input the system does not satisfy, in key order,
     /// otherwise the first [`ProcessError`] the recipe meets.
     pub(crate) fn run(&self, system: &Store) -> Result<Store, ProcessError> {
-        let transform = self.is_transform();
-        processing::check_declared(
-            &self.declared,
-            |key| !transform && key == &self.output,
-            system,
-        )?;
+        processing::check_declared(&self.declared, |key| key == &self.output, system)?;
 
         let mut produced = Store::new();
         for member in compile_recipe(&self.recipe).members(&self.output, system)? {

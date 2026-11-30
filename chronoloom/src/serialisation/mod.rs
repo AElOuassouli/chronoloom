@@ -121,9 +121,8 @@
 //!   finite is refused when saving, since JSON has no form for it.
 //! - A system is `{ "format": 1, "mode": "batch", .. }` with its
 //!   `metadata`, its `streams` in key order and its `processors` in the order
-//!   they are evaluated in. A stream is its key, its tagged `sequence` as it was
-//!   recorded (before any transform), its `metadata` and, when it has one, its
-//!   `schema`. The derived streams are not stored, nor is their metadata: they
+//!   they are evaluated in. A stream is its key, its tagged `sequence`, its
+//!   `metadata` and, when it has one, its `schema`. The derived streams are not stored, nor is their metadata: they
 //!   are computed again on load, over the saved streams. A system whose derived
 //!   streams are not what its processors give over its own streams, a
 //!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the

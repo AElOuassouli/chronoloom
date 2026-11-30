@@ -1468,14 +1468,17 @@ fn point_outputs_can_read_point_outputs() {
 }
 
 #[test]
-fn a_formula_that_reads_its_own_output_transforms_that_stream() {
+fn a_formula_that_reads_its_own_output_is_a_cycle() {
     let processor = Processor::new("a", !Formula::state("a"));
+    let cycle = ProcessError::Cycle {
+        keys: vec!["a".into()],
+    };
 
-    // Valid on its own, but it needs the stream to transform.
-    assert_eq!(processor.check(), Ok(()));
+    assert_eq!(processor.check(), Err(cycle.clone()));
+    assert_eq!(processor.validate(), Err(vec![cycle.clone()]));
     assert_eq!(
         update::run(&StreamSystem::new(), &[processor]).map(drop),
-        Err(ProcessError::UnknownKey { key: "a".into() })
+        Err(cycle)
     );
 }
 

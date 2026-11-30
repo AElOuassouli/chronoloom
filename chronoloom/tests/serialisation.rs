@@ -14,9 +14,8 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{StreamSystem, Update};
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Group, Input, Kind, OpenEnd, Pattern, Processor,
-    Recipe, Schema, Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
-    TimePointSequence, Value,
+    Condition, Edge, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Schema,
+    Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
 use common::{
@@ -296,8 +295,7 @@ fn record(random: &mut Random) -> Value {
 }
 
 /// A system with a stream of every shape and value type, metadata, a schema,
-/// and processors of every kind: derived points, derived timelines and a
-/// family per entity.
+/// and processors of every kind: derived points and derived timelines.
 fn full_system(random: &mut Random) -> StreamSystem {
     let mut system = StreamSystem::new();
     let at = |random: &mut Random| random.between(DOMAIN_START, DOMAIN_END);
@@ -414,10 +412,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
             Pattern::field("record", "n", Condition::Equals(Value::Integer(2))),
         );
         system
-            .add_processor(Processor::new(
-                "present",
-                Recipe::per_entity(Group::new("record", "n"), inside),
-            ))
+            .add_processor(Processor::new("present", inside))
             .unwrap();
     }
 
@@ -446,7 +441,6 @@ fn random_systems_round_trip_losslessly() {
             let key = key.as_str();
             assert_eq!(loaded.get(key), system.get(key), "{key}");
             assert_eq!(loaded.schema(key), system.schema(key), "{key}");
-            assert_eq!(loaded.entity(key), system.entity(key), "{key}");
             assert_eq!(loaded.is_derived(key), system.is_derived(key), "{key}");
             assert_eq!(
                 loaded.member_metadata(key),
@@ -971,7 +965,6 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
             Formula::occurs(pattern.clone()),
         ));
     }
-    let by = Group::new("r", "id");
     processors.extend([
         Processor::new("edges", chronoloom::Events::Edges(Formula::state("up"))),
         Processor::new(
@@ -983,9 +976,6 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
             "projected",
             chronoloom::Events::project("r", "a", Kind::Float),
         ),
-        Processor::new("each", Recipe::per_entity(by.clone(), Formula::state("up"))),
-        Processor::new("any", Recipe::any_entity(by.clone(), Formula::state("up"))),
-        Processor::new("number", Recipe::count_entities(by, Formula::state("up"))),
     ]);
 
     processors
@@ -1075,6 +1065,16 @@ fn a_processor_that_reads_its_own_output_is_a_cycle_and_is_refused() {
 
     let chain: Processor = load(&processor_of("a", json!({"state": {"state": "b"}}))).unwrap();
     assert!(chain.check().is_ok());
+}
+
+#[test]
+fn a_formula_of_a_kind_that_was_removed_is_refused() {
+    let by = json!({"key": "r", "path": "id"});
+    for kind in ["per_entity", "any_entity", "count_entities"] {
+        let document = processor_of("a", json!({kind: {"by": by, "formula": {"state": "b"}}}));
+        let message = refusal::<Processor>(&document);
+        assert!(message.contains(kind), "{message}");
+    }
 }
 
 #[test]

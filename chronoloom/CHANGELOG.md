@@ -12,8 +12,7 @@
 - `Processor::evaluate`, the output of a processor over a `StreamSystem`, once:
   nothing is stored and the system is not changed. It refuses what
   `add_processor` would refuse on its own (a processor reading its own output,
-  or a per-entity output reading a member under it, as `ProcessError::Cycle`),
-  and holds the system to the declared inputs.
+  as `ProcessError::Cycle`), and holds the system to the declared inputs.
 - `StreamSystem::len` and `StreamSystem::is_empty`, the number of streams and
   derived streams it holds.
 - `Report::evaluated`, the outputs of the processors a change evaluated again,
@@ -54,7 +53,7 @@
   (`Start`, `End`).
 - `Processor`, one recipe: `Processor::new(output, recipe)` files a `Recipe`
   under the key of the one output it produces, evaluated by a `StreamSystem`.
-  A `Recipe` is `Timeline`, `Points` or a per-entity kind, read with
+  A `Recipe` is `Timeline` or `Points`, read with
   `Processor::recipe`, and written to documents under `formula` with the
   variants `state` and `events`; the JSON Schema definition for it is named
   `Recipe`.
@@ -67,18 +66,6 @@
   unknown from then until the next sample (it panics unless `timeout` is
   positive). `Events::changes(key)` is the points of a member of any value type
   with each repeat dropped, keeping the first sample of each run of the extent.
-- One timeline per entity, as processor outputs rather than a new sequence type.
-  `Group::new(key, path)` names the member of `Value` records and the field that
-  holds the entity. `Recipe::per_entity` files the formula of each entity under
-  `<output key>/<entity>`, with the patterns over the member of the group
-  restricted to the entity's records and the others shared;
-  `Recipe::any_entity` is the union of those timelines; and
-  `Recipe::count_entities` is a `TimePointSequence<i64>` of the number of
-  entities active, as its changes. An entity exists, and is observed, from its
-  first record. `StreamSystem::entity` gives the entity of a member, and
-  `ProcessError::DuplicateMember`
-  and `SeveralMembers` report two members under one key and an evaluation of a
-  per-entity output as one sequence.
 - Record values. `Value` (`Null`, `Bool`, `Integer`, `Float`, `Text`, `Record`)
   is a dynamic payload for a `TimePointSequence<Value>`, beside the sequences of
   one fixed value type: values of one kind compare naturally, an integer and a
@@ -137,16 +124,6 @@
 
 ## Fixed
 
-- `any_entity` and `count_entities` no longer let an entity that has not
-  appeared yet narrow what is known: wherever every entity that has appeared is
-  known, the result is known, even where the records were unobserved, and
-  before the first entity appears it follows the extent of the records. Before,
-  an entity appearing later made the earlier instants unknown.
-- A processor whose output is under another processor's per-entity output, or a
-  per-entity processor over a stream or output already under its key, is
-  refused with `UpdateError::Taken`, and so is inserting a stream under a
-  per-entity output. Before, they were accepted, and the per-entity processor
-  could overwrite or delete the other member.
 - A batch update no longer evaluates a processor whose inputs came out
   unchanged: it runs only if an input was updated or is the output of a
   processor that changed.

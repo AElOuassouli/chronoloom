@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::processing::{is_under, ProcessError, Recipe};
+use crate::processing::ProcessError;
 use crate::processor::Processor;
 use crate::store::Key;
 
@@ -11,21 +11,10 @@ use super::UpdateError;
 
 /// The processors of a system, each after what it reads, with an index from
 /// every key read to the processors that read it.
-///
-/// A processor reading a key under a per-entity output reads that output.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Pipeline {
     processors: Vec<Processor>,
     readers: BTreeMap<Key, BTreeSet<usize>>,
-}
-
-/// Whether `processor` writes the member under `key`: its output for most
-/// recipes, a key under it for a per-entity one.
-pub(crate) fn writes(processor: &Processor, key: &Key) -> bool {
-    match processor.recipe() {
-        Recipe::PerEntity { .. } => is_under(key, processor.output()),
-        _ => processor.output() == key,
-    }
 }
 
 impl Pipeline {
@@ -38,7 +27,7 @@ impl Pipeline {
     pub(crate) fn producer(&self, key: &Key) -> Option<&Processor> {
         self.processors
             .iter()
-            .find(|processor| writes(processor, key))
+            .find(|processor| processor.output() == key)
     }
 
     /// The first processor that reads the member under `key`, by its output.
@@ -54,16 +43,10 @@ impl Pipeline {
     ///
     /// # Errors
     ///
-    /// [`ProcessError::Cycle`] if it reads what it writes (its own output, or
-    /// a member under its per-entity output), and [`UpdateError::Taken`] if
-    /// another processor has its output, or one output lies under the other's
-    /// per-entity output.
+    /// [`ProcessError::Cycle`] if it reads its own output, and
+    /// [`UpdateError::Taken`] if another processor has its output.
     pub(crate) fn push(&mut self, processor: Processor) -> Result<(), UpdateError> {
-        if processor
-            .inputs()
-            .into_iter()
-            .any(|key| writes(&processor, key))
-        {
+        if processor.inputs().contains(processor.output()) {
             return Err(UpdateError::Process {
                 processor: processor.output().clone(),
                 error: ProcessError::Cycle {
@@ -71,12 +54,11 @@ impl Pipeline {
                 },
             });
         }
-        let taken = self.processors.iter().any(|other| {
-            other.output() == processor.output()
-                || writes(&processor, other.output())
-                || writes(other, processor.output())
-        });
-        if taken {
+        if self
+            .processors
+            .iter()
+            .any(|other| other.output() == processor.output())
+        {
             return Err(UpdateError::Taken {
                 key: processor.output().clone(),
             });
@@ -103,11 +85,8 @@ impl Pipeline {
             .position(|processor| processor.output().as_str() == output)
             .ok_or_else(|| UpdateError::UnknownProcessor { key: output.into() })?;
 
-        let processor = &self.processors[index];
-        for (key, readers) in &self.readers {
-            if !writes(processor, key) {
-                continue;
-            }
+        let key = self.processors[index].output();
+        if let Some(readers) = self.readers.get(key) {
             if let Some(&reader) = readers.iter().find(|&&reader| reader != index) {
                 return Err(UpdateError::Read {
                     key: key.clone(),
@@ -142,11 +121,8 @@ impl Pipeline {
             if !affected.contains(&index) {
                 continue;
             }
-            let processor = &self.processors[index];
-            for (key, readers) in &self.readers {
-                if writes(processor, key) {
-                    affected.extend(readers);
-                }
+            if let Some(readers) = self.readers.get(self.processors[index].output()) {
+                affected.extend(readers);
             }
         }
         affected.into_iter().collect()

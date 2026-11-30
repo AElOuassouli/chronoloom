@@ -10,7 +10,7 @@ mod validator;
 use serde_json::{json, Value as Json};
 
 use chronoloom::serialisation::processor_json_schema;
-use chronoloom::{Condition, Formula, Group, Input, Kind, Pattern, Processor, Schema, Value};
+use chronoloom::{Condition, Formula, Input, Kind, Pattern, Processor, Schema, Value};
 
 const FIXTURE: &str = "tests/fixtures/processor.schema.json";
 
@@ -69,19 +69,16 @@ fn written(processor: &Processor) -> Json {
 
 #[test]
 fn the_schema_accepts_a_document_with_declared_inputs() {
-    let presence = Processor::new(
-        "presence",
-        chronoloom::Recipe::per_entity(Group::new("records", "agent"), Formula::state("timeline")),
-    )
-    .with_input("timeline", Input::Timeline)
-    .with_input("edges", Input::Edges)
-    .with_input(
-        "records",
-        Input::Records(Schema::record([
-            ("agent", Schema::Text),
-            ("dwell", Schema::optional(Schema::Float)),
-        ])),
-    );
+    let presence = Processor::new("presence", Formula::state("timeline"))
+        .with_input("timeline", Input::Timeline)
+        .with_input("edges", Input::Edges)
+        .with_input(
+            "records",
+            Input::Records(Schema::record([
+                ("agent", Schema::Text),
+                ("dwell", Schema::optional(Schema::Float)),
+            ])),
+        );
     let busy = Processor::new(
         "busy",
         Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
@@ -151,6 +148,9 @@ fn the_schema_refuses_what_a_reader_refuses() {
             "timeout": "soon"
         }}})),
         output(json!({"events": {"project": {"key": "a", "path": "p", "into": "complex"}}})),
+        output(
+            json!({"per_entity": {"by": {"key": "r", "path": "id"}, "formula": {"state": "b"}}}),
+        ),
     ];
     for document in &refused {
         assert!(

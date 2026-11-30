@@ -9,7 +9,6 @@ use super::condition::{Condition, FieldCondition, Pattern};
 use super::errors::ProcessError;
 use super::events::Events;
 use super::formula::Formula;
-use super::group;
 use super::input::Input;
 use super::kind::Kind;
 use super::processor::Recipe;
@@ -19,7 +18,6 @@ use crate::processor::Processor;
 enum Usage<'a> {
     Field(&'a Condition<Value>),
     Project(Kind),
-    Group,
 }
 
 /// What one leaf of an output reads.
@@ -100,16 +98,6 @@ fn output_reads(output: &Recipe) -> Vec<Read<'_>> {
     match output {
         Recipe::Timeline(formula) => formula_reads(formula, &mut reads),
         Recipe::Points(events) => events_reads(events, &mut reads),
-        Recipe::PerEntity { by, formula }
-        | Recipe::AnyEntity { by, formula }
-        | Recipe::CountEntities { by, formula } => {
-            reads.push(Read::Records {
-                key: &by.key,
-                path: &by.path,
-                usage: Usage::Group,
-            });
-            formula_reads(formula, &mut reads);
-        }
     }
     reads
 }
@@ -221,7 +209,6 @@ fn check_read(read: &Read<'_>, input: &Input) -> Option<ProcessError> {
                 });
             };
             match usage {
-                Usage::Group => None,
                 Usage::Project(kind) => {
                     projects(field, *kind)
                         .err()
@@ -263,19 +250,11 @@ pub(crate) fn problems(
 ) -> Result<(), Vec<ProcessError>> {
     let output = processor.output();
     let recipe = processor.recipe();
-    let per_entity = matches!(recipe, Recipe::PerEntity { .. });
     let mut problems = Vec::new();
 
     let mut read = Vec::new();
     recipe.read_keys(&mut read);
-    let cyclic = read.into_iter().any(|key| {
-        if per_entity {
-            group::is_under(key, output)
-        } else {
-            key == output
-        }
-    });
-    if cyclic {
+    if read.contains(&output) {
         problems.push(ProcessError::Cycle {
             keys: vec![output.clone()],
         });
@@ -294,8 +273,7 @@ pub(crate) fn problems(
 
     for read in output_reads(recipe) {
         let key = read.key();
-        let own = output == key || (per_entity && group::is_under(key, output));
-        if own {
+        if output == key {
             continue;
         }
         let declared = processor.declared_inputs();

@@ -101,15 +101,6 @@
 //! must have ([`StreamSystem::set_schema`]), and [`Events::Project`] reads a
 //! field of each record out into a sequence of its own. The README walks through an example.
 //!
-//! # One timeline per entity
-//!
-//! A [`Group`] names a member of `Value` records and the field that says which
-//! entity each is about, and [`Recipe::per_entity`], [`Recipe::any_entity`] and
-//! [`Recipe::count_entities`] build on it: one timeline per entity under
-//! `<output key>/<entity>`, their union, and how many are active, as the changes
-//! of a count.
-//! The README walks through a presence example.
-//!
 //! # Stream systems
 //!
 //! A [`StreamSystem`] holds the streams of a subject and a list of
@@ -185,7 +176,7 @@ pub mod values;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
 pub use processing::{
-    Condition, Edge, Events, Formula, Group, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
+    Condition, Edge, Events, Formula, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
 };
 pub use processor::Processor;
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};

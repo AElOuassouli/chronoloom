@@ -25,7 +25,6 @@ impl Store {
             sequence: sequence.into(),
             metadata: Metadata::new(),
             derived: false,
-            entity: None,
             schema: None,
         };
 
@@ -38,12 +37,11 @@ impl Store {
     /// but marking the member as derived.
     ///
     /// [`insert`]: Store::insert
-    pub(crate) fn insert_derived(&mut self, key: Key, sequence: Sequence, entity: Option<Value>) {
+    pub(crate) fn insert_derived(&mut self, key: Key, sequence: Sequence) {
         let derived = Member {
             sequence,
             metadata: Metadata::new(),
             derived: true,
-            entity,
             schema: None,
         };
         self.members.insert(key, derived);
@@ -54,7 +52,6 @@ impl Store {
     fn forget_derivation(&mut self, key: &str) {
         if let Some(member) = self.members.get_mut(key) {
             member.derived = false;
-            member.entity = None;
         }
     }
 

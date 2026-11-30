@@ -11,7 +11,7 @@ use crate::values::Schema;
 
 use crate::processor::Processor;
 
-use super::pipeline::{writes, Pipeline};
+use super::pipeline::Pipeline;
 use super::{Report, StreamSystem, UpdateError};
 
 impl StreamSystem {
@@ -86,13 +86,6 @@ impl StreamSystem {
         self.pipeline.producer(&Key::from(key))
     }
 
-    /// The entity the derived stream under `key` is about, for a member of a
-    /// per-entity output.
-    #[must_use]
-    pub fn entity(&self, key: &str) -> Option<&crate::values::Value> {
-        self.members.derived_entity(key)
-    }
-
     /// The streams and derived streams together, as a store.
     pub(crate) const fn members(&self) -> &Store {
         &self.members
@@ -164,13 +157,12 @@ impl StreamSystem {
 }
 
 /// Evaluate again the processors of `pipeline` at `indices`, in list order.
-/// Each processor's members in `members` replace the ones it wrote before,
-/// keeping their metadata. Returns the derived streams whose content changed.
+/// Each processor's output in `members` replaces the one it wrote before,
+/// keeping its metadata. Returns the derived streams whose content changed.
 ///
 /// With `updated`, the keys of the streams that were just changed, a processor
 /// runs only if one of its inputs is among them or is a stream a processor
-/// before it changed. The members of a per-entity output are
-/// matched one by one.
+/// before it changed.
 ///
 /// On an error, `members` may be half updated: callers work on a copy.
 pub(super) fn evaluate(
@@ -196,41 +188,17 @@ pub(super) fn evaluate(
             error,
         };
 
-        let mut fresh = processor.run(members).map_err(failed)?;
+        let sequence = processor.run(members).map_err(failed)?;
+        if members.get(output.as_str()) != Some(&sequence) {
+            report.changed.insert(output.clone());
+        }
 
-        let before: BTreeSet<Key> = members
-            .keys()
-            .filter(|key| writes(processor, key) && members.is_derived(key.as_str()))
-            .cloned()
-            .collect();
-        let after: BTreeSet<Key> = fresh.keys().cloned().collect();
-        if let Some(key) = after
-            .iter()
-            .find(|key| !before.contains(*key) && members.contains(key.as_str()))
+        let metadata = members.member_metadata(output.as_str()).cloned();
+        members.insert_derived(output.clone(), sequence);
+        if let (Some(metadata), Some(kept)) =
+            (metadata, members.member_metadata_mut(output.as_str()))
         {
-            return Err(UpdateError::Taken { key: key.clone() });
-        }
-
-        for key in before.difference(&after) {
-            members.remove(key.as_str());
-            report.changed.insert(key.clone());
-        }
-        for key in &after {
-            let entity = fresh.derived_entity(key.as_str()).cloned();
-            let sequence = fresh
-                .remove(key.as_str())
-                .expect("every key listed is held");
-            if members.get(key.as_str()) != Some(&sequence) {
-                report.changed.insert(key.clone());
-            }
-
-            let metadata = members.member_metadata(key.as_str()).cloned();
-            members.insert_derived(key.clone(), sequence, entity);
-            if let (Some(metadata), Some(kept)) =
-                (metadata, members.member_metadata_mut(key.as_str()))
-            {
-                *kept = metadata;
-            }
+            *kept = metadata;
         }
     }
 

@@ -9,8 +9,8 @@ What it holds today: two event shapes and two sequence types, one for points
 and one for timelines; the instants a sequence was observed over, so that
 "inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
 timelines and timelines into edges; a `StreamSystem` that files sequences under
-keys as one dataset and runs processors over it; dynamic record values with a schema; and one timeline per entity of a
-record field. Behind features, systems and processors save and load, and a
+keys as one dataset and runs processors over it; and dynamic record values with a
+schema. Behind features, systems and processors save and load, and a
 processor has a JSON Schema.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
@@ -18,7 +18,7 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 
 The document goes from the parts to the whole: events and sequences, the
 algebra on timelines, what was observed, streams and the processors that derive
-one from another, record values and one timeline per entity, cleaning a
+one from another, record values, cleaning a
 stream, the batch mode of a `StreamSystem`, and saving and loading.
 
 ## Primitives
@@ -373,8 +373,7 @@ assert_eq!(spans, [(10, 15), (30, 33)]);
 A formula may name the key of the output of another processor, and then reads
 that output. A processor reads only what the system already holds, so the
 processors are added in the order they depend on each other. A formula reading
-its own output, or a per-entity output reading its own members, is
-`ProcessError::Cycle`.
+its own output is `ProcessError::Cycle`.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -663,103 +662,6 @@ let spans: Vec<(i64, i64)> = system
     .collect();
 assert_eq!(spans, [(10, 20), (40, 50)]);
 ```
-
-## One timeline per entity
-
-Presence is one timeline per entity: an agent enters, an agent exits. Sessions
-per user and uptime per host have the same shape. It needs no sequence of its
-own: a `Group` names the member of `Value` records and the field that says which
-entity a record is about (`Group::new("gate", "agent")`), and three outputs of a
-processor are built on it. `Recipe::per_entity` evaluates a formula once per
-entity, and files each result under `<output key>/<entity>`; `Recipe::any_entity`
-is the union of those timelines, and `Recipe::count_entities` is how many are
-active, as a `TimePointSequence<i64>` of its changes, to be read with `While` like
-any step value.
-
-Inside the formula, the patterns over the member of the group read only the
-records of the entity, as if the member had been filtered by hand, and the
-patterns over any other member are shared: a door is the same door for every
-agent.
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Formula, Group, Recipe, Pattern};
-use chronoloom::{TimePointEvent, TimePointSequence, Value};
-
-let crossing = |agent: &str, direction: &str| {
-    Value::record([("agent", Value::from(agent)), ("direction", Value::from(direction))])
-};
-let mut gate = StreamSystem::new();
-gate.insert_stream("gate", TimePointSequence::from_events("gate", vec![
-    TimePointEvent::new(10, crossing("agent-7", "in")),
-    TimePointEvent::new(12, crossing("agent-9", "in")),
-    TimePointEvent::new(20, crossing("agent-7", "out")),
-    TimePointEvent::new(30, crossing("agent-9", "out")),
-])).unwrap();
-
-// Present from an "in" of an agent until the next "out" of the same agent.
-let direction = |text: &str| {
-    Pattern::field("gate", "direction", Condition::Equals(Value::from(text)))
-};
-let present = Formula::between(direction("in"), direction("out"));
-let by_agent = Group::new("gate", "agent");
-
-gate.add_processor(Processor::new("presence", Recipe::per_entity(by_agent.clone(), present.clone())))
-    .unwrap();
-gate.add_processor(Processor::new("anyone", Recipe::any_entity(by_agent.clone(), present.clone())))
-    .unwrap();
-gate.add_processor(Processor::new("crowd", Recipe::count_entities(by_agent, present)))
-    .unwrap();
-// A processor reads the others by key, the members of `presence` included.
-gate.add_processor(Processor::new(
-    "seven_after_hours",
-    Formula::state("presence/agent-7").shift(0, 60),
-))
-.unwrap();
-let result = &gate;
-
-assert_eq!(result.intervals("presence/agent-7").unwrap()[0].bounds(), (10, 20));
-assert_eq!(result.intervals("presence/agent-9").unwrap()[0].bounds(), (12, 30));
-assert_eq!(result.intervals("anyone").unwrap()[0].bounds(), (10, 30));
-assert_eq!(result.intervals("seven_after_hours").unwrap()[0].bounds(), (10, 80));
-
-// The count opens with a point at the start of its extent, then changes.
-let crowd: Vec<(i64, i64)> = result
-    .points::<i64>("crowd")
-    .unwrap()
-    .iter()
-    .map(|change| (change.timestamp(), *change.value()))
-    .collect();
-assert_eq!(crowd, [(i64::MIN, 0), (10, 1), (12, 2), (20, 1), (30, 0)]);
-
-// Each member is the timeline of one entity.
-assert_eq!(gate.entity("presence/agent-9"), Some(&Value::from("agent-9")));
-```
-
-An entity is a distinct value of the field: a boolean, a number or text. A record
-with no such field, or `Null`, a record or a `NaN` in it, belongs to no entity and
-is part of none of the restricted members, so it neither opens nor closes
-anything. The integer `5` and the float `5.0` are one entity. A member key writes
-text as it is and anything else as `Value` prints it, a `/` in the text is kept,
-and two entities that would share a key (the text `5` and the integer `5`), or an
-entity and another output, are `ProcessError::DuplicateMember`. Another formula of
-the processor may read a member by its key; the dependency order treats any key
-under `<output key>/` as a read of the whole output, so a key of an entity that
-does not exist is `ProcessError::UnknownKey` and a formula of the output reading
-its own members is a `Cycle`.
-
-An entity exists from its first record, and its timeline is observed from that
-instant. Before it, `any_entity` and `count_entities` treat it as inactive and
-known, so an entity that has not appeared adds no uncertainty to what the
-entities that have appeared give, and a count never changes for instants it has
-already given. Before any entity has appeared, the union and the count are known
-only where the records were observed. This changes nothing for a formula that
-is inactive before the first record of the entity, which a presence is.
-`count_entities` has a point where each run of its extent opens, the count being
-known there from every entity, and one at each later change, ending spans before
-starting ones at one instant so that a hand-over counts once. Within a fully known
-extent, the durations of the entities add up to the count times the duration it
-held.
 
 ## Cleaning a stream
 

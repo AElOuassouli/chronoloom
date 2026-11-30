@@ -73,24 +73,8 @@ pub enum ProcessError {
         error: SchemaError,
     },
 
-    /// Two members of a processor's result would be filed under one key: two
-    /// entities of a [`PerEntity`] output whose names read the same (the text
-    /// `5` and the integer `5`), or an entity and another output.
-    ///
-    /// [`PerEntity`]: super::Recipe::PerEntity
-    DuplicateMember {
-        /// The key two members would share.
-        key: Key,
-    },
-
-    /// An output of the kind [`PerEntity`] has one member per entity, so it has
-    /// no single sequence to evaluate.
-    ///
-    /// [`PerEntity`]: super::Recipe::PerEntity
-    SeveralMembers,
-
     /// A declared [`Input`] has a schema with no field at `path`, which a
-    /// field pattern, a projection or a group of the processor reads.
+    /// field pattern or a projection of the processor reads.
     ///
     /// [`Input`]: super::Input
     MissingField {
@@ -173,12 +157,6 @@ impl fmt::Display for ProcessError {
                     "the outputs {} read each other in a circle",
                     keys.join(", ")
                 )
-            }
-            Self::DuplicateMember { key } => {
-                write!(f, "two members of the result would be filed under `{key}`")
-            }
-            Self::SeveralMembers => {
-                f.write_str("an output per entity has one member per entity, not one sequence")
             }
             Self::MissingField { key, path } => {
                 write!(f, "the declared input `{key}` has no field `{path}`")

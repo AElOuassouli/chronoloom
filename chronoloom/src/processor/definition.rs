@@ -6,14 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
 use crate::store::{Key, Sequence, Store};
-use crate::stream_system::{writes, StreamSystem};
+use crate::stream_system::StreamSystem;
 
 /// One recipe of a [`StreamSystem`]: the inputs it reads, a formula over them,
 /// and the key of the one output it produces.
 ///
 /// The recipe is a [`Recipe`]: a state [`Formula`] gives a timeline, an
-/// [`Events`] formula gives points, and a per-entity output gives the family
-/// of members `<output>/<entity>`, one per entity (see [`Recipe`]).
+/// [`Events`] formula gives points: either is one member, under the output
+/// key.
 ///
 /// The inputs are the keys the formula reads, found from the formula itself:
 /// [`Processor::new`] needs nothing else. [`with_input`](Processor::with_input)
@@ -30,15 +30,13 @@ use crate::stream_system::{writes, StreamSystem};
 ///
 /// - [`validate`](Processor::validate) checks the processor against its own
 ///   declarations without a system, and lists every problem rather than the
-///   first: a per-entity output reading a member under it ([`ProcessError::Cycle`]), then
-///   its problems in the order the formula reads them (the group of a
-///   per-entity output first, then the tree from left to right), each wrapped
+///   first, in the order the formula reads them (the tree from left to right), each wrapped
 ///   in [`ProcessError::InOutput`] naming the output. Once any input is
 ///   declared, a read of a key that is not declared is
 ///   [`ProcessError::UnknownKey`]. A read that contradicts its declaration is
 ///   [`ProcessError::NotATimeline`], [`ProcessError::NotPoints`] or
 ///   [`ProcessError::ValueTypeMismatch`]; for a declared schema, a field
-///   pattern, projection or group whose path the schema lacks is
+///   pattern or projection whose path the schema lacks is
 ///   [`ProcessError::MissingField`], a projection of a field of another kind is
 ///   [`ProcessError::ProjectionMismatch`], and a field pattern comparing with a
 ///   constant the field never has is [`ProcessError::FieldMismatch`].
@@ -135,16 +133,12 @@ impl Processor {
     /// # Errors
     ///
     /// The first declared input the system does not satisfy, in key order;
-    /// [`ProcessError::Cycle`] for a processor reading its own output (or, for
-    /// a per-entity one, a member under it), as adding it to a stream system
-    /// would refuse;
-    /// otherwise the first [`ProcessError`] the recipe meets. For a per-entity
-    /// output that is
-    /// [`ProcessError::SeveralMembers`], as it has no single sequence (add its
-    /// processor to a stream system).
+    /// [`ProcessError::Cycle`] for a processor reading its own output, as
+    /// adding it to a stream system would refuse; otherwise the first
+    /// [`ProcessError`] the recipe meets.
     pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
         processing::check_declared(&self.declared, |key| key == &self.output, system.members())?;
-        if self.inputs().into_iter().any(|key| writes(self, key)) {
+        if self.inputs().contains(&self.output) {
             return Err(ProcessError::Cycle {
                 keys: vec![self.output.clone()],
             });
@@ -157,22 +151,15 @@ impl Processor {
         &self.declared
     }
 
-    /// A new system holding the members of the output, marked as
-    /// derived, evaluated through the operators.
+    /// The sequence of the output, evaluated through the operators.
     ///
     /// # Errors
     ///
     /// The first declared input the system does not satisfy, in key order,
     /// otherwise the first [`ProcessError`] the recipe meets.
-    pub(crate) fn run(&self, system: &Store) -> Result<Store, ProcessError> {
+    pub(crate) fn run(&self, system: &Store) -> Result<Sequence, ProcessError> {
         processing::check_declared(&self.declared, |key| key == &self.output, system)?;
-
-        let mut produced = Store::new();
-        for member in compile_recipe(&self.recipe).members(&self.output, system)? {
-            produced.insert_derived(member.key, member.sequence, member.entity);
-        }
-
-        Ok(produced)
+        compile_recipe(&self.recipe).batch(system)
     }
 }
 

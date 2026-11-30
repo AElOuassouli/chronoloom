@@ -14,7 +14,6 @@ pub use crate::store::{
     AnyPointSequence, AnyValue, Key, Metadata, PointValue, RecordError, Sequence,
 };
 pub use errors::UpdateError;
-pub(crate) use pipeline::writes;
 pub use report::Report;
 pub use system::StreamSystem;
 pub use update::Update;

@@ -41,7 +41,6 @@ impl Store {
                         sequence: member.sequence.slice(bounds),
                         metadata: member.metadata.clone(),
                         derived: member.derived,
-                        entity: member.entity.clone(),
                         schema: member.schema.clone(),
                     };
                     (key.clone(), member)

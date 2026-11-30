@@ -8,10 +8,9 @@ use crate::sequences::Extent;
 use crate::store::{Key, RecordError, Sequence, Store};
 use crate::values::Schema;
 
-use crate::processing::Recipe;
 use crate::processor::Processor;
 
-use super::pipeline::{writes, Pipeline};
+use super::pipeline::Pipeline;
 use super::shared::evaluate;
 use super::{Report, StreamSystem, Update, UpdateError};
 
@@ -55,8 +54,8 @@ impl StreamSystem {
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Derived`] if `key` is a derived stream, the output of a
-    /// processor or a key under its per-entity output, and [`UpdateError::Process`] if a processor that reads it
+    /// [`UpdateError::Derived`] if `key` is a derived stream or the output of a
+    /// processor, and [`UpdateError::Process`] if a processor that reads it
     /// fails over the new stream (another shape or value type, say). Nothing
     /// changes in any case.
     pub fn insert_stream(
@@ -98,12 +97,10 @@ impl StreamSystem {
     /// # Errors
     ///
     /// [`UpdateError::Process`] with [`ProcessError::Cycle`] if it reads its
-    /// own output (or, for a per-entity output, a member under it): a stream
-    /// is never rewritten in place, so cleaning one is a processor writing a
-    /// new derived stream. [`UpdateError::Taken`] if its output key is already
-    /// a stream, a derived stream or another processor's output, if it lies
-    /// under the per-entity output of another processor, or if it is a
-    /// per-entity output over keys the system already holds, and
+    /// own output: a stream is never rewritten in place, so cleaning one is a
+    /// processor writing a new derived stream. [`UpdateError::Taken`] if its
+    /// output key is already a stream, a derived stream or another processor's
+    /// output, and
     /// [`UpdateError::Process`] if it fails: it reads a key the system does
     /// not hold, or a member of another shape or value type than its formula
     /// or its declarations say. Nothing changes in any case.
@@ -111,11 +108,9 @@ impl StreamSystem {
     /// [`ProcessError::Cycle`]: crate::processing::ProcessError::Cycle
     pub fn add_processor(&mut self, processor: Processor) -> Result<Report, UpdateError> {
         let output = processor.output().clone();
-        let under = matches!(processor.recipe(), Recipe::PerEntity { .. })
-            && self.members.keys().any(|key| writes(&processor, key));
         let mut pipeline = self.pipeline.clone();
         pipeline.push(processor)?;
-        if self.members.contains(output.as_str()) || under {
+        if self.members.contains(output.as_str()) {
             return Err(UpdateError::Taken { key: output });
         }
 
@@ -140,14 +135,8 @@ impl StreamSystem {
     pub fn remove_processor(&mut self, output: &str) -> Result<Processor, UpdateError> {
         let mut pipeline = self.pipeline.clone();
         let processor = pipeline.remove(output)?;
-        let written: Vec<Key> = self
-            .members
-            .keys()
-            .filter(|key| writes(&processor, key) && self.members.is_derived(key.as_str()))
-            .cloned()
-            .collect();
-        for key in &written {
-            self.members.remove(key.as_str());
+        if self.members.is_derived(processor.output().as_str()) {
+            self.members.remove(processor.output().as_str());
         }
         self.pipeline = pipeline;
         Ok(processor)

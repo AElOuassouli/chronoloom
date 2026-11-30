@@ -18,7 +18,7 @@ pub(super) struct Marks<'a> {
 }
 
 /// The record points of the member `key`.
-pub(crate) fn records<'a>(
+pub(super) fn records<'a>(
     key: &Key,
     system: &'a Store,
 ) -> Result<&'a TimePointSequence<Value>, ProcessError> {

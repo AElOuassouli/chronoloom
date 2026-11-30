@@ -36,8 +36,7 @@ use super::pipeline::Pipeline;
 /// # Processors
 ///
 /// A [`Processor`] is one recipe: the inputs it reads, a formula over them,
-/// and the key of the one output it produces (for a per-entity formula, the
-/// family of members under that key). The system holds a list of them.
+/// and the key of the one output it produces. The system holds a list of them.
 /// A processor may read streams and the outputs of processors added before
 /// it; reading a key the system does not hold is refused when it is added, and
 /// a stream or a processor another processor reads cannot be removed. The list

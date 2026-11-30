@@ -6,9 +6,9 @@
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, Group, Input, Kind, Pattern, ProcessError, Processor, Recipe,
-    Schema, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
-    TimePointSequence, Value,
+    Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Processor, Recipe, Schema,
+    StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Value,
 };
 
 fn schema() -> Schema {
@@ -53,17 +53,13 @@ fn a_valid_processor_validates_with_and_without_declarations() {
             )),
         ),
         declared("counts", Events::project("records", "count", Kind::Float)),
-        declared(
-            "each",
-            Recipe::per_entity(Group::new("records", "agent"), Formula::state("door")),
-        ),
     ];
     for processor in &processors {
         assert_eq!(processor.validate(), Ok(()), "{processor}");
     }
 
     // Without declarations, nothing is known about the keys that are read.
-    let bare = Processor::new("later", Formula::state("each/agent-7"));
+    let bare = Processor::new("later", Formula::state("elsewhere"));
     assert_eq!(bare.validate(), Ok(()));
 }
 
@@ -121,33 +117,21 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared(
                 "c",
-                Recipe::per_entity(
-                    Group::new("records", "nobody"),
-                    Formula::while_matching(Pattern::field(
-                        "records",
-                        "agent",
-                        Condition::Equals(Value::Integer(3)),
-                    )),
-                ),
+                Formula::while_matching(Pattern::field(
+                    "records",
+                    "agent",
+                    Condition::Equals(Value::Integer(3)),
+                )),
             ),
-            vec![
-                in_output(
-                    "c",
-                    ProcessError::MissingField {
-                        key: "records".into(),
-                        path: "nobody".into(),
-                    },
-                ),
-                in_output(
-                    "c",
-                    ProcessError::FieldMismatch {
-                        key: "records".into(),
-                        path: "agent".into(),
-                        expected: "text".into(),
-                        found: "integer",
-                    },
-                ),
-            ],
+            vec![in_output(
+                "c",
+                ProcessError::FieldMismatch {
+                    key: "records".into(),
+                    path: "agent".into(),
+                    expected: "text".into(),
+                    found: "integer",
+                },
+            )],
         ),
         (
             declared("d", Events::project("records", "agent", Kind::Integer)),

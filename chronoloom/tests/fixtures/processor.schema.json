@@ -1228,21 +1228,6 @@
         }
       ]
     },
-    "Group": {
-      "properties": {
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "key",
-        "path"
-      ],
-      "type": "object"
-    },
     "Input": {
       "oneOf": [
         {
@@ -1315,106 +1300,6 @@
         {
           "const": "head",
           "type": "string"
-        }
-      ]
-    },
-    "Recipe": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "state": {
-              "$ref": "#/$defs/Formula"
-            }
-          },
-          "required": [
-            "state"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "events": {
-              "$ref": "#/$defs/Events"
-            }
-          },
-          "required": [
-            "events"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "per_entity": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "per_entity"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "any_entity": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "any_entity"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "count_entities": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "count_entities"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -1531,6 +1416,34 @@
         "condition"
       ],
       "type": "object"
+    },
+    "Recipe": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "$ref": "#/$defs/Formula"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "events": {
+              "$ref": "#/$defs/Events"
+            }
+          },
+          "required": [
+            "events"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Schema": {
       "oneOf": [

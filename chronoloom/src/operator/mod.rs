@@ -1,14 +1,12 @@
 //! Operators: the crate-private form a formula compiles into.
 //!
 //! A [`TimelinePlan`] or [`PointsPlan`] is a tree of nodes, one per node of the formula or events, each
-//! owning the algorithm that evaluates it over a whole system. The entity
-//! recipes compile to plans of their own.
+//! owning the algorithm that evaluates it over a whole system.
 
 mod and;
 mod between;
 mod changes;
 mod edges;
-mod entities;
 mod matching;
 mod not;
 mod occurs;

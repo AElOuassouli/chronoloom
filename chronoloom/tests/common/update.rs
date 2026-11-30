@@ -34,7 +34,6 @@ pub fn run(streams: &StreamSystem, processors: &[Processor]) -> Result<StreamSys
         if let Some(error) = first_error {
             return Err(match error {
                 UpdateError::Process { error, .. } => error,
-                UpdateError::Taken { key } => ProcessError::DuplicateMember { key },
                 other => panic!("an unexpected refusal: {other}"),
             });
         }

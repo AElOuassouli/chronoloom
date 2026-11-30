@@ -25,7 +25,7 @@ use super::kind::Kind;
 /// - `Edges` is points of [`Edge`]s.
 /// - `Records(schema)` is points of [`Value`]s that all have the shape
 ///   `schema`, which a processor can then check its field patterns,
-///   projections and groups against before it runs.
+///   and projections against before it runs.
 ///
 /// [`Processor`]: crate::processor::Processor
 /// [`Processor::with_input`]: crate::processor::Processor::with_input

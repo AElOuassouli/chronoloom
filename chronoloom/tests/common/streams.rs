@@ -1,12 +1,11 @@
 //! The determinism generator of the stream system tests: random processors
-//! (entities, step values, field patterns and chains), and random streams of
+//! (step values, field patterns and chains), and random streams of
 //! events, recorded in time order a few at a time.
 
 use std::collections::BTreeMap;
 
 use chronoloom::{
-    Condition, Edge, Events, Formula, Group, Kind, OpenEnd, Pattern, Processor, Recipe,
-    TimeIntervalEvent, Value,
+    Condition, Edge, Events, Formula, Kind, OpenEnd, Pattern, Processor, TimeIntervalEvent, Value,
 };
 
 use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
@@ -177,29 +176,7 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
 
     for index in 0..random.between(1, 5) {
         let key = format!("x{index}");
-        match random.below(8) {
-            6 | 7 => {
-                // A timeline per entity of the records, and what is made of them.
-                let path = ["n", "flag", "a.n"][random.below(3) as usize];
-                let by = Group::new("r", path);
-                let body = formula(random, &pools, 2);
-                match random.below(3) {
-                    0 => {
-                        processors.push(Processor::new(key.as_str(), Recipe::per_entity(by, body)));
-                    }
-                    1 => {
-                        processors.push(Processor::new(key.as_str(), Recipe::any_entity(by, body)));
-                        pools.states.push(key);
-                    }
-                    _ => {
-                        processors.push(Processor::new(
-                            key.as_str(),
-                            Recipe::count_entities(by, body),
-                        ));
-                        pools.numbers.push(key);
-                    }
-                }
-            }
+        match random.below(6) {
             0 => {
                 processors.push(Processor::new(key.as_str(), formula(random, &pools, 3)));
                 pools.states.push(key);

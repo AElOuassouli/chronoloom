@@ -2,14 +2,12 @@
 
 use crate::processing::{Events, Formula, ProcessError, Recipe};
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Key;
 use crate::store::{AnyPointSequence, Sequence, Store};
 
 use super::and::And;
 use super::between::Between;
 use super::changes::Changes;
 use super::edges::Edges;
-use super::entities::{AnyEntity, CountEntities, Member, PerEntity};
 use super::matching::Matching;
 use super::not::Not;
 use super::occurs::Occurs;
@@ -54,14 +52,11 @@ enum PointsNode {
     Project(Project),
 }
 
-/// A compiled recipe: its timeline, points or entities compiled.
+/// A compiled recipe: its timeline or points compiled.
 #[derive(Debug, Clone)]
 pub(crate) enum RecipePlan {
     Timeline(TimelinePlan),
     Points(PointsPlan),
-    PerEntity(PerEntity),
-    AnyEntity(AnyEntity),
-    CountEntities(CountEntities),
 }
 
 impl RecipePlan {
@@ -70,25 +65,6 @@ impl RecipePlan {
         match self {
             Self::Timeline(plan) => plan.batch(inputs).map(Sequence::from),
             Self::Points(plan) => plan.batch(inputs).map(Sequence::from),
-            Self::PerEntity(_) => Err(ProcessError::SeveralMembers),
-            Self::AnyEntity(operator) => operator.batch(inputs).map(Sequence::from),
-            Self::CountEntities(operator) => operator.batch(inputs).map(Sequence::from),
-        }
-    }
-
-    /// The members of the output filed under `output`: one, or one per entity.
-    pub(crate) fn members(
-        &self,
-        output: &Key,
-        inputs: &Store,
-    ) -> Result<Vec<Member>, ProcessError> {
-        match self {
-            Self::PerEntity(operator) => operator.members(output, inputs),
-            _ => Ok(vec![Member {
-                key: output.clone(),
-                sequence: self.batch(inputs)?,
-                entity: None,
-            }]),
         }
     }
 }
@@ -98,15 +74,6 @@ pub(crate) fn compile_recipe(recipe: &Recipe) -> RecipePlan {
     match recipe {
         Recipe::Timeline(formula) => RecipePlan::Timeline(TimelinePlan::compile(formula)),
         Recipe::Points(events) => RecipePlan::Points(PointsPlan::compile(events)),
-        Recipe::PerEntity { by, formula } => {
-            RecipePlan::PerEntity(PerEntity::new(by.clone(), formula))
-        }
-        Recipe::AnyEntity { by, formula } => {
-            RecipePlan::AnyEntity(AnyEntity::new(recipe.to_string(), by.clone(), formula))
-        }
-        Recipe::CountEntities { by, formula } => {
-            RecipePlan::CountEntities(CountEntities::new(recipe.to_string(), by.clone(), formula))
-        }
     }
 }
 

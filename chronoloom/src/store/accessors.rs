@@ -1,7 +1,7 @@
 //! Reading a system: which keys it records, and the sequence for each.
 
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
-use crate::values::{Schema, Value};
+use crate::values::Schema;
 
 use super::{Key, Metadata, Sequence, Store};
 
@@ -29,16 +29,6 @@ impl Store {
     #[must_use]
     pub(crate) fn is_derived(&self, key: &str) -> bool {
         self.members.get(key).is_some_and(|member| member.derived)
-    }
-
-    /// The entity the member under `key` is the timeline of, if it was written
-    /// by a per-entity output and nothing has been recorded
-    /// into it since.
-    #[must_use]
-    pub(crate) fn derived_entity(&self, key: &str) -> Option<&Value> {
-        self.members
-            .get(key)
-            .and_then(|member| member.entity.as_ref())
     }
 
     /// The sequence for `key`, of whichever shape.

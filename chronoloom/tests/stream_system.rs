@@ -11,8 +11,8 @@ mod update;
 use chronoloom::processor::Processor;
 use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Group, Pattern, ProcessError, Recipe, Schema,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Condition, Events, Extent, Formula, Pattern, ProcessError, Schema, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence, Value,
 };
 
 use common::{bounds, for_each_seed, property_cases, span, Random};
@@ -137,59 +137,43 @@ fn a_processor_that_reads_nothing_that_changed_is_not_evaluated() {
 }
 
 #[test]
-fn a_per_entity_output_and_another_output_never_nest() {
-    let per_entity = || {
-        Processor::new(
-            "presence",
-            Recipe::per_entity(Group::new("gate", "agent"), Formula::state("gate")),
+fn an_output_key_that_starts_with_another_output_key_is_independent() {
+    let mut system = StreamSystem::new();
+    system
+        .insert_stream(
+            "door",
+            TimeIntervalSequence::from_spans("door", vec![span(1, 5)]),
         )
-    };
-    let gate = || {
-        let mut gate = StreamSystem::new();
-        gate.insert_stream("gate", TimePointSequence::<Value>::new("gate"))
-            .unwrap();
-        gate.insert_stream("door", TimeIntervalSequence::new("door"))
-            .unwrap();
-        gate
-    };
-
-    // An output under the per-entity output of another processor.
-    let mut first = gate();
-    first.add_processor(per_entity()).unwrap();
-    assert_eq!(
-        first.add_processor(Processor::new("presence/ada", Formula::state("door"))),
-        Err(UpdateError::Taken {
-            key: "presence/ada".into()
-        })
-    );
-
-    // A per-entity output over an output, or a stream, already under it.
-    let mut second = gate();
-    second
-        .add_processor(Processor::new("presence/ada", Formula::state("door")))
         .unwrap();
-    assert_eq!(
-        second.add_processor(per_entity()),
-        Err(UpdateError::Taken {
-            key: "presence".into()
-        })
-    );
-    assert!(second.is_derived("presence/ada"));
-
-    // A stream put under a per-entity output afterwards.
-    assert!(matches!(
-        first.insert_stream("presence/carol", TimeIntervalSequence::new("carol")),
-        Err(UpdateError::Derived { .. })
-    ));
-
-    let mut third = gate();
-    third
-        .insert_stream("presence/bob", TimeIntervalSequence::new("presence/bob"))
+    system
+        .insert_stream(
+            "light",
+            TimeIntervalSequence::from_spans("light", vec![span(3, 9)]),
+        )
         .unwrap();
-    assert!(matches!(
-        third.add_processor(per_entity()),
-        Err(UpdateError::Taken { .. })
-    ));
+
+    system
+        .add_processor(Processor::new("presence", Formula::state("door")))
+        .unwrap();
+    system
+        .add_processor(Processor::new("presence/ada", Formula::state("light")))
+        .unwrap();
+    let ada = system.intervals("presence/ada").cloned();
+    assert_eq!(bounds(ada.as_ref().unwrap()), [(3, 9)]);
+
+    system.remove_processor("presence").unwrap();
+    assert!(system.get("presence").is_none());
+    assert!(system.is_derived("presence/ada"));
+    assert_eq!(system.intervals("presence/ada").cloned(), ada);
+
+    system
+        .insert_stream(
+            "presence/carol",
+            TimeIntervalSequence::from_spans("carol", vec![span(2, 4)]),
+        )
+        .unwrap();
+    assert!(!system.is_derived("presence/carol"));
+    assert!(system.is_derived("presence/ada"));
 }
 
 #[test]
@@ -378,108 +362,6 @@ fn a_derived_stream_keeps_its_metadata_when_it_follows_a_change() {
 }
 
 #[test]
-fn a_per_entity_processor_produces_a_family_that_follows_its_entities() {
-    let mut gate = StreamSystem::new();
-    gate.insert_stream("gate", TimePointSequence::<Value>::new("gate"))
-        .unwrap();
-    let pass = |agent: &str, direction: &str| {
-        Value::record([
-            ("agent", Value::from(agent)),
-            ("direction", Value::from(direction)),
-        ])
-    };
-    let inside = Formula::between(
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("in"))),
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("out"))),
-    );
-    gate.add_processor(Processor::new(
-        "presence",
-        Recipe::per_entity(Group::new("gate", "agent"), inside),
-    ))
-    .unwrap();
-    assert_eq!(gate.derived().count(), 0);
-
-    let mut update = Update::new();
-    update.points(
-        "gate",
-        [
-            TimePointEvent::new(1, pass("ada", "in")),
-            TimePointEvent::new(4, pass("bob", "in")),
-            TimePointEvent::new(9, pass("ada", "out")),
-        ],
-    );
-    let report = gate.update(update).unwrap();
-    let changed: Vec<&str> = report.changed().iter().map(|key| key.as_str()).collect();
-    assert_eq!(changed, ["presence/ada", "presence/bob"]);
-    assert_eq!(bounds(gate.intervals("presence/ada").unwrap()), [(1, 9)]);
-    assert!(gate.is_derived("presence/bob"));
-    assert_eq!(
-        gate.producer("presence/bob")
-            .map(|processor| processor.output().as_str()),
-        Some("presence")
-    );
-}
-
-#[test]
-fn removing_a_per_entity_processor_removes_its_whole_family_and_nothing_else() {
-    let mut gate = StreamSystem::new();
-    gate.insert_stream("gate", TimePointSequence::<Value>::new("gate"))
-        .unwrap();
-    let pass = |agent: &str, direction: &str| {
-        Value::record([
-            ("agent", Value::from(agent)),
-            ("direction", Value::from(direction)),
-        ])
-    };
-    let inside = Formula::between(
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("in"))),
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("out"))),
-    );
-    gate.add_processor(Processor::new(
-        "presence",
-        Recipe::per_entity(Group::new("gate", "agent"), inside),
-    ))
-    .unwrap();
-    gate.add_processor(Processor::new(
-        "entering",
-        Formula::while_matching(Pattern::field(
-            "gate",
-            "direction",
-            Condition::Equals(Value::from("in")),
-        )),
-    ))
-    .unwrap();
-    let mut update = Update::new();
-    update.points(
-        "gate",
-        [
-            TimePointEvent::new(1, pass("ada", "in")),
-            TimePointEvent::new(4, pass("bob", "in")),
-            TimePointEvent::new(9, pass("ada", "out")),
-        ],
-    );
-    gate.update(update).unwrap();
-    assert!(gate.is_derived("presence/ada"));
-    assert!(gate.is_derived("presence/bob"));
-
-    let entering_before = gate.intervals("entering").cloned();
-    let gate_before = gate.points::<Value>("gate").cloned();
-    assert!(entering_before.is_some() && gate_before.is_some());
-
-    gate.remove_processor("presence").unwrap();
-
-    assert!(!gate.is_derived("presence/ada"));
-    assert!(!gate.is_derived("presence/bob"));
-    assert!(gate.intervals("presence/ada").is_none());
-    assert!(gate.intervals("presence/bob").is_none());
-    assert!(gate.is_derived("entering"));
-    assert!(!gate.is_derived("gate"));
-    assert_eq!(gate.derived().count(), 1);
-    assert_eq!(gate.intervals("entering").cloned(), entering_before);
-    assert_eq!(gate.points::<Value>("gate").cloned(), gate_before);
-}
-
-#[test]
 fn a_processor_reading_only_an_unchanged_output_is_not_evaluated() {
     let mut room = room();
     room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
@@ -502,50 +384,6 @@ fn a_changed_output_still_reaches_its_readers() {
     let report = room.update(motion(&[(40, "start"), (50, "end")])).unwrap();
     assert!(report.changed().contains("presence"));
     assert!(report.evaluated().contains("occupied"));
-}
-
-#[test]
-fn a_per_entity_family_counts_as_changed_when_any_member_changes() {
-    let mut gate = StreamSystem::new();
-    gate.insert_stream("gate", TimePointSequence::<Value>::new("gate"))
-        .unwrap();
-    let pass = |agent: &str, direction: &str| {
-        Value::record([
-            ("agent", Value::from(agent)),
-            ("direction", Value::from(direction)),
-        ])
-    };
-    let inside = Formula::between(
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("in"))),
-        Pattern::field("gate", "direction", Condition::Equals(Value::from("out"))),
-    );
-    gate.add_processor(Processor::new(
-        "presence",
-        Recipe::per_entity(Group::new("gate", "agent"), inside),
-    ))
-    .unwrap();
-    gate.insert_stream("noise", TimePointSequence::<Value>::new("noise"))
-        .unwrap();
-
-    let mut update = Update::new();
-    update.points("gate", [TimePointEvent::new(1, pass("ada", "in"))]);
-    let report = gate.update(update).unwrap();
-    assert!(report.changed().contains("presence/ada"));
-    gate.add_processor(Processor::new("watched", Formula::state("presence/ada")))
-        .unwrap();
-
-    // A member changes: the reader of the family runs.
-    let mut update = Update::new();
-    update.points("gate", [TimePointEvent::new(9, pass("ada", "out"))]);
-    let report = gate.update(update).unwrap();
-    assert!(report.changed().contains("presence/ada"));
-    assert!(report.evaluated().contains("watched"));
-
-    // An update to another stream does not reach the family's reader.
-    let mut update = Update::new();
-    update.points("noise", [TimePointEvent::new(3, Value::from("x"))]);
-    let report = gate.update(update).unwrap();
-    assert!(!report.evaluated().contains("watched"));
 }
 
 #[test]

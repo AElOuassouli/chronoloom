@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::values::{Schema, Value};
+use crate::values::Schema;
 
 mod accessors;
 mod erased;
@@ -38,8 +38,6 @@ struct Member {
     metadata: Metadata,
     /// Whether a processor wrote the member and nothing has been recorded into it since.
     derived: bool,
-    /// For a member of a per-entity output, the entity it is the timeline of.
-    entity: Option<Value>,
     schema: Option<Schema>,
 }
 
@@ -48,7 +46,6 @@ impl PartialEq for Member {
         self.sequence == other.sequence
             && self.metadata == other.metadata
             && self.derived == other.derived
-            && self.entity == other.entity
             && self.schema == other.schema
     }
 }

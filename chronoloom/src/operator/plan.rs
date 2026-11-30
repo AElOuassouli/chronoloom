@@ -13,9 +13,6 @@ use super::entities::{AnyEntity, CountEntities, Member, PerEntity};
 use super::matching::Matching;
 use super::not::Not;
 use super::occurs::Occurs;
-use super::online::OnlineNode;
-use super::online_points::OnlinePoints;
-use super::online_recipe::OnlineRecipe;
 use super::or::Or;
 use super::project::Project;
 use super::r#while::While;
@@ -79,17 +76,6 @@ impl RecipePlan {
         }
     }
 
-    /// The running state of the recipe, whose members are filed under `output`.
-    pub(crate) fn online(&self, output: &Key) -> OnlineRecipe {
-        match self {
-            Self::Timeline(plan) => OnlineRecipe::Timeline(plan.online()),
-            Self::Points(plan) => OnlineRecipe::Points(plan.online()),
-            Self::PerEntity(operator) => OnlineRecipe::PerEntity(operator.online(output)),
-            Self::AnyEntity(operator) => OnlineRecipe::AnyEntity(operator.online()),
-            Self::CountEntities(operator) => OnlineRecipe::CountEntities(operator.online()),
-        }
-    }
-
     /// The members of the output filed under `output`: one, or one per entity.
     pub(crate) fn members(
         &self,
@@ -133,16 +119,6 @@ impl TimelinePlan {
         }
     }
 
-    /// The formula written out, which labels the timeline.
-    pub(super) fn label(&self) -> &str {
-        &self.label
-    }
-
-    /// The running state of the plan.
-    pub(crate) fn online(&self) -> OnlineNode {
-        self.root.online()
-    }
-
     /// The labelled timeline of the plan over the whole `inputs`.
     pub(crate) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
         let mut timeline = self.root.batch(inputs)?;
@@ -169,11 +145,6 @@ impl PointsPlan {
         Self { root }
     }
 
-    /// The running state of the plan.
-    pub(crate) fn online(&self) -> OnlinePoints {
-        self.root.online()
-    }
-
     /// The labelled points of the plan over the whole `inputs`.
     pub(crate) fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
         self.root.batch(inputs)
@@ -181,15 +152,6 @@ impl PointsPlan {
 }
 
 impl PointsNode {
-    fn online(&self) -> OnlinePoints {
-        match self {
-            Self::Edges(operator) => operator.online(),
-            Self::Matching(operator) => operator.online(),
-            Self::Changes(operator) => operator.online(),
-            Self::Project(operator) => operator.online(),
-        }
-    }
-
     fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
         match self {
             Self::Edges(operator) => operator.batch(inputs),
@@ -223,20 +185,6 @@ impl Node {
                 alpha,
                 beta,
             } => Self::Shift(Shift::new(Self::compile(formula), *alpha, *beta)),
-        }
-    }
-
-    /// The running state of the node.
-    pub(super) fn online(&self) -> OnlineNode {
-        match self {
-            Self::State(operator) => operator.online(),
-            Self::Occurs(operator) => operator.online(),
-            Self::Not(operator) => operator.online(),
-            Self::And(operator) => operator.online(),
-            Self::Or(operator) => operator.online(),
-            Self::Between(operator) => operator.online(),
-            Self::While(operator) => operator.online(),
-            Self::Shift(operator) => operator.online(),
         }
     }
 

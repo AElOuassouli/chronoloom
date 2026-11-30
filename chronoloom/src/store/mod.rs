@@ -4,7 +4,7 @@
 //! A [`Store`] files one sequence per [`Key`], of either shape, and point
 //! sequences of any value type. It records events into a sequence by key and
 //! cuts every member to an extent or a window of time. What a stream system
-//! adds on top (frontiers, processors, drains) lives in `stream_system`; the
+//! adds on top (processors) lives in `stream_system`; the
 //! types a caller sees ([`Key`], [`Sequence`], [`AnyPointSequence`],
 //! [`Metadata`], [`PointValue`], [`RecordError`]) are re-exported there.
 
@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 use crate::values::{Schema, Value};
 
 mod accessors;
-mod drain;
 mod erased;
 mod errors;
 mod key;
@@ -25,7 +24,6 @@ pub(crate) use erased::ErasedPoints;
 pub use erased::{AnyPointSequence, AnyValue, PointValue};
 pub use errors::RecordError;
 pub use key::Key;
-pub(crate) use mutation::Tail;
 pub use sequence::Sequence;
 
 /// Facts about a system or one of its members that chronoloom never

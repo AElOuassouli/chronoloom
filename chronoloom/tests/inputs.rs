@@ -6,9 +6,9 @@
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, Group, Input, Kind, Live, Pattern, ProcessError, Processor, Recipe,
+    Condition, Events, Formula, Group, Input, Kind, Pattern, ProcessError, Processor, Recipe,
     Schema, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
-    TimePointSequence, Update, UpdateError, Value,
+    TimePointSequence, Value,
 };
 
 fn schema() -> Schema {
@@ -342,116 +342,6 @@ fn a_processor_without_declarations_reads_what_its_formula_reads() {
         update::run(&StreamSystem::new(), &processor).err(),
         Some(ProcessError::UnknownKey { key: "door".into() })
     );
-}
-
-/// A live system holding the three streams of the world, empty.
-fn live_world() -> StreamSystem<Live> {
-    let mut live = StreamSystem::live(0);
-    live.insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    live.insert_stream("door", TimeIntervalSequence::from_spans("door", Vec::new()))
-        .unwrap();
-    live.insert_stream("records", TimePointSequence::<Value>::new("records"))
-        .unwrap();
-    live
-}
-
-#[test]
-fn live_refuses_reads_that_contradict_the_declarations() {
-    let mut live = live_world();
-    let before = live.clone();
-
-    let contradicting = declared(
-        "a",
-        Formula::while_matching(Pattern::new("temperature", Condition::Greater(5_i64))),
-    );
-    assert!(matches!(
-        live.add_processor(contradicting),
-        Err(UpdateError::Process {
-            error: ProcessError::ValueTypeMismatch { key, .. },
-            ..
-        }) if key.as_str() == "temperature"
-    ));
-
-    let shape = declared("a", Formula::state("temperature"));
-    assert!(matches!(
-        live.add_processor(shape),
-        Err(UpdateError::Process {
-            error: ProcessError::NotATimeline { key },
-            ..
-        }) if key.as_str() == "temperature"
-    ));
-
-    let shadowed = declared("door", Formula::state("temperature"));
-    assert!(matches!(
-        live.add_processor(shadowed),
-        Err(UpdateError::Taken { key }) if key.as_str() == "door"
-    ));
-    assert_eq!(live, before);
-}
-
-#[test]
-fn live_holds_the_streams_to_the_declarations_when_a_processor_is_added() {
-    // `door` is declared and read by nothing, and still an input that must be there.
-    let mut missing = StreamSystem::live(0);
-    missing
-        .insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    assert!(matches!(
-        missing.add_processor(declared("changes", Events::changes("temperature"))),
-        Err(UpdateError::Process {
-            error: ProcessError::UnknownKey { key },
-            ..
-        }) if key.as_str() == "door"
-    ));
-
-    // A record off the declared schema is refused when it is fed, and nothing
-    // is recorded.
-    let mut live = live_world();
-    live.add_processor(declared("changes", Events::changes("temperature")))
-        .unwrap();
-    let before = live.clone();
-    let mut stray_update = Update::new();
-    stray_update
-        .points(
-            "records",
-            [TimePointEvent::new(
-                1,
-                Value::record([("agent", Value::from(1))]),
-            )],
-        )
-        .advance("records", 2);
-    assert!(matches!(
-        live.update(stray_update),
-        Err(UpdateError::Process {
-            error: ProcessError::SchemaMismatch { key, .. },
-            ..
-        }) if key.as_str() == "records"
-    ));
-    assert_eq!(live, before);
-
-    // A stream whose records are not of the declared schema is refused.
-    let stray = Value::record([("agent", Value::from(1))]);
-    let mut off_schema = StreamSystem::live(0);
-    off_schema
-        .insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    off_schema
-        .insert_stream("door", TimeIntervalSequence::from_spans("door", Vec::new()))
-        .unwrap();
-    off_schema
-        .insert_stream(
-            "records",
-            TimePointSequence::from_events("records", vec![TimePointEvent::new(1, stray)]),
-        )
-        .unwrap();
-    assert!(matches!(
-        off_schema.add_processor(declared("changes", Events::changes("temperature"))),
-        Err(UpdateError::Process {
-            error: ProcessError::SchemaMismatch { key, .. },
-            ..
-        }) if key.as_str() == "records"
-    ));
 }
 
 #[test]

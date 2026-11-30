@@ -3,8 +3,7 @@
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
-//! derive timelines from events, on a finished recording or online as the data
-//! arrives. This page names the types; the README walks through examples.
+//! derive timelines from events over a recording held whole. This page names the types; the README walks through examples.
 //!
 //! # Primitives
 //!
@@ -82,9 +81,7 @@
 //! an event, or wherever other states are. A [`Processor`] is one recipe: the
 //! inputs it reads, a formula over them, and the one output it produces; it is
 //! how point sequences become timelines and timelines become [`Edge`] events.
-//! A [`StreamSystem`] runs them, on a finished recording or online, and a live
-//! one produces the same outputs as in batch, chunk by chunk, as watermarks
-//! make the data final.
+//! A [`StreamSystem`] runs them over the data it holds.
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
 //! and [`Processor::validate`] lists every problem without a system.
 //!
@@ -102,8 +99,7 @@
 //! of named fields) for a `TimePointSequence<Value>`, beside the sequences of
 //! one fixed value type. A [`Schema`] says what shape the values of a member
 //! must have ([`StreamSystem::set_schema`]), and [`Events::Project`] reads a
-//! field of each record out into a sequence of its own, online as well as in
-//! batch. The README walks through an example.
+//! field of each record out into a sequence of its own. The README walks through an example.
 //!
 //! # One timeline per entity
 //!
@@ -111,7 +107,7 @@
 //! entity each is about, and [`Recipe::per_entity`], [`Recipe::any_entity`] and
 //! [`Recipe::count_entities`] build on it: one timeline per entity under
 //! `<output key>/<entity>`, their union, and how many are active, as the changes
-//! of a count. A live [`StreamSystem`] makes an entity when its first record is recorded.
+//! of a count.
 //! The README walks through a presence example.
 //!
 //! # Stream systems
@@ -125,21 +121,11 @@
 //! transform: it rewrites that stream, and the transforms of one stream chain
 //! in the order they are added.
 //!
-//! The mode is a type parameter. [`Batch`] holds a dataset whole. [`Live`],
-//! made by [`StreamSystem::live`], moves a frontier per stream with the
-//! watermarks of an [`Update`] and runs the processors incrementally over what
-//! became final, reporting a [`LiveReport`] of [`Chunk`]s that joined end to end
-//! are the batch result. [`StreamSystem::drain`] hands the final part of a live
-//! system over as a batch one, and [`StreamSystem::into_live`] goes the other
-//! way.
-//!
 //! # Saving and loading
 //!
 //! With the `serde` feature, sequences, systems and processors are saved and loaded with any
 //! self-describing format, as documents that start with a format version and
 //! are validated when read, so a document that loads is always a valid value.
-//! A live system is saved as a checkpoint, with the running state of its
-//! processors, and restored to go on exactly as one that never stopped.
 //! The `serialisation` module (present with the feature) documents the format,
 //! and with the `json-schema` feature it also gives the JSON Schema of a
 //! processor.
@@ -205,7 +191,7 @@ pub use processing::{
 pub use processor::Processor;
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, Batch, Chunk, Key, Live, LiveReport, Metadata, Mode, PointValue,
-    RecordError, Report, Sequence, StreamSystem, Update, UpdateError,
+    AnyPointSequence, AnyValue, Key, Metadata, PointValue, RecordError, Report, Sequence,
+    StreamSystem, Update, UpdateError,
 };
 pub use values::{Schema, SchemaError, Value};

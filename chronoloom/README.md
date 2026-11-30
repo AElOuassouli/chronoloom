@@ -2,15 +2,14 @@
 
 Set algebra over time points and intervals, in a small Rust library with no
 dependencies unless you ask for the optional `serde` feature. Events become
-timelines, timelines combine with set operations, and the same formulas run on
-a finished recording or online, as the data arrives.
+timelines, timelines combine with set operations, and formulas run over a
+recording held whole.
 
 What it holds today: two event shapes and two sequence types, one for points
 and one for timelines; the instants a sequence was observed over, so that
 "inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
 timelines and timelines into edges; a `StreamSystem` that files sequences under
-keys as one dataset and runs processors over it, on a finished recording or, in
-live mode, as the data arrives; dynamic record values with a schema; and one timeline per entity of a
+keys as one dataset and runs processors over it; dynamic record values with a schema; and one timeline per entity of a
 record field. Behind features, systems and processors save and load, and a
 processor has a JSON Schema.
 
@@ -20,8 +19,7 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 The document goes from the parts to the whole: events and sequences, the
 algebra on timelines, what was observed, streams and the processors that derive
 one from another, record values and one timeline per entity, transforms, the
-two modes of a `StreamSystem` (batch, then live as the data arrives), and
-saving and checkpoints.
+batch mode of a `StreamSystem`, and saving and loading.
 
 ## Primitives
 
@@ -417,8 +415,7 @@ above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
 silent: a sample stops holding `timeout` ticks after it was taken, and until the
 next one the formula is unknown, not inactive. `Events::changes(key)` is the
 canonical form of a step, the points of a member of any value type with each
-repeat dropped, for a host that stores or streams only the changes. Both work
-online, with no lag.
+repeat dropped, for a host that stores or streams only the changes.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -552,8 +549,7 @@ update stays all or nothing.
 
 `Events::Project` reads one field of each record out into a point sequence of
 its own, of the type a `Kind` names. A record without the field is skipped, and
-a field of another kind is `ProcessError::ProjectionMismatch`. A live stream system
-runs it like `Matching`, so what it appends equals the batch result.
+a field of another kind is `ProcessError::ProjectionMismatch`.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -617,25 +613,13 @@ let agents = result.points::<i64>("agent").unwrap();
 assert_eq!(agents.iter().map(|event| *event.value()).collect::<Vec<_>>(), [7, 9]);
 assert!(result.intervals("far_agent").unwrap().contains(25));
 
-// Online, the same projection appends each point once it is final.
-let mut live = StreamSystem::live(0);
-live.insert_stream("sensor", TimePointSequence::<Value>::new("sensor")).unwrap();
-live.add_processor(Processor::new("zone", Events::project("sensor", "zone", Kind::Text)))
-    .unwrap();
-let mut update = Update::new();
-update
-    .points("sensor", [TimePointEvent::new(10, message(7, "gate"))])
-    .advance("sensor", 20);
-live.update(update).unwrap();
-let zone = live.points::<String>("zone").unwrap();
-assert_eq!(zone.iter().map(|event| event.value().as_str()).collect::<Vec<_>>(), ["gate"]);
 ```
 
 A `Pattern` can reach into a record too. `Pattern::field(key, path, condition)`
 applies a `Condition<Value>` to one field of each record of a member, so the
 formulas that read patterns (`Between`, `While`, `Occurs`, `hold`,
 `Events::Matching`) filter and derive states from a field without a projection
-first, in batch and online. A record without the field does not match, whatever
+first. A record without the field does not match, whatever
 the condition, and is not an error; for `While` it is a sample that does not
 satisfy the condition, so it ends a span, where a projection would skip it. A
 field that is `Null` is a value like another, so `Equals(Value::Null)` matches
@@ -777,14 +761,6 @@ starting ones at one instant so that a hand-over counts once. Within a fully kno
 extent, the durations of the entities add up to the count times the duration it
 held.
 
-A live `StreamSystem` runs these outputs too. It makes an entity when the first
-record of it is recorded, and files its timeline under the member key,
-`presence/agent-7`; what it gives equals the batch result, and a union or a
-count is final up to the frontier of the records, since an entity may still
-appear there. Each entity is kept for good, with the state one formula would
-hold, so the state grows with the entities seen and an update costs in
-proportion.
-
 ## Transforms
 
 In a `StreamSystem` (see Batch mode), a processor whose output key is a stream it reads rewrites that stream, instead
@@ -868,133 +844,23 @@ assert_eq!(room.intervals("occupied").unwrap().len(), 2);
 assert!(room.is_derived("presence"));
 ```
 
-The mode of a stream system is a type parameter, so what every mode shares is
-written once. Batch mode, `StreamSystem<Batch>` and the default, is a dataset
-held whole; live mode follows.
-
-## Live mode
-
-`StreamSystem::live(from)` makes a `StreamSystem<Live>`: the streams and
-processors of the batch mode, with a frontier per stream before which everything
-is final, and processors that run incrementally. An `Update` carries events and
-watermarks (`advance(key, watermark)`, `advance_all(watermark)`); `update`
-records the events, moves the frontiers, and runs the processors that read a
-stream whose frontier moved over the range that became final. An event before
-the frontier of its stream is `UpdateError::Late`, and a batch system refuses an
-update that carries a watermark. The `LiveReport` it returns has, for each
-derived stream that made progress, the new `Chunk` (its `range()`, its
-`sequence()` and its `edges()`), and the frontier of every derived stream.
-Joined end to end, the chunks are the batch result, which is what the live mode
-is tested against. Live mode does not run transforms yet (`UpdateError::LiveTransform`).
-
-```rust
-use chronoloom::stream_system::{Live, StreamSystem, Update};
-use chronoloom::{Condition, Formula, Pattern, Processor};
-use chronoloom::{TimePointEvent, TimePointSequence};
-
-let mut room: StreamSystem<Live> = StreamSystem::live(0);
-room.insert_stream("motion", TimePointSequence::<&str>::new("motion")).unwrap();
-room.add_processor(Processor::new("presence", Formula::between(
-    Pattern::new("motion", Condition::Equals("start")),
-    Pattern::new("motion", Condition::Equals("end")),
-))).unwrap();
-
-let mut update = Update::new();
-update
-    .points("motion", [TimePointEvent::new(10, "start"), TimePointEvent::new(25, "end")])
-    .advance("motion", 30);
-let report = room.update(update).unwrap();
-
-assert_eq!(report.chunks()["presence"].range(), 0..30);
-assert_eq!(report.frontiers()["presence"], 30);
-assert_eq!(room.intervals("presence").unwrap()[0].bounds(), (10, 25));
-
-// Everything before 30 is final, so an event there is late.
-let mut late = Update::new();
-late.points("motion", [TimePointEvent::new(29, "start")]);
-assert!(room.update(late).is_err());
-```
-
-### Lag, finishing and draining
-
-Every operator has a lag: the frontier of a derived stream is a function of the
-frontiers of its inputs. Set operations take the smaller one, `Shift { alpha,
-beta }` adds `min(alpha, beta)`, and a chained output has the frontier of the
-output it reads. Each processor keeps a small running state of its own (an open
-span, the sample that holds a `While`, the entities seen) and reads only the
-newly final part of its inputs, so a step costs what is new.
-
-`finish(horizon)` ends the system: every stream is final up to the end of time,
-what they hold at or after the horizon is dropped, and the processors flush what
-they held back, so a span still open is closed at the horizon and the derived
-streams are the batch result over the streams as they are. Nothing is recorded
-after that.
-
-```rust
-use chronoloom::{Condition, Formula, Pattern, Processor, StreamSystem, TimePointEvent};
-use chronoloom::{TimePointSequence, Update};
-
-let busy = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
-let mut live = StreamSystem::live(0);
-live.insert_stream("count", TimePointSequence::<i64>::new("count")).unwrap();
-live.add_processor(Processor::new("busy", busy)).unwrap();
-
-let mut update = Update::new();
-update.points("count", [TimePointEvent::new(7, 9_i64)]).advance("count", 10);
-let report = live.update(update).unwrap();
-
-// The state became active at 7, and nothing before 10 can change.
-assert_eq!(report.chunks()["busy"].range(), 0..10);
-assert_eq!(live.frontier("busy"), Some(10));
-
-// Its end is not known yet; `finish` closes what is open at the horizon.
-live.finish(30).unwrap();
-assert_eq!(live.intervals("busy").unwrap()[0].bounds(), (7, 30));
-```
-
-A live system holds what is not final, and `drain` keeps that bound over a
-stream that does not end: it hands over the final part of every stream and
-derived stream as a batch system, with the same processors, metadata and
-schemas, and keeps only the rest (a span that reaches the frontier stays whole,
-since it may still grow). The processors do not need the data drained, as each
-carries its own state, so what a live system holds stays under a bound whatever
-the length of the stream. A processor added later starts over what is still
-held. `StreamSystem::into_live(from)` goes the other way: a batch system cut to
-what lies before `from`, whose processors start by stepping over it and go on
-as a live system that was given the same events from the start.
-
-Unknown regions give nothing. With `OpenEnd::Head` the head is the frontier of
-the inputs.
-
-## Saving and checkpoints
+## Saving and loading
 
 Behind the `serde` feature, which is off by default and adds the `serde`
 dependency (`cargo add chronoloom --features serde`), every type that holds data
 implements `Serialize` and `Deserialize`, for any self-describing format. The
 examples use JSON, and need the feature, so they are marked `ignore` here and
 run as doctests of the `serialisation` module. A `TimePointSequence`, a
-`TimeIntervalSequence`, a `StreamSystem` (in either mode) and a `Processor` are
+`TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
 documents that start with a format version, `{ "format": 1, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
 A system is saved as its recorded streams (key, data, metadata and schema, a
 transformed stream as it was recorded) and its processors, with
 `"mode": "batch"`. The derived streams are not saved: loading adds the
 processors in order, which evaluates them again over the saved streams, and the
-metadata of a derived stream is not kept. A `slice` of a system, or the part a
-live system `drain`s, holds derived streams that are not what the processors
+metadata of a derived stream is not kept. A `slice` of a system holds derived streams that are not what the processors
 give over its own streams, so it loads with different derived streams. A
 processor that fails over the streams is an error of the load.
-
-A `StreamSystem<Live>` is saved the same way, with `"mode": "live"`, where it
-started (`from`), a `frontier` for each stream, the running state of each
-processor (`nodes`) and the derived streams as the processors made them
-(`derived`): a checkpoint. Nothing is run on load, and the restored system goes
-on exactly as one that never stopped, also after a `drain`. A document of one
-mode is refused as the other (`into_live` is the way across), and so is one
-whose parts contradict each other: a stream without a frontier or with one
-before `from`, a running state of another kind than its processor, derived
-streams that disagree with the entities the state has seen, a stream observed
-past its frontier, an input read past its frontier.
 
 ```rust,ignore
 use chronoloom::{
@@ -1079,12 +945,10 @@ assert!(schema["properties"]["inputs"].is_object());
 
 What is open:
 
-- A `StreamSystem` in live mode does not run transforms.
+- A `StreamSystem` holds its data whole and evaluates its processors over it:
+  there is no live processing, no incremental evaluation as data arrives.
 - Record values have no lists, and a projection copies the values rather than
   viewing them in place.
-- A live system keeps every entity of a per-entity output it has seen. A way to
-  forget the inactive ones would cost a late record of such an entity its
-  member, and does not exist yet.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

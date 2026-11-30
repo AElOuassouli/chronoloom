@@ -1,15 +1,13 @@
 //! `Project`: one field of the record values of a member, as points of a type.
 
-use crate::primitives::{TimePointEvent, Timestamp};
+use crate::primitives::TimePointEvent;
 use crate::processing::{Kind, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::TimePointSequence;
-use crate::store::{AnyPointSequence, Key, PointValue, Sequence, Store};
+use crate::store::{AnyPointSequence, Key, PointValue, Store};
 use crate::values::Value;
 
-use super::chunk::{Chunk, Inputs};
-use super::online_points::OnlinePoints;
-use super::reading::{records, records_of};
+use super::reading::records;
 
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -28,13 +26,6 @@ impl Project {
             into,
             label,
         }
-    }
-
-    pub(super) fn online(&self) -> OnlinePoints {
-        OnlinePoints::Project(OnlineProject {
-            project: self.clone(),
-            frontier: Timestamp::MIN,
-        })
     }
 
     pub(super) fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
@@ -79,44 +70,5 @@ impl Project {
             events,
             records.observed().clone(),
         )))
-    }
-}
-
-/// The running state of [`Project`]: each chunk of records read on its own.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub(crate) struct OnlineProject {
-    project: Project,
-    frontier: Timestamp,
-}
-
-impl OnlineProject {
-    pub(super) fn step(&mut self, inputs: &Inputs, to: Timestamp) -> Result<Chunk, ProcessError> {
-        let key = &self.project.key;
-        let chunk = inputs
-            .get(key)
-            .ok_or_else(|| ProcessError::UnknownKey { key: key.clone() })?
-            .slice(self.frontier, to);
-        let records = records_of(key, Some(chunk.sequence()))?;
-        let projected = self.project.read(records)?;
-
-        self.frontier = chunk.to();
-        Ok(Chunk::new(
-            chunk.from(),
-            chunk.to(),
-            Sequence::TimePoint(projected),
-        ))
-    }
-
-    pub(super) const fn frontier(&self) -> Timestamp {
-        self.frontier
-    }
-}
-
-#[cfg(feature = "serde")]
-impl OnlineProject {
-    /// Whether the fixed parts equal those of `fresh`, compiled from the processor.
-    pub(super) fn same_plan(&self, fresh: &Self) -> bool {
-        self.project == fresh.project
     }
 }

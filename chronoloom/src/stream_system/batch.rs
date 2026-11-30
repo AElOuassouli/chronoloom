@@ -1,9 +1,9 @@
-//! The batch mode of a stream system: a dataset held whole, whose derived
-//! streams are evaluated again whenever what they read changes.
+//! Changing a stream system: recording, adding and removing streams and
+//! processors, each all or nothing, with the derived streams it affects
+//! evaluated again.
 
 use std::collections::BTreeSet;
 
-use crate::primitives::Timestamp;
 use crate::sequences::Extent;
 use crate::store::{Key, Metadata, RecordError, Sequence, Store};
 use crate::values::Schema;
@@ -13,23 +13,22 @@ use crate::processor::Processor;
 
 use super::pipeline::{writes, Pipeline};
 use super::shared::{evaluate, shelve, unshelve};
-use super::{Batch, Live, Report, StreamSystem, Update, UpdateError};
+use super::{Report, StreamSystem, Update, UpdateError};
 
-impl Default for StreamSystem<Batch> {
+impl Default for StreamSystem {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl StreamSystem<Batch> {
-    /// An empty system in batch mode.
+impl StreamSystem {
+    /// An empty system.
     #[must_use]
     pub fn new() -> Self {
         Self {
             members: Store::new(),
             raw: Store::new(),
             pipeline: Pipeline::default(),
-            mode: Batch,
         }
     }
 
@@ -39,15 +38,11 @@ impl StreamSystem<Batch> {
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Watermark`] if it carries a watermark, which a batch
-    /// system has no frontier for, [`UpdateError::Derived`] if it records into
+    /// [`UpdateError::Derived`] if it records into
     /// a derived stream, [`UpdateError::Record`] if recording fails (an
     /// unknown key, another shape or value type, a schema mismatch), and [`UpdateError::Process`]
     /// if a processor it affects fails. Nothing changes in any case.
     pub fn update(&mut self, update: Update) -> Result<Report, UpdateError> {
-        if !update.watermarks.is_empty() {
-            return Err(UpdateError::Watermark);
-        }
         let keys: BTreeSet<Key> = update.chunks.iter().map(|(key, _)| key.clone()).collect();
         if let Some(key) = keys.iter().find(|key| self.is_derived(key.as_str())) {
             return Err(UpdateError::Derived { key: key.clone() });
@@ -280,50 +275,6 @@ impl StreamSystem<Batch> {
             raw.observe(extent);
             Ok(())
         })
-    }
-
-    /// This system in live mode, starting at `from`: every stream is cut to
-    /// what lies before `from`, which is final, and each processor starts by
-    /// stepping over it, so the derived streams are what the processors give
-    /// over the data so far. Later updates carry events at or after `from`, and
-    /// the result equals that of a live system which was given the same events
-    /// from the start.
-    ///
-    /// Beyond `from` each stream is observed everywhere, as a stream added to a
-    /// live system is.
-    ///
-    /// The derived streams are computed again, not cut: a presence that began
-    /// before `from` and is still open reaches `from` only. Metadata, labels
-    /// and schemas are kept, those of a derived stream too.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::LiveTransform`] if a processor transforms a stream,
-    /// which a live system does not run yet, and [`UpdateError::Process`] if a
-    /// processor fails over the cut streams.
-    pub fn into_live(self, from: Timestamp) -> Result<StreamSystem<Live>, UpdateError> {
-        let mut live = StreamSystem::live(from);
-        live.members = self.members.slice(..from);
-        for key in self.derived() {
-            live.members.remove(key.as_str());
-        }
-        let streams: Vec<Key> = live.members.keys().cloned().collect();
-        for key in streams {
-            live.members.observe_from(key.as_str(), from);
-            live.mode.frontiers.insert(key, from);
-        }
-
-        for processor in self.pipeline.processors() {
-            live.add_processor(processor.clone())?;
-        }
-        for key in self.derived() {
-            let metadata = self.member_metadata(key.as_str());
-            if let (Some(metadata), Some(kept)) = (metadata, live.member_metadata_mut(key.as_str()))
-            {
-                *kept = metadata.clone();
-            }
-        }
-        Ok(live)
     }
 
     /// Apply `edit` to a copy of the members, evaluate the processors it

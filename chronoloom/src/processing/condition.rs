@@ -334,7 +334,7 @@ impl ErasedCondition for FieldCondition {
 /// fields, at a dotted path as [`Value::get`] reads it, and applies a
 /// `Condition<Value>` to that field: `"direction"` is `"in"`, `"count"` is
 /// above five. It works wherever a pattern does (`Between`, `While`, `Occurs`,
-/// `hold`, `Events::Matching`), in batch and online, and is written
+/// `hold`, `Events::Matching`), and is written
 /// `motion.direction = "in"`: the key, a dot and the path. Two field patterns
 /// are equal when they read the same key and path with an equal condition. A
 /// condition over two fields is two field patterns combined as formulas, an
@@ -352,7 +352,7 @@ impl ErasedCondition for FieldCondition {
 /// - Numbers compare as numbers across `Integer` and `Float`, so
 ///   `Greater(Value::from(5))` matches `5.5`.
 /// - Only a member of `Value` points can be read: any other member is
-///   [`ProcessError::ValueTypeMismatch`], in batch and in live mode.
+///   [`ProcessError::ValueTypeMismatch`].
 ///
 /// `Between` and `While` over a field equal the same formulas over the field
 /// projected with `Kind::Value` and read with a plain pattern, provided every

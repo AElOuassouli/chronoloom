@@ -1,4 +1,4 @@
-//! What every mode of a stream system shares: reading, metadata, the list of
+//! What a stream system offers besides changes: reading, metadata, the list of
 //! processors, and evaluating the processors a change affects.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,9 +13,9 @@ use crate::processing::ProcessError;
 use crate::processor::Processor;
 
 use super::pipeline::{writes, Pipeline};
-use super::{Batch, Mode, Report, StreamSystem, UpdateError};
+use super::{Report, StreamSystem, UpdateError};
 
-impl<M: Mode> StreamSystem<M> {
+impl StreamSystem {
     /// The stream or derived stream under `key`; for a transformed stream, its
     /// last version. [`raw`](StreamSystem::raw) gives the recorded data.
     #[must_use]
@@ -171,7 +171,7 @@ impl<M: Mode> StreamSystem<M> {
         self.raw.schema(key).or_else(|| self.members.schema(key))
     }
 
-    /// The system cut to `range`, in batch mode: every stream and every
+    /// The system cut to `range`: every stream and every
     /// derived stream sliced, keys, labels, metadata and processors kept.
     ///
     /// A derived stream is the whole system's, cut: what the full data says
@@ -179,13 +179,12 @@ impl<M: Mode> StreamSystem<M> {
     /// differ from evaluating the processors over the cut streams alone, and
     /// a later change to the slice evaluates them over its own streams.
     #[must_use]
-    pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> StreamSystem<Batch> {
+    pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
-        StreamSystem {
+        Self {
             members: self.members.slice(bounds),
             raw: self.raw.slice(bounds),
             pipeline: self.pipeline.clone(),
-            mode: Batch,
         }
     }
 

@@ -6,7 +6,6 @@ use crate::processor::Processor;
 use crate::store::Store;
 
 use super::pipeline::Pipeline;
-use super::{Batch, Mode};
 
 /// The streams of a subject and the processors that derive new streams from
 /// them, kept up to date as data arrives.
@@ -57,61 +56,13 @@ use super::{Batch, Mode};
 /// is therefore always in an order where every processor comes after what it
 /// reads, and the system evaluates it in that order.
 ///
-/// # Modes
+/// # Changes
 ///
-/// A stream system is in one [`Mode`], a type parameter, so that the shared
-/// behaviour is written once and the mode-specific behaviour once per mode:
-/// reading, metadata and the list of processors are the same in every mode,
-/// while what an [`update`](StreamSystem::update) does depends on it.
-///
-/// - [`Batch`], the default: a dataset held whole. An update records its
-///   points and evaluates again the processors that read what changed,
-///   directly or through the output of a processor that changed, and no
-///   others. The
-///   [`Report`] it returns names the derived streams whose content changed.
-/// - [`Live`]: data arrives in time order. Each stream has a frontier, before
-///   which everything is final, that watermarks in an [`Update`] move. An update
-///   refuses events before the frontier of their stream, records the rest,
-///   moves the frontiers, and runs the processors that read a stream whose
-///   frontier moved, directly or through another's output, over the range that
-///   became final only: each keeps a small running state instead of reading
-///   its inputs again. What they give is appended to the derived streams, and
-///   the [`LiveReport`] returns it as one [`Chunk`] per derived stream, with the
-///   frontier of each. The chunks joined end to end are what batch mode gives
-///   over the same data, below the frontiers. A live system does not run
-///   transforms yet, and starts at an instant, [`StreamSystem::live`].
-///   [`finish`](StreamSystem::finish) ends it, closing the streams at a
-///   horizon so that the derived streams are the batch result over what the
-///   streams hold. It keeps only what is not final once [`drain`] hands the
-///   final part over as a batch system, which bounds its memory over a stream
-///   that does not end: the processors carry their own state and never need
-///   the data drained, while a processor [added](StreamSystem::add_processor)
-///   to a live system starts over what the system still holds, so it sees
-///   nothing that was drained. [`StreamSystem::into_live`] goes from batch to
-///   live: the streams are cut to what lies before the instant, and the
-///   processors start by stepping over it.
-///
-/// ```
-/// use chronoloom::processor::Processor;
-/// use chronoloom::stream_system::{Live, StreamSystem, Update};
-/// use chronoloom::{Condition, Formula, Pattern, TimePointEvent, TimePointSequence};
-///
-/// let mut room: StreamSystem<Live> = StreamSystem::live(0);
-/// room.insert_stream("motion", TimePointSequence::<&str>::new("motion"))?;
-/// room.add_processor(Processor::new("presence", Formula::between(
-///     Pattern::new("motion", Condition::Equals("start")),
-///     Pattern::new("motion", Condition::Equals("end")),
-/// )))?;
-///
-/// let mut update = Update::new();
-/// update.points("motion", [TimePointEvent::new(10, "start"), TimePointEvent::new(25, "end")]);
-/// update.advance("motion", 30);
-/// let report = room.update(update)?;
-///
-/// assert_eq!(report.chunks()["presence"].range(), 0..30);
-/// assert_eq!(room.frontier("presence"), Some(30));
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
+/// The system holds a dataset whole. An [`update`](StreamSystem::update)
+/// records its points and evaluates again the processors that read what
+/// changed, directly or through the output of a processor that changed, and
+/// no others. The [`Report`] it returns names the derived streams whose
+/// content changed.
 ///
 /// Every change is all or nothing: if recording, or evaluating any processor
 /// it affects, fails, the system is left as it was.
@@ -154,16 +105,11 @@ use super::{Batch, Mode};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// [`Chunk`]: super::Chunk
-/// [`drain`]: StreamSystem::drain
-/// [`Live`]: super::Live
-/// [`LiveReport`]: super::LiveReport
 /// [`Report`]: super::Report
-/// [`Update`]: super::Update
 /// [`UpdateError::Derived`]: super::UpdateError::Derived
 /// [`UpdateError::Read`]: super::UpdateError::Read
 #[derive(Debug, Clone, PartialEq)]
-pub struct StreamSystem<M: Mode = Batch> {
+pub struct StreamSystem {
     /// Streams and derived streams together, so that a processor reads both
     /// the same way.
     pub(super) members: Store,
@@ -172,5 +118,4 @@ pub struct StreamSystem<M: Mode = Batch> {
     pub(super) raw: Store,
     /// The processors, each after what it reads.
     pub(super) pipeline: Pipeline,
-    pub(super) mode: M,
 }

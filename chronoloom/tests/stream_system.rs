@@ -597,15 +597,6 @@ fn updates(random: &mut Random, stream: &Stream) -> Vec<(Update, Update)> {
         Op::Span(key, start, end) => {
             update.spans(*key, [span(*start, *end)]);
         }
-        // Batch mode has no frontier: a watermark records nothing.
-        Op::Advance(key, watermark) => {
-            assert!(
-                STATE_INPUTS.contains(key)
-                    || POINT_INPUTS.contains(key)
-                    || RECORD_INPUTS.contains(key)
-            );
-            assert!(*watermark >= stream.from);
-        }
     };
 
     let mut updates = Vec::new();

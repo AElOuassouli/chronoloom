@@ -11,7 +11,6 @@ use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 use crate::store::{Key, Sequence, Store};
 use crate::values::Value;
 
-use super::online_entities::{OnlineAnyEntity, OnlineCountEntities, OnlinePerEntity};
 use super::plan::TimelinePlan;
 use super::reading::records;
 
@@ -127,16 +126,6 @@ impl PerEntity {
         }
     }
 
-    /// The running state, with the members filed under `output`.
-    pub(super) fn online(&self, output: &Key) -> OnlinePerEntity {
-        OnlinePerEntity::new(
-            self.plan.label().to_owned(),
-            output.clone(),
-            self.by.clone(),
-            self.plan.online(),
-        )
-    }
-
     /// The members of the output filed under `output`.
     pub(super) fn members(
         &self,
@@ -181,10 +170,6 @@ impl AnyEntity {
         }
     }
 
-    pub(super) fn online(&self) -> OnlineAnyEntity {
-        OnlineAnyEntity::new(self.label.clone(), self.by.clone(), self.plan.online())
-    }
-
     pub(super) fn batch(&self, system: &Store) -> Result<TimeIntervalSequence, ProcessError> {
         let found = timelines(&self.by, &self.plan, system)?;
         let members = found.members();
@@ -210,20 +195,11 @@ impl CountEntities {
         }
     }
 
-    pub(super) fn online(&self) -> OnlineCountEntities {
-        OnlineCountEntities::new(self.label.clone(), self.by.clone(), self.plan.online())
-    }
-
     pub(super) fn batch(&self, system: &Store) -> Result<TimePointSequence<i64>, ProcessError> {
         let found = timelines(&self.by, &self.plan, system)?;
         let members = found.members();
 
-        Ok(count_of(
-            self.label.clone(),
-            &members,
-            &found.observed,
-            Timestamp::MIN,
-        ))
+        Ok(count_of(self.label.clone(), &members, &found.observed))
     }
 }
 
@@ -300,19 +276,12 @@ pub(crate) fn any_of(
 /// is known, whatever the count is, and one at each later instant the count
 /// differs from the one before. At one instant the spans that end come before
 /// those that start, so a hand-over counts once.
-///
-/// A count over timelines cut at `from` (a live system's window)
-/// starts there; a whole one is counted from `Timestamp::MIN`.
 pub(crate) fn count_of(
     label: String,
     members: &[(Timestamp, &TimeIntervalSequence)],
     observed: &Extent,
-    from: Timestamp,
 ) -> TimePointSequence<i64> {
-    let mut extent = Extent::from_normalized(known_by_all(members, observed));
-    if from > Timestamp::MIN {
-        extent.narrow(&Extent::of_range(&(from..)));
-    }
+    let extent = Extent::from_normalized(known_by_all(members, observed));
 
     let mut deltas: BTreeMap<Timestamp, i64> = BTreeMap::new();
     for (_, timeline) in members {

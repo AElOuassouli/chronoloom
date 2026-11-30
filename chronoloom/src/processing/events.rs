@@ -31,9 +31,7 @@ use super::kind::Kind;
 ///   when projecting into `Kind::Value`, which keeps it. A field of another kind
 ///   than `into` (a float into `Integer`, text into `Bool`; an integer widens
 ///   into `Float`) is [`ProcessError::ProjectionMismatch`], and the member must
-///   hold `Value` points ([`ProcessError::ValueTypeMismatch`] otherwise). A live
-///   stream system runs it like `Matching`: the projected points are appended
-///   once final, and equal the batch result.
+///   hold `Value` points ([`ProcessError::ValueTypeMismatch`] otherwise).
 ///
 /// - `Changes { key }` is the points of the member under `key` with the repeats
 ///   dropped: a point is kept when its value differs (by `PartialEq`) from the
@@ -44,9 +42,7 @@ use super::kind::Kind;
 ///   step value, a point sequence of changes read with sample and hold:
 ///   applying it twice changes nothing, and a `While` over the changes means
 ///   what it means over the original. The member may hold any value type, and
-///   the points and extent are the member's own. A live stream system runs it
-///   like `Matching`: each point of the result is appended once it is final,
-///   which is when the frontier of the member passes it.
+///   the points and extent are the member's own.
 ///
 /// The label of the sequence an `Events` evaluates to is the formula written
 /// out: `edges(up)`, `matching(door = "open")`, `changes(count)`; for a projection it is the

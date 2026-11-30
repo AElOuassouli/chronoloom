@@ -84,8 +84,7 @@ use super::formula::Formula;
 /// that instant, so nothing is said about the entity before it, and
 /// [`Recipe::AnyEntity`] and [`Recipe::CountEntities`] count it from that
 /// instant too: an entity that has not appeared yet is inactive and adds no
-/// uncertainty. This is what lets a live stream system learn entities as they
-/// arrive and still give what the batch evaluation gives. It changes nothing
+/// uncertainty. It changes nothing
 /// for a formula that is inactive before the first record of the entity, such
 /// as a `Between` of its records, which is what a presence is.
 ///

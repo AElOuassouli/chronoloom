@@ -37,21 +37,11 @@ pub(crate) trait ErasedPoints: fmt::Debug + Send + Sync {
     fn set_attribute(&mut self, attribute: String);
     fn observed(&self) -> &Extent;
     fn observe(&mut self, extent: &Extent);
-    fn observed_mut(&mut self) -> &mut Extent;
     fn slice_bounds(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Box<dyn ErasedPoints>;
-    fn split_before(&mut self, frontier: Timestamp) -> Box<dyn ErasedPoints>;
-    /// Put back a tail taken by `slice_bounds(from..)`, with the extent from
-    /// before. False when `tail` is of another value type.
-    fn restore_tail(&mut self, from: Timestamp, tail: &dyn ErasedPoints, observed: Extent) -> bool;
-    /// Append `next`, which comes after, and grow the extent by its own; false
-    /// and untouched when `next` carries another value type.
-    fn append(&mut self, next: &dyn ErasedPoints) -> bool;
     fn len(&self) -> usize;
     fn value_type_name(&self) -> &'static str;
     /// The sequence without the points equal to the sample before them.
     fn changes(&self) -> Box<dyn ErasedPoints>;
-    /// The distinct instants holding an event in `[start, end)`, in order.
-    fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp>;
 }
 
 impl<T: PointValue> ErasedPoints for TimePointSequence<T> {
@@ -94,51 +84,8 @@ impl<T: PointValue> ErasedPoints for TimePointSequence<T> {
         Self::observe(self, extent);
     }
 
-    fn observed_mut(&mut self) -> &mut Extent {
-        Self::observed_mut(self)
-    }
-
-    fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp> {
-        let mut instants: Vec<Timestamp> = self
-            .range(start..end)
-            .iter()
-            .map(TimePointEvent::timestamp)
-            .collect();
-        instants.dedup();
-        instants
-    }
-
     fn slice_bounds(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Box<dyn ErasedPoints> {
         Box::new(self.slice(range))
-    }
-
-    fn split_before(&mut self, frontier: Timestamp) -> Box<dyn ErasedPoints> {
-        Box::new(Self::split_before(self, frontier))
-    }
-
-    fn restore_tail(&mut self, from: Timestamp, tail: &dyn ErasedPoints, observed: Extent) -> bool {
-        let Some(tail) = tail.as_any().downcast_ref::<Self>() else {
-            return false;
-        };
-        Self::restore_tail(self, from, tail, observed);
-        true
-    }
-
-    fn append(&mut self, next: &dyn ErasedPoints) -> bool {
-        let Some(next) = next.as_any().downcast_ref::<Self>() else {
-            return false;
-        };
-
-        // An event may lie outside its sequence's extent (as at the excluded
-        // end of an observed span); inserting would grow the extent over it,
-        // so the extent is the two extents put together.
-        let mut observed = self.observed().clone();
-        observed.grow(next.observed().as_slice());
-        for event in next.iter() {
-            self.insert(event.clone());
-        }
-        *self.observed_mut() = observed;
-        true
     }
 
     fn len(&self) -> usize {
@@ -413,18 +360,6 @@ impl AnyPointSequence {
     /// first sample of each run of the extent kept.
     pub(crate) fn changes(&self) -> Self {
         Self(self.0.changes())
-    }
-
-    /// The distinct instants holding an event in `[start, end)`, in order.
-    pub(crate) fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp> {
-        self.0.instants_in(start, end)
-    }
-
-    /// Append `next`, the points that follow. The extent becomes the union of
-    /// both extents; unlike `insert`, an event outside it does not grow it.
-    /// False and unchanged when the two carry different value types.
-    pub(crate) fn append(&mut self, next: &Self) -> bool {
-        self.0.append(&*next.0)
     }
 
     /// Replace the attribute, for the system's own relabelling.

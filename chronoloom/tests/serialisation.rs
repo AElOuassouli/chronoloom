@@ -753,6 +753,31 @@ fn only_a_batch_document_loads() {
 }
 
 #[test]
+fn an_old_live_checkpoint_is_refused_for_its_mode() {
+    let mut counted = stream(
+        "count",
+        points("i64", json!([{"timestamp": 3, "value": 4}])),
+    );
+    counted["frontier"] = json!(10);
+    let checkpoint = json!({
+        "format": 1,
+        "mode": "live",
+        "from": 0,
+        "metadata": {},
+        "streams": [counted],
+        "processors": [],
+        "nodes": [],
+        "derived": [],
+    });
+
+    let message = refusal::<StreamSystem>(&checkpoint);
+    assert!(
+        message.contains("`live`") && message.contains("`batch` only"),
+        "{message}"
+    );
+}
+
+#[test]
 fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
     let streams = vec![
         stream("a", points("i64", json!([{"timestamp": 1, "value": 5}]))),
@@ -1211,7 +1236,7 @@ fn the_readme_example_is_the_doctest_of_the_serialisation_module() {
         .map(|line| line.strip_prefix("//!").unwrap_or(line))
         .map(|line| line.strip_prefix(' ').unwrap_or(line).to_owned());
 
-    let documented = first_block(readme, "## Saving and checkpoints", "```rust,ignore");
+    let documented = first_block(readme, "## Saving and loading", "```rust,ignore");
     let tested = first_block(
         module,
         "Saving and loading: the `serde` form of sequences, systems and processors,",

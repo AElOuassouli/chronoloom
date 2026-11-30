@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
 use crate::store::{Key, Sequence, Store};
-use crate::stream_system::{writes, Mode, StreamSystem};
+use crate::stream_system::{writes, StreamSystem};
 
 /// One recipe of a [`StreamSystem`]: the inputs it reads, a formula over them,
 /// and the key of the one output it produces.
@@ -47,9 +47,7 @@ use crate::stream_system::{writes, Mode, StreamSystem};
 ///   declarations first: a declared input that is missing is
 ///   [`ProcessError::UnknownKey`], one of another shape or value type is as
 ///   above, and records not of the declared schema are
-///   [`ProcessError::SchemaMismatch`]. A live system holds a stream to them
-///   when the processor is added and again when an update records into it, so a
-///   record not of the declared schema is refused when it is fed.
+///   [`ProcessError::SchemaMismatch`].
 ///
 /// With the `serde` feature a processor is a document of its own: its
 /// `output`, its declared `inputs` (left out when there are none) and its
@@ -144,7 +142,7 @@ impl Processor {
     /// output that is
     /// [`ProcessError::SeveralMembers`], as it has no single sequence (add its
     /// processor to a stream system).
-    pub fn evaluate<M: Mode>(&self, system: &StreamSystem<M>) -> Result<Sequence, ProcessError> {
+    pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
         let transform = self.is_transform();
         processing::check_declared(
             &self.declared,

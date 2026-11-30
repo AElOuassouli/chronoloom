@@ -25,8 +25,7 @@ use super::condition::Pattern;
 /// - [`Head`](OpenEnd::Head) stops it at the head, the instant up to which the
 ///   inputs have been seen. The formula is unknown from the head on, whether or
 ///   not a span is open, since an end event may still arrive there. The two
-///   options agree where the extent reaches the head, which is how a live
-///   stream looks.
+///   options agree where the extent reaches the head.
 ///
 /// The head of a batch is one past the latest timestamp among the points of
 /// the two members the formula reads, whichever points match. A span opened at
@@ -119,9 +118,7 @@ pub enum OpenEnd {
 /// a sensor that may go silent: its last sample stops holding after that many
 /// ticks and what follows is unknown, not a value. [`Events::Changes`] is the
 /// canonical form of a step, the points with each repeat dropped, for a host
-/// that stores or streams only the changes. A live stream system decides a
-/// sample's hold once the frontier passes either its next sample or its
-/// timeout, so `While` has no lag with or without one.
+/// that stores or streams only the changes.
 ///
 /// ```
 /// use chronoloom::stream_system::StreamSystem;
@@ -306,9 +303,8 @@ impl Formula {
     ///
     /// This is `Shift { Occurs(pattern), 0, ticks - 1 }` and no variant of its
     /// own, so it is three-valued like any shift: an instant is known when it
-    /// is active, or when the `ticks` instants up to it were all observed. It
-    /// lags the member by nothing when run online, and `hold(pattern, 1)` is
-    /// `Occurs`.
+    /// is active, or when the `ticks` instants up to it were all observed.
+    /// `hold(pattern, 1)` is `Occurs`.
     /// A hold that would reach past the last timestamp saturates there.
     ///
     /// # Panics

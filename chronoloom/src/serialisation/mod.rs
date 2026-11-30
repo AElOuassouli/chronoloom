@@ -119,28 +119,18 @@
 //!   as `Value::Integer(5)` and `5.0` as `Value::Float(5.0)`, although the two
 //!   compare equal. It needs a self-describing format, and a float that is not
 //!   finite is refused when saving, since JSON has no form for it.
-//! - A system in batch mode is `{ "format": 1, "mode": "batch", .. }` with its
+//! - A system is `{ "format": 1, "mode": "batch", .. }` with its
 //!   `metadata`, its `streams` in key order and its `processors` in the order
 //!   they are evaluated in. A stream is its key, its tagged `sequence` as it was
 //!   recorded (before any transform), its `metadata` and, when it has one, its
 //!   `schema`. The derived streams are not stored, nor is their metadata: they
 //!   are computed again on load, over the saved streams. A system whose derived
 //!   streams are not what its processors give over its own streams, a
-//!   [`slice`](crate::StreamSystem::slice) or the part a live system
-//!   [drained](crate::StreamSystem::drain), loads with the derived streams the
+//!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
 //!   processors give over the saved ones, so it does not round trip. A
 //!   processor in a system is the body of its own document, without the format
 //!   number: its `output` key, its `formula` and, when it declares any, its
-//!   `inputs`.
-//! - A system in live mode is the same document with `"mode": "live"`, the
-//!   instant it started at, `from`, and a `frontier` in each stream: a
-//!   checkpoint. It also holds the running state of each processor, `nodes`,
-//!   and the derived streams as the processors made them, `derived`; nothing
-//!   is run on load, and the system goes on as the saved one would have, also
-//!   after a [drain](crate::StreamSystem::drain). A stream without a frontier,
-//!   a frontier before `from`, a schema (a live system holds none), a running
-//!   state that contradicts its processor or the derived streams, and a
-//!   document of the other mode are refused.
+//!   `inputs`. A document whose `mode` is not `"batch"` is refused.
 //!
 //! # JSON Schema
 //!
@@ -185,16 +175,9 @@
 //! crate can no longer be read by the next, and a reader refuses any number it
 //! does not know. Fields that are added with a default do not change it.
 //!
-//! The running state of a live system's processors (`nodes`, and the chunks they
-//! hold) is part of format 1, written from the private state of each operator. A
-//! change to the state of an operator, a field or a tag renamed, is a change of
-//! the format: decide whether the number must change. The test on
-//! `tests/fixtures/live_checkpoint.json` fails on any difference, and is
-//! rewritten like the processor schema, with `CHRONOLOOM_UPDATE_SCHEMA=1`.
-//!
 //! | format | change |
 //! |---|---|
-//! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors, in batch mode or, with the running state of the processors and the derived streams, in live mode |
+//! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
 //!
 //!
 //! [`Edge`]: crate::Edge
@@ -214,7 +197,6 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::Timestamp;
 
-mod chunk;
 mod extent;
 mod processor;
 #[cfg(feature = "json-schema")]

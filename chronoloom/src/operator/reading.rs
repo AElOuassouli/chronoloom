@@ -25,7 +25,7 @@ pub(crate) fn records<'a>(
     records_of(key, system.get(key.as_str()))
 }
 
-/// The record points of `sequence`, the member `key` or a chunk of it.
+/// The record points of `sequence`, the member `key`.
 pub(super) fn records_of<'a>(
     key: &Key,
     sequence: Option<&'a Sequence>,

@@ -2,40 +2,14 @@
 
 ## Added
 
-- `StreamSystem<Batch>` is a `serde` document, `{ "format": 1, "mode": "batch",
+- `StreamSystem` is a `serde` document, `{ "format": 1, "mode": "batch",
   metadata, streams, processors }`: the recorded streams (a transformed stream
   as it was recorded) with their metadata and schema, and the processors in
   order. Derived streams are not stored but evaluated again on load over the
-  saved streams, so a `slice` or a drained part, whose derived streams are not
-  what the processors give over its own streams, loads with different ones. A
-  processor that fails over the streams is the error of the load.
-- `StreamSystem<Live>` is a `serde` checkpoint: the batch document with
-  `"mode": "live"`, `from`, a `frontier` per stream, the running state of each
-  processor and the derived streams as made. A restored system goes on exactly
-  as one that never stopped, also after a `drain`. A document of the other mode
-  and one whose parts contradict each other (a state of another kind than its
-  processor, derived streams that disagree with the entities seen, a frontier
-  before `from`, a stream observed past its frontier) are refused.
-- `StreamSystem<Live>`, made by `StreamSystem::live(from)`: a system with a
-  frontier per stream whose processors run incrementally over what became
-  final, on the data held once in the system. `insert_stream`, `add_processor`
-  (which runs the processor over what is final already), `update`, `advance`,
-  `advance_all` and `frontier` work on it; it does not run transforms yet
-  (`UpdateError::LiveTransform`). `Update::advance` and `Update::advance_all`
-  carry watermarks: a batch system refuses them (`UpdateError::Watermark`), and
-  a live one refuses an event before the frontier of its stream with nothing
-  recorded (`UpdateError::Late`). Its `update` returns a `LiveReport`, the
-  newly final `Chunk` of each derived stream that made progress (`range`,
-  `sequence`, `edges`) and the frontier of every derived stream. `finish(horizon)`
-  ends it: every stream becomes final to the end of time, what lies at or after
-  the horizon is dropped, and the processors flush what they held back, so the
-  derived streams are the batch result over the streams as they are. `drain`
-  hands the final part of every stream and derived stream over as a
-  `StreamSystem<Batch>` and keeps only what is not final, so a live system's
-  memory stays bounded over a stream that does not end; a processor added later
-  starts over what is still held. `StreamSystem::into_live(from)` goes the other
-  way: the streams are cut to what lies before `from` and the processors start
-  by stepping over it.
+  saved streams, so a `slice`, whose derived streams are not what the
+  processors give over its own streams, loads with different ones. A processor
+  that fails over the streams is the error of the load, and a document whose
+  `mode` is not `"batch"` is refused.
 - Transformed streams in a `StreamSystem`: a processor whose output key is a
   stream it reads rewrites that stream, and several chain in the order they are
   added. `get` gives the last version and every other processor reads it;
@@ -135,7 +109,7 @@
   field of another kind and a derived member that no longer has its schema.
 - `Pattern::field(key, path, condition)`, a condition on one field of the record
   `Value`s of a member, read by a dotted path. It works in `Between`, `While`,
-  `Occurs`, `hold` and `Events::Matching`, batch and online. A record without
+  `Occurs`, `hold` and `Events::Matching`. A record without
   the field does not match, a `Null` field is a value like another, and a
   member that does not hold `Value` points is `ProcessError::ValueTypeMismatch`.
 - Declared inputs and full validation. `Input` says what a `Processor` expects
@@ -153,7 +127,7 @@
   (`FORMAT_VERSION`), and a reader refuses any other number. Loading validates:
   spans and extents are normalized, a span that ends before it starts is
   refused, events are sorted, data outside the extent is refused (a point at
-  `i64::MAX` and the data of a stream of a live system at or past its frontier excepted), a schema must fit its
+  `i64::MAX` excepted), a schema must fit its
   member's data, and a processor must pass `Processor::check`. A `Value` is plain JSON and keeps `5` and `5.0`
   apart. The point members of a system and the patterns of a processor are
   tagged with one of `f64`, `i64`, `bool`, `text`, `value` and `edge`; any other
@@ -171,57 +145,38 @@
   nothing, and evaluates again only the processors that read what changed,
   directly or through the output of a processor that changed, returning a
   `Report` of the derived streams that changed. `insert_stream`, `remove_stream`, `add_processor` and
-  `remove_processor` refuse what would break that (`UpdateError`). The mode is
-  a type parameter: `Batch`, the default, and `Live`.
+  `remove_processor` refuse what would break that (`UpdateError`).
 
 ## Fixed
 
-- A live per-entity output gives the same attribute (the formula) whether its entity
-  appeared in the first update or later, so the result no longer depends on how the
-  operations are cut into updates.
 - `any_entity` and `count_entities` no longer let an entity that has not
   appeared yet narrow what is known: wherever every entity that has appeared is
   known, the result is known, even where the records were unobserved, and
   before the first entity appears it follows the extent of the records. Before,
-  an entity appearing later made the earlier instants unknown, so a result
-  already given could not be kept final online.
+  an entity appearing later made the earlier instants unknown.
 - A processor whose output is under another processor's per-entity output, or a
   per-entity processor over a stream or output already under its key, is
   refused with `UpdateError::Taken`, and so is inserting a stream under a
   per-entity output. Before, they were accepted, and the per-entity processor
   could overwrite or delete the other member.
-- A live `update` no longer copies the whole system to stay all or nothing: it
-  notes what it touches (the part of each recorded stream it changes, the
-  frontiers it moves, the processors it steps, what it appends) and puts only
-  that back when a processor fails, so its cost follows what the update
-  changes, not all data recorded. An update with both a refused chunk (a schema
-  mismatch, say) and a watermark naming an unknown key now reports the
-  watermark error.
 - A batch update no longer evaluates a processor whose inputs came out
   unchanged: it runs only if an input was updated or is the output of a
-  processor that changed. A live update likewise steps a processor only if a
-  stream it reads moved its frontier, or a processor before it moved the
-  frontier of the output it reads.
+  processor that changed.
 
 ## Removed
 
 - `SequenceSystem` and the `sequence_system` module: the storage is crate-private
   now, and a `StreamSystem` holds, records into and reads the streams. `Key`,
   `Sequence`, `AnyPointSequence`, `AnyValue`, `PointValue`, `Metadata` and
-  `RecordError` stay at the crate root and are also in `stream_system`. Live
-  members (`insert_live`, `advance`, `advance_unobserved`, `advance_all`,
-  `frontier`, `frontier_of`, `drain_finalised`) are the frontiers and `drain` of
-  `StreamSystem<Live>`, and `RecordError::Late`, `RecordError::NotLive` and
-  `RecordError::Watermark` are gone, `UpdateError::Late` and
-  `UpdateError::Watermark` taking their place.
+  `RecordError` stay at the crate root and are also in `stream_system`.
 - The `serde` implementations of `SequenceSystem`: a system is saved as a
-  `StreamSystem<Batch>`, and a document of a `SequenceSystem` no longer loads.
+  `StreamSystem`, and a document of a `SequenceSystem` no longer loads.
 - `Formula::evaluate`, `Events::evaluate` and `Recipe::evaluate`, which took a
   `SequenceSystem`: evaluate a processor with `Processor::evaluate` over a
   `StreamSystem`, or add it to one.
 - `sequence_system::Batch`, the recording buffer: it is now `stream_system::Update`
-  (also at the crate root). `Batch` at the root now names the batch mode of a
-  `StreamSystem`. `Update::points` and `Update::spans` take a key.
+  (also at the crate root), and `Batch` is no longer at the crate root.
+  `Update::points` and `Update::spans` take a key.
 - The `attribute` field of every `RecordError` variant, replaced by `key`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.

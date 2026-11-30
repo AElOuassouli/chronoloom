@@ -1,6 +1,6 @@
-//! The determinism generator shared by the live processor tests: random
-//! processors (entities, step values, field patterns and chains), and random
-//! streams of events and watermarks that never record late.
+//! The determinism generator of the stream system tests: random processors
+//! (entities, step values, field patterns and chains), and random streams of
+//! events, recorded in time order a few at a time.
 
 use std::collections::BTreeMap;
 
@@ -260,7 +260,6 @@ pub enum Op {
     Point(&'static str, i64, i64),
     Record(&'static str, i64, Value),
     Span(&'static str, i64, i64),
-    Advance(&'static str, i64),
 }
 
 enum Pending {
@@ -269,7 +268,7 @@ enum Pending {
     Spans(Vec<(i64, i64)>),
 }
 
-/// The inputs of one run, as a schedule of operations that never records late.
+/// The inputs of one run, as a schedule of operations from `from` on.
 pub struct Stream {
     pub from: i64,
     pub ops: Vec<Op>,
@@ -346,7 +345,6 @@ pub fn stream(random: &mut Random) -> Stream {
                 }
             }
         }
-        ops.push(Op::Advance(key, to));
         marks.insert(key, to);
     }
 

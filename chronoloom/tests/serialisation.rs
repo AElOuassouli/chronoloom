@@ -16,8 +16,8 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Input, IntervalError, Kind, OpenEnd, Pattern, Processor,
-    Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Events, Extent, Formula, Input, IntervalError, Kind, Pattern, Processor, Sequence,
+    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use common::{
@@ -273,6 +273,21 @@ fn spans_after_an_open_span_load_merged_into_it() {
         assert_eq!(bounds(&timeline), [(0, i64::MAX)]);
         assert_eq!(timeline.open_start(), Some(0));
     }
+}
+
+#[test]
+fn a_derived_open_span_storing_nothing_round_trips() {
+    let mut f =
+        TimeIntervalSequence::new("f").with_observed(Extent::from_spans(vec![span(0, 100)]));
+    f.start_at(20).unwrap();
+    let g = TimeIntervalSequence::new("g")
+        .with_observed(Extent::from_spans(vec![span(0, 10), span(200, i64::MAX)]));
+    let difference = f.difference(&g);
+    assert_eq!(difference.open_start(), Some(200));
+
+    let loaded = round_trip(&difference);
+    assert_eq!(loaded, difference);
+    assert_eq!(loaded.open_start(), Some(200));
 }
 
 #[test]
@@ -1024,14 +1039,7 @@ fn leaf(random: &mut Random) -> Formula {
         2 => Formula::while_matching(pattern(random)),
         3 => Formula::while_within(pattern(random), random.between(1, 6)),
         4 => Formula::hold(pattern(random), random.between(1, 5)),
-        _ => {
-            let open = if random.chance(1, 2) {
-                OpenEnd::Head
-            } else {
-                OpenEnd::Extent
-            };
-            Formula::between_with(pattern(random), pattern(random), open)
-        }
+        _ => Formula::between(pattern(random), pattern(random)),
     }
 }
 
@@ -1177,8 +1185,7 @@ fn a_processor_document_has_a_stable_shape() {
             "output": "motion",
             "formula": {"state": {"between": {
                 "start": {"stream": "door", "type": "text", "condition": {"equals": "open"}},
-                "end": {"stream": "count", "type": "i64", "condition": {"less": 3}},
-                "open": "extent"
+                "end": {"stream": "count", "type": "i64", "condition": {"less": 3}}
             }}}
         })
     );

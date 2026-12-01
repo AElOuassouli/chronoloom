@@ -26,9 +26,20 @@
   (`observe`, `slice`) keeps it open. `insert` now returns a `Result` and
   refuses a span starting at or after the instant the open span was opened
   with `IntervalError::AfterOpenSpan`; what a span inserted across that
-  instant covers stays covered when the open span ends earlier. Derived timelines (the operations,
-  `transform`, `complement` and every formula) are closed, even where they
-  reach `i64::MAX`.
+  instant covers stays covered when the open span ends earlier.
+- Open spans in derived timelines: a result is open when it is ongoing because
+  an input is. `union` is open when an operand is open and neither is known
+  active to the end of time, `intersection` when both are open or one is open
+  and the other known active to the end of time, and `difference` and
+  `symmetric_difference` when the open operand meets one known inactive to the
+  end of time. Closing a derived open span keeps what the operands' closed
+  spans give after it, and a result whose closed part there is not one block
+  from its open instant is closed; a derived open span may start later than
+  its operands' and refuses an end before its own start. `complement`,
+  `transform` and a closed span reaching `i64::MAX` are closed. The formulas follow: `State` keeps the stream's open span,
+  `And`, `Or` and `Not` are the set operations, `Shift`, `While` and `Occurs`
+  are closed, and `Between` gives an open span for a start that no end follows
+  in the last run of its extent.
 - Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
   a new last span, refused while a span is open
   (`IntervalError::AfterOpenSpan`) or before the end of the last span
@@ -45,8 +56,9 @@
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
   a stream id and a `Condition` on the values of that stream, and evaluated
   three-valued with an extent. A `Shift` never fails, keeping bounds at the
-  ends of time and saturating the others. `Between` takes an `OpenEnd`
-  (`Extent` or `Head`) for a span that no end event closes.
+  ends of time and saturating the others. A `Between` span that no end event
+  closes is open (there is no `OpenEnd` policy: a synthesised end, at the end
+  of the extent or at the head, said more than was seen).
   `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
   `Shift` rather than a variant, and panics unless `ticks` is at least one.
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of

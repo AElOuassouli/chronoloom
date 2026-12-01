@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use chronoloom::stream_system::{StreamSystem, Update};
 use chronoloom::{
-    Condition, Events, Formula, OpenEnd, Pattern, Processor, Recipe, TimeIntervalEvent,
+    Condition, Events, Formula, Pattern, Processor, Recipe, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -71,14 +71,7 @@ fn leaf(random: &mut Random, pools: &Pools) -> Formula {
         2 => Formula::while_matching(pattern(random, pools)),
         3 => Formula::hold(pattern(random, pools), random.between(1, 5)),
         4 => Formula::while_within(pattern(random, pools), random.between(1, 9)),
-        _ => {
-            let open = if random.chance(1, 2) {
-                OpenEnd::Head
-            } else {
-                OpenEnd::Extent
-            };
-            Formula::between_with(pattern(random, pools), pattern(random, pools), open)
-        }
+        _ => Formula::between(pattern(random, pools), pattern(random, pools)),
     }
 }
 

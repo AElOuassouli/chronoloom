@@ -145,8 +145,8 @@ impl Node {
             Formula::Or(formulas) => {
                 Self::Or(Or::new(formulas.iter().map(Self::compile).collect()))
             }
-            Formula::Between { start, end, open } => {
-                Self::Between(Between::new(start.clone(), end.clone(), *open))
+            Formula::Between { start, end } => {
+                Self::Between(Between::new(start.clone(), end.clone()))
             }
             Formula::While { pattern, timeout } => {
                 Self::While(While::new(pattern.clone(), *timeout))

@@ -1150,29 +1150,193 @@ fn slicing_keeps_an_open_span_open_and_cut_at_the_range() {
 }
 
 #[test]
-fn derived_timelines_are_closed() {
+fn set_operations_are_open_where_an_open_operand_keeps_them_ongoing() {
     let mut open_up = TimeIntervalSequence::new(ATTRIBUTE);
     open_up.start_at(10).unwrap();
+    // On the default extent, known inactive from 40 to the end of time.
     let closed = from_spans([(0, 20), (30, 40)]);
 
+    // Open, keeping what `[0, 20)` covers after 10 when it ends.
+    let union = open_up.union(&from_spans([(0, 20)]));
+    assert_eq!(bounds(&union), [(0, i64::MAX)]);
+    assert_eq!(union.open_start(), Some(0));
+    let mut ended = union.clone();
+    ended.end_at(15).unwrap();
+    assert_eq!(bounds(&ended), [(0, 20)]);
+    // `[30, 40)` lies apart from the open instant: an end would cut it off,
+    // so that union is closed.
     let union = open_up.union(&closed);
     assert_eq!(bounds(&union), [(0, i64::MAX)]);
+    assert!(!union.is_open());
     let difference = open_up.difference(&closed);
     assert_eq!(bounds(&difference), [(20, 30), (40, i64::MAX)]);
+    assert_eq!(difference.open_start(), Some(40));
+    let only_one = open_up.symmetric_difference(&closed);
+    assert_eq!(only_one.open_start(), Some(40));
+    assert_eq!(closed.symmetric_difference(&open_up).open_start(), Some(40));
+
+    // Ongoing nowhere: inactive for good, or ended by a closed operand.
+    let bounded = from_spans([(0, 5)]).with_observed(Extent::from_spans(vec![span(0, 50)]));
+    let forever = from_spans([(50, i64::MAX)]);
     let shifted = open_up.transform(5, 0).unwrap();
     assert_eq!(bounds(&shifted), [(15, i64::MAX)]);
-
     for derived in [
-        union,
-        difference,
         shifted,
         open_up.intersection(&closed),
-        open_up.symmetric_difference(&closed),
+        closed.difference(&open_up),
+        open_up.complement(),
         closed.complement(),
+        // Set against one unknown after its extent, or known active for good.
+        open_up.difference(&bounded),
+        open_up.symmetric_difference(&forever),
+        open_up.symmetric_difference(&bounded),
     ] {
         assert!(!derived.is_open(), "{derived}");
     }
     assert_all_operations(&open_up, &closed);
+}
+
+#[test]
+fn an_intersection_is_open_while_every_operand_holds_and_one_is_open() {
+    let observed = Extent::from_spans(vec![span(0, 100)]);
+    let open_at = |at: i64| {
+        let mut timeline = TimeIntervalSequence::new(ATTRIBUTE).with_observed(observed.clone());
+        timeline.start_at(at).unwrap();
+        timeline
+    };
+
+    // Both open: from the later start.
+    let both = open_at(10).intersection(&open_at(30));
+    assert_eq!(bounds(&both), [(30, 100)]);
+    assert_eq!(both.open_start(), Some(30));
+
+    // Open and known active to the end of time: from the later of the two.
+    let forever = from_spans([(5, 15), (50, i64::MAX)]);
+    let held = open_at(10).intersection(&forever);
+    assert_eq!(bounds(&held), [(10, 15), (50, 100)]);
+    assert_eq!(held.open_start(), Some(50));
+    assert_eq!(forever.intersection(&open_at(60)).open_start(), Some(60));
+
+    // A closed operand unknown after its extent ends the ongoing state.
+    let bounded = from_spans([(0, 100)]).with_observed(observed.clone());
+    assert!(!open_at(10).intersection(&bounded).is_open());
+    // Two closed operands known active for good are closed too.
+    assert!(!forever.intersection(&forever).is_open());
+}
+
+#[test]
+fn a_union_is_open_unless_an_operand_is_known_active_for_good() {
+    let observed = Extent::from_spans(vec![span(0, 100)]);
+    let open_at = |at: i64| {
+        let mut timeline = TimeIntervalSequence::new(ATTRIBUTE).with_observed(observed.clone());
+        timeline.start_at(at).unwrap();
+        timeline
+    };
+
+    // Two open operands: from the earlier start, the gap between them kept.
+    let mut earlier = TimeIntervalSequence::new(ATTRIBUTE)
+        .with_observed(Extent::from_spans(vec![span(0, 20), span(40, 100)]));
+    earlier.start_at(10).unwrap();
+    let either = earlier.union(&open_at(50));
+    assert_eq!(bounds(&either), [(10, 20), (40, 100)]);
+    assert_eq!(either.open_start(), Some(10));
+    // It was opened at 10: an end before it is refused, and one past the
+    // extent fills the gap.
+    let mut ended = either.clone();
+    assert!(ended.end_at(10).is_err());
+    ended.end_at(120).unwrap();
+    assert_eq!(bounds(&ended), [(10, 120)]);
+
+    // Unknown after its extent, a closed operand does not end it.
+    let bounded = from_spans([(0, 5)]).with_observed(observed.clone());
+    assert_eq!(open_at(10).union(&bounded).open_start(), Some(10));
+
+    // Known active for good, it makes the union closed.
+    let forever = from_spans([(50, i64::MAX)]);
+    let union = open_at(10).union(&forever);
+    assert_eq!(bounds(&union), [(10, i64::MAX)]);
+    assert!(!union.is_open());
+}
+
+/// `a`, opened at 20 and observed over `[0, 100)`.
+fn open_over_a_hundred() -> TimeIntervalSequence {
+    let mut a =
+        TimeIntervalSequence::new(ATTRIBUTE).with_observed(Extent::from_spans(vec![span(0, 100)]));
+    a.start_at(20).unwrap();
+    a
+}
+
+#[test]
+fn closing_a_derived_open_union_keeps_what_the_other_operand_covers() {
+    // A closed span across the open instant: kept up to its end.
+    let c = from_spans([(10, 30)]);
+    let mut union = open_over_a_hundred().union(&c);
+    assert_eq!(union.open_start(), Some(10));
+    union.end_at(25).unwrap();
+    let mut a = open_over_a_hundred();
+    a.end_at(25).unwrap();
+    assert_eq!(union, a.union(&c));
+    assert_eq!(bounds(&union), [(10, 30)]);
+
+    // A span the operand recorded across the instant it was opened.
+    let mut d = TimeIntervalSequence::new(ATTRIBUTE);
+    d.start_at(20).unwrap();
+    d.insert(span(10, 40)).unwrap();
+    let empty = TimeIntervalSequence::new(ATTRIBUTE);
+    let mut union = d.union(&empty);
+    union.end_at(25).unwrap();
+    d.end_at(25).unwrap();
+    assert_eq!(union, d.union(&empty));
+    assert_eq!(bounds(&union), [(10, 40)]);
+}
+
+#[test]
+fn a_derived_result_that_an_end_would_cut_apart_is_closed() {
+    // `[150, 160)` lies apart from the open span: no end of it can keep it,
+    // so the union is closed.
+    let c = from_spans([(150, 160)]).with_observed(Extent::from_spans(vec![span(0, 200)]));
+    let union = open_over_a_hundred().union(&c);
+    assert!(!union.is_open());
+    assert_eq!(bounds(&union), [(20, 100), (150, 160)]);
+}
+
+#[test]
+fn a_union_of_open_operands_with_a_closed_span_between_their_starts_is_closed() {
+    // `b` holds `[30, 40)` between the instant `a` was opened and its own:
+    // an end of the union before 30 would cut it off, so the union is closed.
+    let a = open_over_a_hundred();
+    let mut b = from_spans([(30, 40)]).with_observed(Extent::from_spans(vec![span(0, 100)]));
+    b.start_at(50).unwrap();
+
+    let union = a.union(&b);
+    assert!(!union.is_open());
+    assert_eq!(bounds(&union), [(20, 100)]);
+    // The intersection is opened where both are, with nothing cut off.
+    let intersection = a.intersection(&b);
+    assert_eq!(bounds(&intersection), [(30, 40), (50, 100)]);
+    assert_eq!(intersection.open_start(), Some(50));
+}
+
+#[test]
+fn a_derived_open_span_starts_where_its_operands_all_hold_and_ends_after() {
+    // `g` is observed over `[0, 10)` and from 200 on, and is inactive: the
+    // difference is ongoing from 200 only, with nothing of it stored.
+    let f = open_over_a_hundred();
+    let g = TimeIntervalSequence::new(ATTRIBUTE)
+        .with_observed(Extent::from_spans(vec![span(0, 10), span(200, i64::MAX)]));
+    let difference = f.difference(&g);
+    assert_eq!(difference.open_start(), Some(200));
+    assert!(difference.is_empty());
+    assert!(!difference.is_observed(150) && !difference.is_observed(200));
+
+    // It cannot be closed before its own start, although `f` can.
+    let mut early = difference.clone();
+    assert_eq!(early.end_at(30), Err(IntervalError::NoOpenSpan { end: 30 }));
+    assert_eq!(early, difference);
+    let mut later = difference.clone();
+    later.end_at(250).unwrap();
+    assert_eq!(bounds(&later), [(200, 250)]);
+    assert!(later.is_observed(200) && !later.is_observed(250));
 }
 
 #[test]

@@ -149,8 +149,19 @@ and after it the state is unknown. Nothing can be inserted at or after the insta
 it was (re-)opened, and what a span inserted across that instant covers stays
 covered when it ends earlier.
 Closing it with `end_at`, even past the extent, gives the timeline that
-inserting the whole span gives, extent included. Every other timeline, the
-result of an operation included, is closed.
+inserting the whole span gives, extent included.
+
+The set operations carry it through: a result is open when it is ongoing
+because an operand is. A union is open when an operand is open and neither is
+known active to the end of time, an intersection when both are open, or one is
+open and the other known active to the end of time, and a difference or
+symmetric difference when the open operand is set against one known inactive to
+the end of time. The complement of an open span is inactive until an end that
+is not known yet, then unknown, which no open span says, so `complement` and
+`transform` give closed timelines. Closing a derived open span keeps what the closed spans
+of its operands give after it; where that would leave a span apart from it, the
+result is closed instead. A derived open span may start later than its
+operands' and cannot be closed before its own start.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
@@ -171,6 +182,16 @@ assert!(!uptime.is_observed(150));
 
 // Nothing can start once the last span is open.
 assert!(uptime.insert(span(30, 40)).is_err());
+
+// A union with a timeline unknown after the extent is ongoing too, and
+// keeps what the other covers past 20 when it ends; the complement is not.
+let checks = TimeIntervalSequence::from_spans("checks", vec![span(15, 25)])
+    .with_observed(observed.clone());
+let mut either = uptime.union(&checks);
+assert_eq!(either.open_start(), Some(15));
+either.end_at(22).unwrap();
+assert_eq!(either[1].bounds(), (15, 25));
+assert!(!uptime.complement().is_open());
 
 // The same timeline as the whole spans, once the open one ends.
 uptime.end_at(130).unwrap();
@@ -393,10 +414,9 @@ assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
 assert!(!room.intervals("hot").unwrap().is_observed(-1));
 ```
 
-A span with no end is active as long as no end event is observed, and
-`Between` carries an `OpenEnd` that says where it stops: `OpenEnd::Extent`, the
-default, at the end of the extent, and `OpenEnd::Head` at the instant up to which
-the inputs have been seen, with everything unknown from there on. `Occurs` is
+A start that no end follows in the last run of the extent gives an open span,
+known active up to the end of the extent with its end unknown; one left open in
+an earlier run stops at the end of that run. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
@@ -480,8 +500,9 @@ timeline whole spans or the starts and ends of its spans as they happen
 (`Update::starts`, `Update::ends`). A timeline's spans, starts and ends in one
 update are recorded in time order, an end before a start at one instant, and an
 update a timeline refuses records nothing. The processors follow, even while the
-last span is open; a derived stream is closed, covering what is stored of the
-open span.
+last span is open, and a derived stream is open where it is ongoing because the
+stream it reads is: `State`, `And` and `Or` follow the set operations, while
+`Not` and `Shift` are closed.
 
 ```rust
 use chronoloom::{Formula, Processor, StreamSystem, TimeIntervalSequence, Update};
@@ -801,8 +822,9 @@ What is open:
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
-- Only a start makes a span open: the operations and the processors read an
-  open span as what is stored of it, and their results are closed.
+- The complement of an open span, inactive until an end that is not known yet,
+  is closed, known up to the end of the extent: nested negations of an open
+  timeline lose that it is ongoing.
 
 ## Python
 

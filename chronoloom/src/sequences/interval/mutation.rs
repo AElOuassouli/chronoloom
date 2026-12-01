@@ -265,13 +265,6 @@ impl TimeIntervalSequence {
         self.settle_open_span();
     }
 
-    /// The same spans, closed: what is stored of the open span becomes an
-    /// ordinary span. How a derived timeline reads an open input.
-    pub(crate) fn into_closed(mut self) -> Self {
-        self.open = None;
-        self
-    }
-
     /// Restore the open span's invariant after an insert: in full when the
     /// extent grew, and otherwise only its start, since a span inside the
     /// extent adds no instant after the open instant that it does not cover
@@ -286,7 +279,7 @@ impl TimeIntervalSequence {
 
     /// Move the start of the open span to the start of the span holding the
     /// instant it was opened, or to that instant when no span holds it.
-    fn follow_open_start(&mut self) {
+    pub(super) fn follow_open_start(&mut self) {
         let Some(since) = self.open.map(|open| open.since) else {
             return;
         };

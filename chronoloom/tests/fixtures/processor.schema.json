@@ -720,10 +720,6 @@
                 "end": {
                   "$ref": "#/$defs/Pattern"
                 },
-                "open": {
-                  "$ref": "#/$defs/OpenEnd",
-                  "default": "extent"
-                },
                 "start": {
                   "$ref": "#/$defs/Pattern"
                 }
@@ -890,18 +886,6 @@
         },
         {
           "const": "text",
-          "type": "string"
-        }
-      ]
-    },
-    "OpenEnd": {
-      "oneOf": [
-        {
-          "const": "extent",
-          "type": "string"
-        },
-        {
-          "const": "head",
           "type": "string"
         }
       ]

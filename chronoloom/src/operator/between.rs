@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::processing::{OpenEnd, Pattern, ProcessError};
+use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence};
@@ -15,12 +15,11 @@ use super::reading::read;
 pub(super) struct Between {
     start: Pattern,
     end: Pattern,
-    open: OpenEnd,
 }
 
 impl Between {
-    pub(super) const fn new(start: Pattern, end: Pattern, open: OpenEnd) -> Self {
-        Self { start, end, open }
+    pub(super) const fn new(start: Pattern, end: Pattern) -> Self {
+        Self { start, end }
     }
 
     pub(super) fn batch(
@@ -33,7 +32,7 @@ impl Between {
 
         // Each relevant point with whether it can open a span and whether it can
         // close one, in the order the state machine reads them.
-        let (steps, observed, latest): (Vec<(Timestamp, bool, bool)>, Extent, Option<Timestamp>) =
+        let (steps, observed): (Vec<(Timestamp, bool, bool)>, Extent) =
             if start.stream == end.stream {
                 let steps = opening
                     .points
@@ -42,9 +41,8 @@ impl Between {
                     .filter(|(opens, closes)| opens.1 || closes.1)
                     .map(|(opens, closes)| (opens.0, opens.1, closes.1))
                     .collect();
-                let latest = opening.points.last().map(|point| point.0);
 
-                (steps, opening.observed.clone(), latest)
+                (steps, opening.observed.clone())
             } else {
                 // Stable, so at one instant the points of `start` come first.
                 let mut steps: Vec<(Timestamp, bool, bool)> = opening
@@ -61,35 +59,28 @@ impl Between {
                     )
                     .collect();
                 steps.sort_by_key(|step| step.0);
-                let latest = opening
-                    .points
-                    .last()
-                    .map(|point| point.0)
-                    .max(closing.points.last().map(|point| point.0));
                 let observed =
                     Extent::from_normalized(opening.observed.intersection_spans(closing.observed));
 
-                (steps, observed, latest)
+                (steps, observed)
             };
-
-        let mut observed = observed;
-        if self.open == OpenEnd::Head {
-            // Unknown from the head on, so the run an open span ends at is cut
-            // there. With no point at all nothing has been seen.
-            let head = latest.map_or(Timestamp::MIN, |timestamp| timestamp.saturating_add(1));
-            observed.narrow(&Extent::of_range(&(..head)));
-        }
 
         let runs = observed.as_slice();
         let mut spans = Vec::new();
         let mut run = 0;
         let mut opened: Option<Timestamp> = None;
+        // A span still open at the end of the last run is ongoing; one open at
+        // the end of an earlier run stops there, since the next starts inactive.
+        let mut ongoing = None;
 
         for (timestamp, opens, closes) in steps {
             // Leaving a run abandons its state, closing a span left open.
             while run < runs.len() && runs[run].end() <= timestamp {
                 if let Some(from) = opened.take() {
                     spans.push(TimeIntervalEvent::raw(from, runs[run].end()));
+                    if run + 1 == runs.len() {
+                        ongoing = Some(from);
+                    }
                 }
                 run += 1;
             }
@@ -108,15 +99,22 @@ impl Between {
                 _ => {}
             }
         }
-        if let (Some(from), Some(last)) = (opened, runs.get(run)) {
-            spans.push(TimeIntervalEvent::raw(from, last.end()));
+        if let (Some(from), Some(current)) = (opened, runs.get(run)) {
+            spans.push(TimeIntervalEvent::raw(from, current.end()));
+            if run + 1 == runs.len() {
+                ongoing = Some(from);
+            }
         }
 
-        Ok(TimeIntervalSequence::from_parts(
+        let timeline = TimeIntervalSequence::from_parts(
             Attribute::name(format!("between({start}, {end})")),
             (0, 0),
             normalize(spans),
             observed,
-        ))
+        );
+        Ok(match ongoing {
+            Some(from) => timeline.opened_at(from),
+            None => timeline,
+        })
     }
 }

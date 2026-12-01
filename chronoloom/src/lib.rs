@@ -165,9 +165,7 @@ mod store;
 pub mod stream_system;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
-pub use processing::{
-    Condition, Events, Formula, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
-};
+pub use processing::{Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Recipe};
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{

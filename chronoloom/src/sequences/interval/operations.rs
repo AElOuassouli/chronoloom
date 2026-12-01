@@ -12,6 +12,9 @@ use crate::sequences::attribute::SetOperation;
 use crate::sequences::extent::Extent;
 
 use super::normalization::absorb;
+use super::ongoing::{
+    difference_since, intersection_since, symmetric_difference_since, union_since,
+};
 use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
@@ -48,6 +51,9 @@ impl TimeIntervalSequence {
             spans,
             Extent::from_normalized(observed),
         )
+        .opened_since(union_since(self.tail(), other.tail()), || {
+            union_spans(&self.recorded(), &other.recorded())
+        })
     }
 
     /// The instants covered by **both** timelines.
@@ -95,6 +101,9 @@ impl TimeIntervalSequence {
             spans,
             Extent::from_normalized(observed),
         )
+        .opened_since(intersection_since(self.tail(), other.tail()), || {
+            intersection_spans(&self.recorded(), &other.recorded())
+        })
     }
 
     /// The instants covered by this timeline but **not** by `other`.
@@ -135,6 +144,9 @@ impl TimeIntervalSequence {
         let spans = intersection_spans(&difference_spans(&self.spans, &other.spans), &observed);
 
         Self::from_parts(attribute, (0, 0), spans, Extent::from_normalized(observed))
+            .opened_since(difference_since(self.tail(), other.tail()), || {
+                difference_spans(&self.recorded(), &other.recorded())
+            })
     }
 
     /// The instants covered by exactly **one** of the two timelines.
@@ -179,6 +191,16 @@ impl TimeIntervalSequence {
             (0, 0),
             spans,
             Extent::from_normalized(observed),
+        )
+        .opened_since(
+            symmetric_difference_since(self.tail(), other.tail()),
+            || {
+                let (mine, theirs) = (self.recorded(), other.recorded());
+                union_spans(
+                    &difference_spans(&mine, &theirs),
+                    &difference_spans(&theirs, &mine),
+                )
+            },
         )
     }
 }

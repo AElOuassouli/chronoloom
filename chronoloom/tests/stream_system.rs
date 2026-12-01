@@ -1170,12 +1170,13 @@ fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
     room.update(on).unwrap();
     let occupied = room.intervals("occupied").unwrap();
     assert_eq!(bounds(occupied), [(40, 50), (60, i64::MAX)]);
-    // Derived, so closed, although it covers the open span of `door`.
-    assert!(room.intervals("door").unwrap().is_open() && !occupied.is_open());
-    assert_eq!(
-        bounds(room.intervals("lit door").unwrap()),
-        [(45, 50), (60, i64::MAX)]
-    );
+    // Ongoing while `door` is: open from its start.
+    assert!(room.intervals("door").unwrap().is_open());
+    assert_eq!(occupied.open_start(), Some(60));
+    let lit_door = room.intervals("lit door").unwrap();
+    assert_eq!(bounds(lit_door), [(45, 50), (60, i64::MAX)]);
+    // Both open, so ongoing from the later start.
+    assert_eq!(lit_door.open_start(), Some(60));
 
     let mut off = Update::new();
     off.ends("door", [70]);
@@ -1188,6 +1189,10 @@ fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
         bounds(room.intervals("lit door").unwrap()),
         [(45, 50), (60, 70)]
     );
+    // `door` ended, so nothing derived from it is ongoing; `lamp` alone keeps
+    // nothing ongoing in an intersection.
+    assert!(!room.intervals("occupied").unwrap().is_open());
+    assert!(!room.intervals("lit door").unwrap().is_open());
 }
 
 #[test]

@@ -10,6 +10,7 @@ mod accessors;
 mod input;
 mod mutation;
 pub(crate) mod normalization;
+mod ongoing;
 pub(crate) mod operations;
 mod slice;
 mod traits;
@@ -75,9 +76,33 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// merges into it as usual, and what it covers after that instant stays
 /// covered when [`end_at`] closes the open span earlier. A start at the end of
 /// the last span re-opens it: the two read as one span, but [`end_at`] refuses
-/// an end at or before the start, so the span recorded before is never cut. Every other way of building a timeline, the operations included,
-/// gives a closed one, and a closed span reaching [`Timestamp::MAX`] is not
-/// open.
+/// an end at or before the start, so the span recorded before is never cut.
+/// A closed span reaching [`Timestamp::MAX`] is not open.
+///
+/// The set operations carry openness through: their result is open when it is
+/// ongoing because an operand is, reading an open operand as active until an
+/// end not known yet and a closed one by what its extent says of the end of
+/// time, known up to it or unknown. A [`union`] is open when an operand is
+/// open and neither is known active to the end of time, since the instant the
+/// earliest open operand was opened. An [`intersection`] is open when both
+/// operands are open, or one is open and the other known active to the end of
+/// time, since the later of the instants they hold from. A [`difference`] is
+/// open when this timeline is open and `other` known inactive to the end of
+/// time, and a [`symmetric_difference`] when one operand is open and the other
+/// known inactive to the end of time. [`complement`] and [`transform`] give a
+/// closed timeline: the complement of an open span is inactive until an end
+/// not known yet, then unknown, which no open span says.
+///
+/// The derived open span is opened at that instant, which may be later than
+/// the instants its operands were opened at: it cannot be closed before its
+/// own start, although an operand can. What the operands record whatever the
+/// end, their closed spans and what spans inserted across their open
+/// instants recorded, is what the result records from its open instant on, so
+/// closing it keeps it. That is one block from the open instant at most: when
+/// it is more, a span apart from the open one that an end would cut off, the
+/// result is closed. [`slice`], [`observe`], [`with_observed`] and loading a
+/// saved timeline keep an open span open; every other operation on closed
+/// timelines gives a closed one.
 ///
 /// ```
 /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
@@ -207,6 +232,10 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// [`attribute`]: TimeIntervalSequence::attribute
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
+/// [`difference`]: TimeIntervalSequence::difference
+/// [`intersection`]: TimeIntervalSequence::intersection
+/// [`symmetric_difference`]: TimeIntervalSequence::symmetric_difference
+/// [`union`]: TimeIntervalSequence::union
 /// [`insert`]: TimeIntervalSequence::insert
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed

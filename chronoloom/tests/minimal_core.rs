@@ -272,11 +272,10 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         let door = system.intervals("door").unwrap();
         assert_eq!(bounds(door), [(0, 10), (20, i64::MAX)]);
         assert_eq!(door.open_start(), Some(20));
-        // A reader follows the open span: its copy covers the same instants,
-        // closed, since only a start makes a span open, and its complement
-        // ends where the open span starts.
+        // A reader follows the open span: its copy is open from the same
+        // instant, and its complement, closed, ends where the open span starts.
         let copy = system.intervals("copy").unwrap();
-        assert!(copy.covers_same(door) && !copy.is_open());
+        assert!(copy.covers_same(door) && copy.open_start() == Some(20));
         let closed = system.intervals("closed").unwrap();
         assert_eq!(bounds(closed), [(i64::MIN, 0), (10, 20)]);
         assert!(!closed.is_open());

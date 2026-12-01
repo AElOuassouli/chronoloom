@@ -26,7 +26,7 @@ mod validate;
 pub use condition::{Condition, Pattern};
 pub use errors::ProcessError;
 pub use events::Events;
-pub use formula::{Formula, OpenEnd};
+pub use formula::Formula;
 pub use input::Input;
 pub use kind::Kind;
 pub(crate) use processor::check_declared;

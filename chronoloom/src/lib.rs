@@ -88,18 +88,10 @@
 //! # Datasets
 //!
 //! A [`StreamSystem`] is also a dataset. It files streams under a [`Key`],
-//! carries opaque [`Metadata`] on itself and on each stream, remembers which
-//! [`Processor`] a derived stream came from, and [`StreamSystem::observe`] and
+//! each a timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64`
+//! or `String`), remembers which [`Processor`] a derived stream came from, and [`StreamSystem::observe`] and
 //! [`StreamSystem::slice`] narrow every stream to an extent or a window of
 //! time at once. The README walks through an example.
-//!
-//! # Record values
-//!
-//! A [`Value`] is a dynamic payload (null, bool, integer, float, text or a record
-//! of named fields) for a `TimePointSequence<Value>`, beside the sequences of
-//! one fixed value type. A [`Schema`] says what shape the values of a member
-//! must have ([`StreamSystem::set_schema`]), and [`Events::Project`] reads a
-//! field of each record out into a sequence of its own. The README walks through an example.
 //!
 //! # Stream systems
 //!
@@ -172,7 +164,6 @@ pub mod sequences;
 pub mod serialisation;
 mod store;
 pub mod stream_system;
-pub mod values;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
 pub use processing::{
@@ -181,7 +172,6 @@ pub use processing::{
 pub use processor::Processor;
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, Key, Metadata, PointValue, RecordError, Report, Sequence,
-    StreamSystem, Update, UpdateError,
+    AnyPointSequence, AnyValue, Key, PointValue, RecordError, Report, Sequence, StreamSystem,
+    Update, UpdateError,
 };
-pub use values::{Schema, SchemaError, Value};

@@ -12,7 +12,6 @@ mod not;
 mod occurs;
 mod or;
 mod plan;
-mod project;
 mod reading;
 mod shift;
 mod state;

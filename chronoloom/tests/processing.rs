@@ -8,8 +8,8 @@ mod common;
 mod update;
 
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Key, Kind, OpenEnd, Pattern, ProcessError, Processor,
-    Recipe, StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Condition, Edge, Events, Extent, Formula, OpenEnd, Pattern, ProcessError, Processor, Recipe,
+    StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use update::Evaluate;
@@ -26,12 +26,12 @@ fn window(start: i64, end: i64) -> Extent {
     Extent::from_spans(vec![span(start, end)])
 }
 
-fn words(label: &str, events: &[(i64, &'static str)]) -> TimePointSequence<&'static str> {
+fn words(label: &str, events: &[(i64, &str)]) -> TimePointSequence<String> {
     TimePointSequence::from_events(
         label,
         events
             .iter()
-            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word))
+            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word.to_owned()))
             .collect(),
     )
 }
@@ -46,15 +46,15 @@ fn numbers(label: &str, events: &[(i64, i64)]) -> TimePointSequence<i64> {
     )
 }
 
-fn word(key: &str, value: &'static str) -> Pattern {
-    Pattern::new(key, Condition::Equals(value))
+fn word(key: &str, value: &str) -> Pattern {
+    Pattern::new(key, Condition::Equals(value.to_owned()))
 }
 
 fn motion_between() -> Formula {
     Formula::between(word("motion", "start"), word("motion", "end"))
 }
 
-fn system_with(motion: TimePointSequence<&'static str>) -> StreamSystem {
+fn system_with(motion: TimePointSequence<String>) -> StreamSystem {
     let mut system = StreamSystem::new();
     system.insert_stream("motion", motion).unwrap();
     system
@@ -134,7 +134,10 @@ fn conditions_combine() {
 
 #[test]
 fn conditions_and_formulas_are_written_in_the_documented_notation() {
-    assert_eq!(Condition::Equals("start").to_string(), "value = \"start\"");
+    assert_eq!(
+        Condition::Equals("start".to_owned()).to_string(),
+        "value = \"start\""
+    );
     assert_eq!(
         Condition::Within { low: 5, high: 10 }.to_string(),
         "5 <= value < 10"
@@ -192,7 +195,7 @@ fn patterns_compare_by_key_value_type_and_condition() {
     assert_eq!(pattern, pattern.clone());
     assert_ne!(pattern, Pattern::new("count", Condition::Greater(6_i64)));
     assert_ne!(pattern, Pattern::new("other", Condition::Greater(5_i64)));
-    assert_ne!(pattern, Pattern::new("count", Condition::Greater(5_u8)));
+    assert_ne!(pattern, Pattern::new("count", Condition::Greater(5.0_f64)));
     assert_eq!(pattern.key().as_str(), "count");
     assert_eq!(pattern.value_type_name(), "i64");
     assert_eq!(
@@ -602,7 +605,7 @@ fn evaluation_names_what_went_wrong() {
     // The end pattern is checked too, even over the same member.
     let wrong_end = Formula::between(
         Pattern::new("count", Condition::Equals(1_i64)),
-        Pattern::new("count", Condition::Equals("end")),
+        Pattern::new("count", Condition::Equals("end".to_owned())),
     );
     assert!(matches!(
         wrong_end.evaluate_over(&system),
@@ -728,7 +731,7 @@ fn a_recipe_evaluates_like_its_formula_or_events_and_keeps_the_label() {
 
 #[test]
 fn every_points_recipe_evaluates_like_its_events() {
-    let mut system = sightings();
+    let mut system = StreamSystem::new();
     system
         .insert_stream(
             "door",
@@ -742,7 +745,6 @@ fn every_points_recipe_evaluates_like_its_events() {
         Events::Edges(Formula::state("up")),
         Events::Matching(word("door", "open")),
         Events::changes("door"),
-        Events::project("sensor", "agent.id", Kind::Integer),
     ] {
         let through = Recipe::Points(events.clone()).evaluate_over(&system);
         assert_eq!(through, events.evaluate_over(&system));
@@ -795,11 +797,11 @@ fn matching_keeps_the_points_and_their_values() {
     let matched = Events::Matching(word("door", "open"))
         .evaluate_over(&system)
         .unwrap();
-    let points = matched.as_time_point::<&str>().unwrap();
+    let points = matched.as_time_point::<String>().unwrap();
 
     let listed: Vec<(i64, &str)> = points
         .iter()
-        .map(|event| (event.timestamp(), *event.value()))
+        .map(|event| (event.timestamp(), event.value().as_str()))
         .collect();
     assert_eq!(listed, [(5, "open"), (9, "open")]);
     assert_eq!(points.label(), "matching(door = \"open\")");
@@ -907,11 +909,11 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
         )
         .unwrap();
     let changes = Events::changes("door").evaluate_over(&system).unwrap();
-    let points = changes.as_time_point::<&str>().unwrap();
+    let points = changes.as_time_point::<String>().unwrap();
 
     let listed: Vec<(i64, &str)> = points
         .iter()
-        .map(|event| (event.timestamp(), *event.value()))
+        .map(|event| (event.timestamp(), event.value().as_str()))
         .collect();
     // 30 starts a run, so it is kept although it repeats what was before it.
     assert_eq!(
@@ -921,7 +923,7 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
     assert_eq!(points.label(), "changes(door)");
     assert_eq!(
         points.observed(),
-        system.points::<&str>("door").unwrap().observed()
+        system.points::<String>("door").unwrap().observed()
     );
 }
 
@@ -1515,644 +1517,4 @@ fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
         })
     );
     assert_eq!(system, untouched);
-}
-
-// ---------------------------------------------------------------------------
-// Projection of record values
-// ---------------------------------------------------------------------------
-
-fn sighting(agent: i64, zone: &str) -> Value {
-    Value::record([
-        (
-            "agent",
-            Value::record([("id", Value::from(agent)), ("speed", Value::from(1.5))]),
-        ),
-        ("zone", Value::from(zone)),
-        ("seen", Value::from(true)),
-    ])
-}
-
-/// Three sightings, the middle one with no `agent` and no `seen`, over an
-/// extent that stops at 40.
-fn sightings() -> StreamSystem {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "sensor",
-            TimePointSequence::from_events(
-                "sensor",
-                vec![
-                    TimePointEvent::new(10, sighting(7, "gate")),
-                    TimePointEvent::new(20, Value::record([("zone", Value::from("hall"))])),
-                    TimePointEvent::new(30, sighting(9, "yard")),
-                ],
-            )
-            .with_observed(window(0, 40)),
-        )
-        .unwrap();
-    system
-}
-
-fn project(
-    system: &StreamSystem,
-    path: &str,
-    into: Kind,
-) -> Result<chronoloom::Sequence, ProcessError> {
-    Events::project("sensor", path, into).evaluate_over(system)
-}
-
-fn instants<T>(points: &TimePointSequence<T>) -> Vec<i64> {
-    points.iter().map(TimePointEvent::timestamp).collect()
-}
-
-#[test]
-fn a_nested_field_is_projected_into_each_kind() {
-    let system = sightings();
-
-    let integers = project(&system, "agent.id", Kind::Integer).unwrap();
-    let integers = integers.as_time_point::<i64>().unwrap();
-    assert_eq!(
-        integers
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [7, 9]
-    );
-
-    let floats = project(&system, "agent.speed", Kind::Float).unwrap();
-    let floats = floats.as_time_point::<f64>().unwrap();
-    assert_eq!(
-        floats
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [1.5, 1.5]
-    );
-
-    let text = project(&system, "zone", Kind::Text).unwrap();
-    let text = text.as_time_point::<String>().unwrap();
-    assert_eq!(
-        text.iter()
-            .map(|event| event.value().as_str())
-            .collect::<Vec<_>>(),
-        ["gate", "hall", "yard"]
-    );
-
-    let flags = project(&system, "seen", Kind::Bool).unwrap();
-    let flags = flags.as_time_point::<bool>().unwrap();
-    assert_eq!(
-        flags.iter().map(|event| *event.value()).collect::<Vec<_>>(),
-        [true, true]
-    );
-
-    let records = project(&system, "agent", Kind::Value).unwrap();
-    let records = records.as_time_point::<Value>().unwrap();
-    assert_eq!(records.len(), 2);
-    assert_eq!(
-        records.nth(0).map(|event| event.value().to_string()),
-        Some(String::from(r#"{"id": 7, "speed": 1.5}"#))
-    );
-}
-
-#[test]
-fn the_empty_path_projects_the_whole_value() {
-    let system = sightings();
-
-    let whole = project(&system, "", Kind::Value).unwrap();
-    let whole = whole.as_time_point::<Value>().unwrap();
-    assert_eq!(whole.len(), 3);
-    assert_eq!(whole.label(), "sensor");
-}
-
-#[test]
-fn an_integer_field_widens_into_a_float_and_not_the_other_way() {
-    let system = sightings();
-
-    let widened = project(&system, "agent.id", Kind::Float).unwrap();
-    assert_eq!(
-        widened
-            .as_time_point::<f64>()
-            .unwrap()
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [7.0, 9.0]
-    );
-    assert_eq!(
-        project(&system, "agent.speed", Kind::Integer),
-        Err(ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("agent.speed"),
-            expected: Kind::Integer,
-            found: "float",
-        })
-    );
-}
-
-#[test]
-fn a_missing_or_null_field_is_skipped_and_a_field_of_another_kind_is_the_error() {
-    let mut system = sightings();
-    let mut sensor = TimePointSequence::<Value>::new("sensor");
-    sensor.insert(TimePointEvent::new(1, Value::record([("n", Value::Null)])));
-    sensor.insert(TimePointEvent::new(
-        2,
-        Value::record([("n", Value::from(5))]),
-    ));
-    // Not a record at all, so it has no field.
-    sensor.insert(TimePointEvent::new(3, Value::from(9)));
-    system.insert_stream("sensor", sensor).unwrap();
-
-    let integers = project(&system, "n", Kind::Integer).unwrap();
-    assert_eq!(instants(integers.as_time_point::<i64>().unwrap()), [2]);
-
-    // Projected as a value, a null field is kept as it is.
-    let values = project(&system, "n", Kind::Value).unwrap();
-    assert_eq!(instants(values.as_time_point::<Value>().unwrap()), [1, 2]);
-
-    assert_eq!(
-        project(&system, "n", Kind::Text),
-        Err(ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("n"),
-            expected: Kind::Text,
-            found: "integer",
-        })
-    );
-}
-
-#[test]
-fn a_projection_keeps_the_timestamps_the_extent_and_names_the_field() {
-    let system = sightings();
-
-    let projected = project(&system, "agent.id", Kind::Integer).unwrap();
-    let projected = projected.as_time_point::<i64>().unwrap();
-
-    assert_eq!(instants(projected), [10, 30]);
-    assert_eq!(projected.observed(), &window(0, 40));
-    assert_eq!(projected.label(), "sensor.agent.id");
-    assert_eq!(
-        Events::project("sensor", "agent.id", Kind::Integer).to_string(),
-        "sensor.agent.id"
-    );
-    assert_eq!(
-        Events::project("sensor", "", Kind::Value).to_string(),
-        "sensor"
-    );
-}
-
-#[test]
-fn a_projection_reads_a_member_of_values_and_nothing_else() {
-    let mut system = sightings();
-    system
-        .insert_stream("count", numbers("count", &[(1, 5)]))
-        .unwrap();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
-
-    assert!(matches!(
-        Events::project("count", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "count"
-    ));
-    assert_eq!(
-        Events::project("up", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::NotPoints {
-            key: Key::from("up")
-        })
-    );
-    assert_eq!(
-        Events::project("nothing", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: Key::from("nothing")
-        })
-    );
-}
-
-#[test]
-fn a_projection_is_an_output_and_chains_into_formulas() {
-    let system = sightings();
-    let processor = vec![
-        Processor::new(
-            "agent",
-            Events::project("sensor", "agent.id", Kind::Integer),
-        ),
-        Processor::new(
-            "known",
-            Formula::while_matching(Pattern::new("agent", Condition::Greater(8_i64))),
-        ),
-    ];
-
-    let result = update::run(&system, &processor).unwrap();
-
-    assert_eq!(
-        result.points::<i64>("agent").map(instants),
-        Some(vec![10, 30])
-    );
-    assert_eq!(bounds(result.intervals("known").unwrap()), vec![(30, 40)]);
-    assert_eq!(
-        result.producer("agent").map(Processor::recipe),
-        Some(&Recipe::Points(Events::project(
-            "sensor",
-            "agent.id",
-            Kind::Integer
-        )))
-    );
-}
-
-#[test]
-fn a_projection_mismatch_names_the_field_and_changes_nothing_when_applied() {
-    let mut system = sightings();
-    let before = system.clone();
-    let processor = vec![
-        Processor::new("zone", Events::project("sensor", "zone", Kind::Text)),
-        Processor::new("wrong", Events::project("sensor", "zone", Kind::Integer)),
-    ];
-
-    let error = apply(&mut system, &processor).unwrap_err();
-
-    assert_eq!(
-        error,
-        ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("zone"),
-            expected: Kind::Integer,
-            found: "text",
-        }
-    );
-    assert_eq!(
-        error.to_string(),
-        "the field `zone` of `sensor` cannot be read as integer, it is text"
-    );
-    assert_eq!(system, before);
-}
-
-#[test]
-fn conditions_over_whole_values_work_in_formulas() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "reading",
-            TimePointSequence::from_events(
-                "reading",
-                vec![
-                    TimePointEvent::new(0, Value::from(2)),
-                    TimePointEvent::new(10, Value::from(7.5)),
-                    TimePointEvent::new(20, Value::from("high")),
-                    TimePointEvent::new(30, Value::from(3)),
-                ],
-            )
-            .with_observed(window(0, 40)),
-        )
-        .unwrap();
-
-    let high = Formula::while_matching(Pattern::new("reading", Condition::Greater(Value::from(5))));
-    let spans = high.evaluate_over(&system).unwrap();
-
-    // Only the 7.5 is above five: the text matches no ordering, so its sample
-    // is inactive, and so is the 3 after it.
-    assert_eq!(bounds(&spans), vec![(10, 20)]);
-    assert_eq!(high.to_string(), "while(reading > 5)");
-
-    let matching = Events::Matching(Pattern::new(
-        "reading",
-        Condition::GreaterOrEqual(Value::from(7.5)),
-    ))
-    .evaluate_over(&system)
-    .unwrap();
-    assert_eq!(instants(matching.as_time_point::<Value>().unwrap()), [10]);
-}
-
-// ---------------------------------------------------------------------------
-// Field patterns
-// ---------------------------------------------------------------------------
-
-fn count_record(count: Value) -> Value {
-    Value::record([("count", count)])
-}
-
-fn counts(events: &[(i64, Value)]) -> StreamSystem {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "motion",
-            TimePointSequence::from_events(
-                "motion",
-                events
-                    .iter()
-                    .map(|(timestamp, value)| TimePointEvent::new(*timestamp, value.clone()))
-                    .collect(),
-            )
-            .with_observed(window(0, 100)),
-        )
-        .unwrap();
-    system
-}
-
-fn field(path: &str, condition: Condition<Value>) -> Pattern {
-    Pattern::field("motion", path, condition)
-}
-
-fn matched_instants(pattern: Pattern, system: &StreamSystem) -> Vec<i64> {
-    let matching = Events::Matching(pattern).evaluate_over(system).unwrap();
-    instants(matching.as_time_point::<Value>().unwrap())
-}
-
-#[test]
-fn a_field_pattern_reads_nested_paths_and_compares_numbers_across_kinds() {
-    let nested = |count: Value| Value::record([("agent", Value::record([("count", count)]))]);
-    let system = counts(&[
-        (1, nested(Value::from(7))),
-        (2, nested(Value::from(5.5))),
-        (3, nested(Value::from(3))),
-        (4, nested(Value::from("many"))),
-    ]);
-
-    let above = field("agent.count", Condition::Greater(Value::from(5)));
-    assert_eq!(matched_instants(above, &system), [1, 2]);
-
-    let exact = field("agent.count", Condition::Equals(Value::from(7.0)));
-    assert_eq!(matched_instants(exact, &system), [1]);
-
-    let text = field("agent.count", Condition::Equals(Value::from("many")));
-    assert_eq!(matched_instants(text, &system), [4]);
-
-    // The empty path is the value itself.
-    let whole = field("", Condition::Equals(nested(Value::from(3))));
-    assert_eq!(matched_instants(whole, &system), [3]);
-}
-
-#[test]
-fn a_missing_field_never_matches_and_a_null_field_is_a_value() {
-    let system = counts(&[
-        (1, count_record(Value::Null)),
-        (2, Value::record([("zone", Value::from("a"))])),
-        (3, Value::from(9)),
-        (4, count_record(Value::from(1))),
-    ]);
-
-    // Missing fields (a record without it, a value that is not a record) never
-    // match, `Any` and `NotEquals` included.
-    let any = field("count", Condition::Any);
-    assert_eq!(matched_instants(any, &system), [1, 4]);
-    let different = field("count", Condition::NotEquals(Value::from(5)));
-    assert_eq!(matched_instants(different, &system), [1, 4]);
-    let negated = field("count", Condition::Not(Box::new(Condition::Any)));
-    assert!(matched_instants(negated, &system).is_empty());
-
-    // Null is a value: it matches a condition about null, and no ordering.
-    let null = field("count", Condition::Equals(Value::Null));
-    assert_eq!(matched_instants(null, &system), [1]);
-    let below = field("count", Condition::Less(Value::from(5)));
-    assert_eq!(matched_instants(below, &system), [4]);
-}
-
-#[test]
-fn a_field_pattern_is_equal_clonable_and_printed_with_its_path() {
-    let pattern = Pattern::field("motion", "direction", Condition::Equals(Value::from("in")));
-
-    assert_eq!(pattern.to_string(), r#"motion.direction = "in""#);
-    assert_eq!(pattern.clone(), pattern);
-    assert_eq!(pattern.key().as_str(), "motion");
-    assert_ne!(
-        pattern,
-        Pattern::field("motion", "zone", Condition::Equals(Value::from("in")))
-    );
-    assert_ne!(
-        pattern,
-        Pattern::new("motion", Condition::Equals(Value::from("in")))
-    );
-    assert_eq!(
-        Pattern::field("motion", "", Condition::Any).to_string(),
-        "any motion"
-    );
-}
-
-#[test]
-fn a_field_pattern_works_in_every_leaf() {
-    let system = counts(&[
-        (10, count_record(Value::from("start"))),
-        (20, count_record(Value::from(1))),
-        (30, Value::record([("zone", Value::from("a"))])),
-        (40, count_record(Value::from("end"))),
-        (50, count_record(Value::from("start"))),
-    ]);
-    let is = |text: &str| field("count", Condition::Equals(Value::from(text)));
-
-    let between = Formula::between(is("start"), is("end"))
-        .evaluate_over(&system)
-        .unwrap();
-    assert_eq!(bounds(&between), [(10, 40), (50, 100)]);
-
-    let occurs = Formula::occurs(is("end")).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&occurs), [(40, 41)]);
-
-    let hold = Formula::hold(is("end"), 5).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&hold), [(40, 45)]);
-
-    // The record without the field is a sample that does not match.
-    let low = field("count", Condition::Less(Value::from(5)));
-    let held = Formula::while_matching(low).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&held), [(20, 30)]);
-
-    // Two fields: two patterns, combined by formulas.
-    let mut two = StreamSystem::new();
-    let both = |count: i64, zone: &str| {
-        Value::record([("count", Value::from(count)), ("zone", Value::from(zone))])
-    };
-    two.insert_stream(
-        "motion",
-        TimePointSequence::from_events(
-            "motion",
-            vec![
-                TimePointEvent::new(10, both(7, "gate")),
-                TimePointEvent::new(20, both(9, "yard")),
-                TimePointEvent::new(30, both(2, "yard")),
-            ],
-        )
-        .with_observed(window(0, 40)),
-    )
-    .unwrap();
-    let busy = Formula::while_matching(field("count", Condition::Greater(Value::from(5))));
-    let gate = Formula::while_matching(field("zone", Condition::Equals(Value::from("gate"))));
-    let both_at_once = Formula::And(vec![busy, gate]).evaluate_over(&two).unwrap();
-    assert_eq!(bounds(&both_at_once), [(10, 20)]);
-}
-
-#[test]
-fn a_field_pattern_over_a_member_that_is_not_values_is_a_type_mismatch() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("motion", numbers("motion", &[(1, 5)]))
-        .unwrap();
-    let pattern = field("count", Condition::Any);
-
-    assert!(matches!(
-        Formula::occurs(pattern.clone()).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "motion"
-    ));
-    assert!(matches!(
-        Events::Matching(pattern.clone()).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { .. })
-    ));
-
-    // A whole-value pattern over a member of records is a mismatch the other way.
-    let records = counts(&[(1, count_record(Value::from(1)))]);
-    assert!(
-        Formula::occurs(Pattern::new("motion", Condition::Any::<i64>))
-            .evaluate_over(&records)
-            .is_err()
-    );
-    assert!(Formula::occurs(pattern).evaluate_over(&records).is_ok());
-}
-
-#[test]
-fn a_field_and_a_projection_differ_only_for_an_event_without_the_field() {
-    let system = counts(&[
-        (10, count_record(Value::from(7))),
-        (20, Value::record([("zone", Value::from("a"))])),
-        (30, count_record(Value::from(9))),
-    ]);
-    let processor = vec![
-        Processor::new("count", Events::project("motion", "count", Kind::Value)),
-        Processor::new(
-            "by_field",
-            Formula::while_matching(field("count", Condition::Greater(Value::from(5)))),
-        ),
-        Processor::new(
-            "by_projection",
-            Formula::while_matching(Pattern::new("count", Condition::Greater(Value::from(5)))),
-        ),
-    ];
-    let result = update::run(&system, &processor).unwrap();
-
-    // The field pattern reads the record without a count as a sample that does
-    // not match, which ends the span; the projection drops it.
-    assert_eq!(
-        bounds(result.intervals("by_field").unwrap()),
-        [(10, 20), (30, 100)]
-    );
-    assert_eq!(
-        bounds(result.intervals("by_projection").unwrap()),
-        [(10, 100)]
-    );
-}
-
-/// A record stream where `n` is, at each event, an integer, a float, null,
-/// text, or (when `gaps` allows) absent, and `a.n` an integer.
-fn field_stream(random: &mut Random, gaps: bool) -> StreamSystem {
-    let mut timestamps: Vec<i64> = (0..random.below(16))
-        .map(|_| random.between(DOMAIN_START, DOMAIN_END))
-        .collect();
-    timestamps.sort_unstable();
-    timestamps.dedup();
-
-    let events = timestamps
-        .into_iter()
-        .map(|timestamp| {
-            let mut fields = vec![(
-                "a",
-                Value::record([("n", Value::from(random.between(0, 4)))]),
-            )];
-            match random.below(if gaps { 6 } else { 5 }) {
-                0 | 1 => fields.push(("n", Value::from(random.between(0, 4)))),
-                2 => fields.push(("n", Value::from(random.between(0, 8) as f64 / 2.0))),
-                3 => fields.push(("n", Value::Null)),
-                4 => fields.push(("n", Value::from("text"))),
-                _ => {}
-            }
-            TimePointEvent::new(timestamp, Value::record(fields))
-        })
-        .collect();
-
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "motion",
-            TimePointSequence::from_events("motion", events).with_observed(extent(random)),
-        )
-        .unwrap();
-    system
-}
-
-fn random_field_condition(random: &mut Random) -> Condition<Value> {
-    let bound = || Value::from(2);
-    match random.below(7) {
-        0 => Condition::Equals(bound()),
-        1 => Condition::Less(bound()),
-        2 => Condition::GreaterOrEqual(Value::from(1.5)),
-        3 => Condition::Equals(Value::Null),
-        4 => Condition::Not(Box::new(Condition::Equals(bound()))),
-        5 => Condition::Within {
-            low: Value::from(1),
-            high: Value::from(3),
-        },
-        _ => Condition::Any,
-    }
-}
-
-/// The same formulas over a field and over the field projected with
-/// `Kind::Value`, as a processor with the outputs `field` and `projected`.
-fn field_and_projection(random: &mut Random, path: &str, between: bool) -> Vec<Processor> {
-    let condition = random_field_condition(random);
-    let end = random_field_condition(random);
-    let (by_field, by_projection) = if between {
-        (
-            Formula::between(
-                Pattern::field("motion", path, condition.clone()),
-                Pattern::field("motion", path, end.clone()),
-            ),
-            Formula::between(
-                Pattern::new("projected", condition),
-                Pattern::new("projected", end),
-            ),
-        )
-    } else {
-        (
-            Formula::while_matching(Pattern::field("motion", path, condition.clone())),
-            Formula::while_matching(Pattern::new("projected", condition)),
-        )
-    };
-
-    vec![
-        Processor::new("projected", Events::project("motion", path, Kind::Value)),
-        Processor::new("field", by_field),
-        Processor::new("projection", by_projection),
-    ]
-}
-
-#[test]
-fn between_and_while_over_a_field_equal_them_over_its_projection() {
-    for_each_seed(property_cases(), |random, _| {
-        let system = field_stream(random, false);
-        let path = if random.chance(1, 2) { "n" } else { "a.n" };
-        let between = random.chance(1, 2);
-        let result = update::run(&system, &field_and_projection(random, path, between)).unwrap();
-
-        let by_field = result.intervals("field").unwrap();
-        let by_projection = result.intervals("projection").unwrap();
-        assert_eq!(bounds(by_field), bounds(by_projection));
-        assert_eq!(by_field.observed(), by_projection.observed());
-    });
-}
-
-#[test]
-fn matching_a_field_equals_matching_its_projection_even_with_gaps() {
-    for_each_seed(property_cases(), |random, _| {
-        let system = field_stream(random, true);
-        let condition = random_field_condition(random);
-        let processor = vec![
-            Processor::new("projected", Events::project("motion", "n", Kind::Value)),
-            Processor::new(
-                "projection",
-                Events::Matching(Pattern::new("projected", condition.clone())),
-            ),
-        ];
-        let result = update::run(&system, &processor).unwrap();
-        let by_projection = instants(result.points::<Value>("projection").unwrap());
-
-        assert_eq!(
-            matched_instants(field("n", condition), &system),
-            by_projection
-        );
-    });
 }

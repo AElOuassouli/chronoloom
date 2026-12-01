@@ -2,8 +2,6 @@
 
 use core::fmt;
 
-use crate::values::SchemaError;
-
 /// Why events could not be recorded into a [`StreamSystem`].
 ///
 /// Recording never creates a sequence: a sensor is declared with [`insert_stream`]
@@ -37,18 +35,6 @@ pub enum RecordError {
         /// The value type the recorded points carried.
         found: &'static str,
     },
-
-    /// A [`Value`] did not have the shape of the schema of the member it was
-    /// recorded into, or the schema asked for does not fit what the member
-    /// already holds.
-    ///
-    /// [`Value`]: crate::Value
-    SchemaMismatch {
-        /// The member the value was meant for.
-        key: String,
-        /// Where and how the first offending value differs from the shape.
-        error: SchemaError,
-    },
 }
 
 impl fmt::Display for RecordError {
@@ -67,9 +53,6 @@ impl fmt::Display for RecordError {
                 f,
                 "the sequence for `{key}` holds `{expected}` values, not `{found}`"
             ),
-            Self::SchemaMismatch { key, error } => {
-                write!(f, "a value does not have the schema of `{key}`, {error}")
-            }
         }
     }
 }

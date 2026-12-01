@@ -14,8 +14,8 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{StreamSystem, Update};
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Schema,
-    Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Condition, Edge, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Sequence,
+    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use common::{
@@ -36,61 +36,6 @@ fn refusal<T: serde::de::DeserializeOwned>(document: &Json) -> String {
         Ok(_) => panic!("the document should have been refused: {document}"),
         Err(message) => message,
     }
-}
-
-// ---------------------------------------------------------------- values
-
-#[test]
-fn a_value_is_plain_json() {
-    let value = Value::record([
-        ("none", Value::Null),
-        ("flag", Value::Bool(true)),
-        ("count", Value::Integer(5)),
-        ("ratio", Value::Float(5.5)),
-        ("name", Value::from("text")),
-        ("inner", Value::record([("n", Value::Integer(-1))])),
-    ]);
-
-    assert_eq!(
-        serde_json::to_value(&value).unwrap(),
-        json!({
-            "none": null, "flag": true, "count": 5, "ratio": 5.5, "name": "text",
-            "inner": {"n": -1}
-        })
-    );
-    assert_eq!(round_trip(&value), value);
-}
-
-#[test]
-fn an_integer_and_a_float_each_come_back_as_their_own_variant() {
-    let integer = round_trip(&Value::Integer(5));
-    let float = round_trip(&Value::Float(5.0));
-
-    assert!(matches!(integer, Value::Integer(5)), "{integer:?}");
-    assert!(
-        matches!(float, Value::Float(number) if number == 5.0),
-        "{float:?}"
-    );
-    assert_eq!(serde_json::to_string(&Value::Integer(5)).unwrap(), "5");
-    assert_eq!(serde_json::to_string(&Value::Float(5.0)).unwrap(), "5.0");
-    assert_eq!(Value::Integer(5), Value::Float(5.0));
-
-    for number in [i64::MIN, i64::MAX, 0, -7] {
-        assert!(
-            matches!(round_trip(&Value::Integer(number)), Value::Integer(back) if back == number)
-        );
-    }
-    for number in [1e300, -0.5, 1e16, 123_456_789.0] {
-        assert!(matches!(round_trip(&Value::Float(number)), Value::Float(back) if back == number));
-    }
-}
-
-#[test]
-fn a_value_refuses_what_it_cannot_hold() {
-    assert!(serde_json::to_string(&Value::Float(f64::NAN)).is_err());
-    assert!(serde_json::to_string(&Value::Float(f64::INFINITY)).is_err());
-    assert!(serde_json::from_str::<Value>("18446744073709551615").is_err());
-    assert!(serde_json::from_str::<Value>("[1, 2]").is_err());
 }
 
 // ------------------------------------------------------------- sequences
@@ -274,28 +219,8 @@ fn every_document_refuses_another_format_version() {
 
 // --------------------------------------------------------------- systems
 
-fn metadata_of(random: &mut Random, system: &mut StreamSystem, key: &str) {
-    if random.chance(1, 2) {
-        let metadata = system.member_metadata_mut(key).expect("a stream");
-        metadata.insert("unit".to_owned(), format!("tick{}", random.below(3)));
-        metadata.insert("origin".to_owned(), "start of the day".to_owned());
-    }
-}
-
-fn record(random: &mut Random) -> Value {
-    let mut fields = vec![("n", Value::Integer(random.between(0, 3)))];
-    if random.chance(2, 3) {
-        fields.push(("x", Value::Float(random.between(0, 8) as f64 / 2.0)));
-    }
-    if random.chance(1, 4) {
-        fields.push(("note", Value::from("a note")));
-    }
-
-    Value::record(fields)
-}
-
-/// A system with a stream of every shape and value type, metadata, a schema,
-/// and processors of every kind: derived points and derived timelines.
+/// A system with a stream of every shape and value type, and processors of
+/// every kind: derived points and derived timelines.
 fn full_system(random: &mut Random) -> StreamSystem {
     let mut system = StreamSystem::new();
     let at = |random: &mut Random| random.between(DOMAIN_START, DOMAIN_END);
@@ -359,38 +284,6 @@ fn full_system(random: &mut Random) -> StreamSystem {
         )
         .unwrap();
 
-    let records = (0..random.below(7)).map(|_| TimePointEvent::new(at(random), record(random)));
-    system
-        .insert_stream(
-            "record",
-            TimePointSequence::from_events("record", records.collect()),
-        )
-        .unwrap();
-    let schema = Schema::record([
-        ("n", Schema::Integer),
-        ("x", Schema::optional(Schema::Float)),
-        ("note", Schema::optional(Schema::Text)),
-    ]);
-    // The schema is set before or after a processor reads the stream.
-    let schema_first = random.chance(1, 2);
-    let with_schema = random.chance(2, 3);
-    if with_schema && schema_first {
-        system.set_schema("record", schema.clone()).unwrap();
-    }
-    if random.chance(1, 2) {
-        let kept = Events::Matching(Pattern::field(
-            "record",
-            "n",
-            Condition::NotEquals(Value::Integer(99)),
-        ));
-        system
-            .add_processor(Processor::new("record.kept", kept))
-            .unwrap();
-    }
-    if with_schema && !schema_first {
-        system.set_schema("record", schema).unwrap();
-    }
-
     // The processors read what is above.
     if random.chance(2, 3) {
         let kept = Events::Matching(Pattern::new("count", Condition::Less(3_i64)));
@@ -408,20 +301,22 @@ fn full_system(random: &mut Random) -> StreamSystem {
     }
     if random.chance(2, 3) {
         let inside = Formula::between(
-            Pattern::field("record", "n", Condition::Equals(Value::Integer(1))),
-            Pattern::field("record", "n", Condition::Equals(Value::Integer(2))),
+            Pattern::new("log", Condition::Equals("line 1".to_owned())),
+            Pattern::new("log", Condition::Equals("line 2".to_owned())),
         );
         system
             .add_processor(Processor::new("present", inside))
             .unwrap();
     }
 
-    system
-        .metadata_mut()
-        .insert("subject".to_owned(), "machine 7".to_owned());
-    let keys: Vec<String> = system.streams().map(ToString::to_string).collect();
-    for key in keys {
-        metadata_of(random, &mut system, &key);
+    if random.chance(1, 2) {
+        let kept = Events::Matching(Pattern::new(
+            "log",
+            Condition::NotEquals("line 0".to_owned()),
+        ));
+        system
+            .add_processor(Processor::new("log.kept", kept))
+            .unwrap();
     }
 
     system
@@ -436,17 +331,10 @@ fn random_systems_round_trip_losslessly() {
         let loaded: StreamSystem = serde_json::from_str(&text).unwrap();
 
         assert_eq!(loaded, system);
-        assert_eq!(loaded.metadata(), system.metadata());
         for key in system.keys() {
             let key = key.as_str();
             assert_eq!(loaded.get(key), system.get(key), "{key}");
-            assert_eq!(loaded.schema(key), system.schema(key), "{key}");
             assert_eq!(loaded.is_derived(key), system.is_derived(key), "{key}");
-            assert_eq!(
-                loaded.member_metadata(key),
-                system.member_metadata(key),
-                "{key}"
-            );
         }
         assert_eq!(
             serde_json::to_string(&loaded).unwrap(),
@@ -530,15 +418,10 @@ fn a_loaded_system_keeps_behaving_like_the_original() {
     );
     assert_eq!(loaded, system);
 
-    // A schema still refuses a wrong value, and a derived stream is read-only.
-    if loaded.schema("record").is_some() {
-        let mut wrong = Update::new();
-        wrong.points(
-            "record",
-            [TimePointEvent::new(3, Value::from("not a record"))],
-        );
-        assert!(loaded.update(wrong).is_err());
-    }
+    // A value of another type is still refused, and a derived stream is read-only.
+    let mut wrong = Update::new();
+    wrong.points("log", [TimePointEvent::new(3, 1_i64)]);
+    assert!(loaded.update(wrong).is_err());
     for key in loaded.derived().cloned().collect::<Vec<_>>() {
         let mut into_derived = Update::new();
         into_derived.spans(key.as_str(), [span(0, 1)]);
@@ -563,13 +446,6 @@ fn a_system_document_has_a_stable_shape() {
         .unwrap();
     let processor = Processor::new("again", Formula::state("up"));
     system.add_processor(processor.clone()).unwrap();
-    system
-        .metadata_mut()
-        .insert("unit".to_owned(), "seconds".to_owned());
-    system
-        .member_metadata_mut("count")
-        .unwrap()
-        .insert("sensor".to_owned(), "a".to_owned());
 
     let mut rules = serde_json::to_value(&processor).unwrap();
     rules.as_object_mut().unwrap().remove("format");
@@ -580,23 +456,20 @@ fn a_system_document_has_a_stable_shape() {
         json!({
             "format": 1,
             "mode": "batch",
-            "metadata": {"unit": "seconds"},
             "streams": [
                 {
                     "key": "count",
                     "sequence": {
                         "type": "i64", "attribute": {"name": "count"},
                         "observed": everything, "events": [{"timestamp": 3, "value": 7}]
-                    },
-                    "metadata": {"sensor": "a"}
+                    }
                 },
                 {
                     "key": "up",
                     "sequence": {
                         "type": "intervals", "attribute": {"name": "up"},
                         "transformation": [0, 0], "observed": everything, "spans": [[0, 5]]
-                    },
-                    "metadata": {}
+                    }
                 }
             ],
             "processors": [rules]
@@ -646,20 +519,6 @@ fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() 
     assert!(loaded.is_derived("motion.clean"));
 }
 
-#[test]
-fn a_point_stream_of_another_value_type_cannot_be_saved() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("letters", TimePointSequence::<char>::new("letters"))
-        .unwrap();
-
-    let error = serde_json::to_string(&system).unwrap_err().to_string();
-    assert!(
-        error.contains("`letters`") && error.contains("char"),
-        "{error}"
-    );
-}
-
 fn stream(key: &str, sequence: Json) -> Json {
     json!({"key": key, "sequence": sequence})
 }
@@ -694,30 +553,19 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_key() {
 }
 
 #[test]
-fn a_stream_whose_data_breaks_its_schema_is_refused_by_key() {
-    let mut document = stream(
-        "records",
-        points("value", json!([{"timestamp": 1, "value": {"n": "one"}}])),
-    );
-    document["schema"] = json!({"record": {"n": "integer"}});
+fn a_stream_of_record_values_is_refused_by_key() {
+    let message = refusal::<StreamSystem>(&system_of(
+        vec![stream(
+            "records",
+            points("value", json!([{"timestamp": 1, "value": {"n": 1}}])),
+        )],
+        vec![],
+    ));
 
-    let message = refusal::<StreamSystem>(&system_of(vec![document], vec![]));
     assert!(
-        message.contains("`records`") && message.contains("at `n`"),
+        message.contains("`records`") && message.contains("does not support"),
         "{message}"
     );
-
-    let mut wrong_type = stream("count", points("i64", json!([])));
-    wrong_type["schema"] = json!("any");
-    assert!(refusal::<StreamSystem>(&system_of(vec![wrong_type], vec![])).contains("`count`"));
-
-    let mut fitting = stream(
-        "records",
-        points("value", json!([{"timestamp": 1, "value": {"n": 1}}])),
-    );
-    fitting["schema"] = json!({"record": {"n": "integer"}});
-    let system: StreamSystem = load(&system_of(vec![fitting], vec![])).unwrap();
-    assert!(system.schema("records").is_some());
 }
 
 #[test]
@@ -972,16 +820,12 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
             chronoloom::Events::Matching(patterns[0].clone()),
         ),
         Processor::new("changes", chronoloom::Events::changes("i")),
-        Processor::new(
-            "projected",
-            chronoloom::Events::project("r", "a", Kind::Float),
-        ),
     ]);
 
     processors
 }
 
-fn every_pattern() -> [Pattern; 9] {
+fn every_pattern() -> [Pattern; 5] {
     [
         Pattern::new(
             "f",
@@ -993,11 +837,7 @@ fn every_pattern() -> [Pattern; 9] {
         Pattern::new("i", Condition::In(vec![1_i64, 2])),
         Pattern::new("b", Condition::Equals(true)),
         Pattern::new("t", Condition::NotEquals(String::from("off"))),
-        Pattern::new("v", Condition::Greater(Value::Float(5.0))),
-        Pattern::new("v", Condition::Equals(Value::Integer(5))),
         Pattern::new("e", Condition::Equals(Edge::End)),
-        Pattern::field("r", "a.b", Condition::Any),
-        Pattern::field("r", "", Condition::Equals(Value::Null)),
     ]
 }
 
@@ -1009,8 +849,17 @@ fn every_pattern_type_and_output_kind_round_trips() {
     for processor in &processors {
         assert_eq!(&round_trip(processor), processor);
     }
-    let key_type: Vec<&str> = patterns.iter().map(Pattern::value_type_name).collect();
-    assert!(key_type.contains(&"chronoloom::values::value::Value"));
+    let value_types: Vec<&str> = patterns.iter().map(Pattern::value_type_name).collect();
+    assert_eq!(
+        value_types,
+        [
+            "f64",
+            "i64",
+            "bool",
+            "alloc::string::String",
+            "chronoloom::processing::edge::Edge"
+        ]
+    );
 }
 
 #[test]
@@ -1019,7 +868,7 @@ fn a_processor_document_has_a_stable_shape() {
         "motion",
         Formula::between(
             Pattern::new("door", Condition::Equals(String::from("open"))),
-            Pattern::field("door", "state", Condition::Less(Value::Integer(3))),
+            Pattern::new("count", Condition::Less(3_i64)),
         ),
     );
 
@@ -1030,27 +879,10 @@ fn a_processor_document_has_a_stable_shape() {
             "output": "motion",
             "formula": {"state": {"between": {
                 "start": {"key": "door", "type": "text", "condition": {"equals": "open"}},
-                "end": {
-                    "key": "door", "path": "state", "type": "value",
-                    "condition": {"less": 3}
-                },
+                "end": {"key": "count", "type": "i64", "condition": {"less": 3}},
                 "open": "extent"
             }}}
         })
-    );
-}
-
-#[test]
-fn a_pattern_on_another_value_type_cannot_be_saved() {
-    let processor = Processor::new(
-        "odd",
-        Formula::occurs(Pattern::new("letters", Condition::Equals('a'))),
-    );
-
-    let error = serde_json::to_string(&processor).unwrap_err().to_string();
-    assert!(
-        error.contains("`letters`") && error.contains("char"),
-        "{error}"
     );
 }
 
@@ -1078,7 +910,7 @@ fn a_formula_of_a_kind_that_was_removed_is_refused() {
 }
 
 #[test]
-fn a_pattern_of_an_unknown_value_type_or_with_a_stray_path_is_refused() {
+fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
     let pattern = |extra: Json| {
         let mut base = json!({"key": "k", "type": "f64", "condition": "any"});
         for (name, value) in extra.as_object().unwrap() {
@@ -1092,9 +924,15 @@ fn a_pattern_of_an_unknown_value_type_or_with_a_stray_path_is_refused() {
         unknown.contains("`k`") && unknown.contains("unsupported"),
         "{unknown}"
     );
-    let stray = refusal::<Processor>(&pattern(json!({"path": "a"})));
-    assert!(stray.contains("`k`") && stray.contains("path"), "{stray}");
-    assert!(load::<Processor>(&pattern(json!({"type": "value", "path": "a"}))).is_ok());
+    // Record values were removed: a pattern on them, with or without a path,
+    // is a value type the format no longer supports.
+    for removed in [
+        json!({"type": "value"}),
+        json!({"type": "value", "path": "a"}),
+    ] {
+        let message = refusal::<Processor>(&pattern(removed));
+        assert!(message.contains("unsupported"), "{message}");
+    }
 }
 
 #[test]
@@ -1122,10 +960,7 @@ fn with_inputs(processor: Processor) -> Processor {
         .with_input("timeline", Input::Timeline)
         .with_input("floats", Input::Points(Kind::Float))
         .with_input("edges", Input::Edges)
-        .with_input(
-            "records",
-            Input::Records(Schema::record([("id", Schema::Text)])),
-        )
+        .with_input("log", Input::Points(Kind::Text))
 }
 
 #[test]
@@ -1138,7 +973,7 @@ fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
         json!([
             {"key": "edges", "input": "edges"},
             {"key": "floats", "input": {"points": "float"}},
-            {"key": "records", "input": {"records": {"record": {"id": "text"}}}},
+            {"key": "log", "input": {"points": "text"}},
             {"key": "timeline", "input": "timeline"},
         ])
     );

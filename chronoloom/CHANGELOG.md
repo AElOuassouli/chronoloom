@@ -3,8 +3,7 @@
 ## Added
 
 - `StreamSystem` is a `serde` document, `{ "format": 1, "mode": "batch",
-  metadata, streams, processors }`: the recorded streams with their metadata
-  and schema, and the processors in order. Derived streams are not stored but evaluated again on load over the
+  streams, processors }`: the recorded streams and the processors in order. Derived streams are not stored but evaluated again on load over the
   saved streams, so a `slice`, whose derived streams are not what the
   processors give over its own streams, loads with different ones. A processor
   that fails over the streams is the error of the load, and a document whose
@@ -29,16 +28,12 @@
 - `TimeIntervalSequence::complement`, the observed instants that are not
   active, and `Attribute::Complement` for its label `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
-  `StreamSystem`: the data and extent inside the range, with labels,
-  metadata and the output a derived stream came from kept. A reversed range gives an empty, unobserved result.
+  `StreamSystem`: the data and extent inside the range, with labels
+  and the output a derived stream came from kept. A reversed range gives an empty, unobserved result.
 - `Key`, the identity of a stream, kept apart from its attribute (its
   description). Two streams may share an attribute under different keys, and
   `StreamSystem::relabel` replaces a stream's attribute in place, keeping its
   key and data. `StreamSystem::observe` narrows every stream's extent at once.
-- Opaque `Metadata` (string maps) on a `StreamSystem` and on each stream:
-  `metadata`, `metadata_mut`, `member_metadata` and `member_metadata_mut`.
-  Inserting starts a member with empty metadata, replacing or removing drops it,
-  and equality includes it.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s, a key and a
@@ -66,46 +61,22 @@
   unknown from then until the next sample (it panics unless `timeout` is
   positive). `Events::changes(key)` is the points of a member of any value type
   with each repeat dropped, keeping the first sample of each run of the extent.
-- Record values. `Value` (`Null`, `Bool`, `Integer`, `Float`, `Text`, `Record`)
-  is a dynamic payload for a `TimePointSequence<Value>`, beside the sequences of
-  one fixed value type: values of one kind compare naturally, an integer and a
-  float compare as numbers, any other pair is unordered (so a `Condition<Value>`
-  works unchanged), `get` reaches a field by a dotted path, and typed accessors,
-  `From` conversions and a JSON-like `Display` build and read it. A `Schema`
-  (`Any`, `Null`, `Bool`, `Integer`, `Float`, `Text`, `Record`, `Optional`; a
-  record rejects unknown fields) is filed on the system with
-  `StreamSystem::set_schema` and read with `schema`; `check` says where a
-  value differs through a `SchemaError`. Recording a value without the shape is
-  `RecordError::SchemaMismatch` (as `UpdateError::Record`), and an update stays all or nothing.
-- `Events::Project { key, path, into: Kind }` reads a field of each record into
-  a point sequence of the type the `Kind` names (`Bool`, `Integer`, `Float`,
-  `Text`, `Value`), skipping records without the field.
-  `ProcessError::ProjectionMismatch` and `ProcessError::SchemaMismatch` report a
-  field of another kind and a derived member that no longer has its schema.
-- `Pattern::field(key, path, condition)`, a condition on one field of the record
-  `Value`s of a member, read by a dotted path. It works in `Between`, `While`,
-  `Occurs`, `hold` and `Events::Matching`. A record without
-  the field does not match, a `Null` field is a value like another, and a
-  member that does not hold `Value` points is `ProcessError::ValueTypeMismatch`.
 - Declared inputs and full validation. `Input` says what a `Processor` expects
-  of the member under a key (a timeline, points of a value type, edges, or
-  records of a `Schema`), declared with `Processor::with_input` and read with
+  of the member under a key (a timeline, points of a value type, or edges), declared with `Processor::with_input` and read with
   `inputs()`; a processor without declarations behaves as before.
   `Processor::validate` lists every problem without a system, in a stable order,
-  with `ProcessError::{InOutput, InputIsOutput, MissingField, FieldMismatch}`,
+  with `ProcessError::{InOutput, InputIsOutput}`,
   and a `StreamSystem` holds the streams to the declarations.
 - The optional `serde` feature (the only dependency, off by default, which
   leaves the default build with none): `Serialize` and `Deserialize` for
-  sequences, extents, values, schemas, formulas, processors and systems, with the `chronoloom::serialisation` module documenting the
+  sequences, extents, formulas, processors and systems, with the `chronoloom::serialisation` module documenting the
   format. A `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
   `Processor` are documents that start with `"format": 1`
   (`FORMAT_VERSION`), and a reader refuses any other number. Loading validates:
   spans and extents are normalized, a span that ends before it starts is
   refused, events are sorted, data outside the extent is refused (a point at
-  `i64::MAX` excepted), a schema must fit its
-  member's data, and a processor must pass `Processor::check`. A `Value` is plain JSON and keeps `5` and `5.0`
-  apart. The point members of a system and the patterns of a processor are
-  tagged with one of `f64`, `i64`, `bool`, `text`, `value` and `edge`; any other
+  `i64::MAX` excepted), and a processor must pass `Processor::check`. The point members of a system and the patterns of a processor are
+  tagged with one of `f64`, `i64`, `bool`, `text` and `edge`; any other
   type is an error naming the key. The processor document has an `inputs` array,
   left out when empty. `make lint` and `make test` also run with
   `--all-features`, and `make lint` asserts that the default build has no
@@ -132,7 +103,7 @@
 
 - `SequenceSystem` and the `sequence_system` module: the storage is crate-private
   now, and a `StreamSystem` holds, records into and reads the streams. `Key`,
-  `Sequence`, `AnyPointSequence`, `AnyValue`, `PointValue`, `Metadata` and
+  `Sequence`, `AnyPointSequence`, `AnyValue`, `PointValue` and
   `RecordError` stay at the crate root and are also in `stream_system`.
 - The `serde` implementations of `SequenceSystem`: a system is saved as a
   `StreamSystem`, and a document of a `SequenceSystem` no longer loads.
@@ -143,6 +114,11 @@
   (also at the crate root), and `Batch` is no longer at the crate root.
   `Update::points` and `Update::spans` take a key.
 - The `attribute` field of every `RecordError` variant, replaced by `key`.
+- `PointValue` for any value type but `bool`, `i64`, `f64` and `String` (and,
+  for now, `Edge`): the trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
+  `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
+  values become `String`. A `TimePointSequence` on its own still takes any value
+  type.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

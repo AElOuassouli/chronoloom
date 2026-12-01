@@ -14,8 +14,8 @@ use super::pipeline::Pipeline;
 ///
 /// A stream system holds two kinds of member, each under its own [`Key`](crate::Key):
 ///
-/// - **Streams**, the raw data: point sequences of any value type and
-///   timelines, with their extent, metadata and schema. They are what is
+/// - **Streams**, the raw data: point sequences of a basic value type (see
+///   [`PointValue`](crate::PointValue)) and timelines, with their extent. They are what is
 ///   recorded into.
 /// - **Derived streams**, each the output of one [`Processor`]. They are
 ///   read-only and always current: whenever a stream a processor reads
@@ -61,15 +61,15 @@ use super::pipeline::Pipeline;
 /// use chronoloom::{TimePointEvent, TimePointSequence};
 ///
 /// let mut room = StreamSystem::new();
-/// room.insert_stream("motion", TimePointSequence::<&str>::new("motion"))?;
+/// room.insert_stream("motion", TimePointSequence::<String>::new("motion"))?;
 /// room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
 ///     TimeIntervalEvent::span(40, 50)?,
 /// ]))?;
 ///
 /// // Present between a start of motion and the next end.
 /// room.add_processor(Processor::new("presence", Formula::between(
-///     Pattern::new("motion", Condition::Equals("start")),
-///     Pattern::new("motion", Condition::Equals("end")),
+///     Pattern::new("motion", Condition::Equals("start".to_owned())),
+///     Pattern::new("motion", Condition::Equals("end".to_owned())),
 /// )))?;
 /// // Occupied while present or while the door is open: reads an output.
 /// room.add_processor(Processor::new(
@@ -79,7 +79,10 @@ use super::pipeline::Pipeline;
 ///
 /// // New motion: both derived streams follow.
 /// let mut update = Update::new();
-/// update.points("motion", [TimePointEvent::new(10, "start"), TimePointEvent::new(25, "end")]);
+/// update.points("motion", [
+///     TimePointEvent::new(10, "start".to_owned()),
+///     TimePointEvent::new(25, "end".to_owned()),
+/// ]);
 /// let report = room.update(update)?;
 /// assert!(report.changed().contains("presence") && report.changed().contains("occupied"));
 /// assert_eq!(room.intervals("presence").unwrap()[0].bounds(), (10, 25));

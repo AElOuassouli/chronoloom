@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use crate::sequences::Extent;
 use crate::store::{Key, RecordError, Sequence, Store};
-use crate::values::Schema;
 
 use crate::processor::Processor;
 
@@ -38,7 +37,7 @@ impl StreamSystem {
     ///
     /// [`UpdateError::Derived`] if it records into
     /// a derived stream, [`UpdateError::Record`] if recording fails (an
-    /// unknown key, another shape or value type, a schema mismatch), and [`UpdateError::Process`]
+    /// unknown key, another shape or value type), and [`UpdateError::Process`]
     /// if a processor it affects fails. Nothing changes in any case.
     pub fn update(&mut self, update: Update) -> Result<Report, UpdateError> {
         let keys: BTreeSet<Key> = update.chunks.iter().map(|(key, _)| key.clone()).collect();
@@ -152,20 +151,6 @@ impl StreamSystem {
         let key = Key::from(key);
         self.writable(&key)?;
         Ok(self.members.relabel(key.as_str(), attribute)?)
-    }
-
-    /// Give the stream under `key` a schema, which its records and every later
-    /// update must fit.
-    ///
-    /// # Errors
-    ///
-    /// [`UpdateError::Derived`] for a derived stream, and
-    /// [`UpdateError::Record`] if the stream is not of record values or holds
-    /// one that does not have the shape.
-    pub fn set_schema(&mut self, key: &str, schema: Schema) -> Result<(), UpdateError> {
-        let key = Key::from(key);
-        self.writable(&key)?;
-        Ok(self.members.set_schema(key.as_str(), schema)?)
     }
 
     /// Narrow every stream to `extent`, then evaluate every processor again.

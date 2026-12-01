@@ -9,8 +9,8 @@ What it holds today: two event shapes and two sequence types, one for points
 and one for timelines; the instants a sequence was observed over, so that
 "inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
 timelines and timelines into edges; a `StreamSystem` that files sequences under
-keys as one dataset and runs processors over it; and dynamic record values with a
-schema. Behind features, systems and processors save and load, and a
+keys as one dataset and runs processors over it, its point sequences carrying
+`bool`, `i64`, `f64` or `String` values. Behind features, systems and processors save and load, and a
 processor has a JSON Schema.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
@@ -18,7 +18,7 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 
 The document goes from the parts to the whole: events and sequences, the
 algebra on timelines, what was observed, streams and the processors that derive
-one from another, record values, cleaning a
+one from another, cleaning a
 stream, the batch mode of a `StreamSystem`, and saving and loading.
 
 ## Primitives
@@ -267,13 +267,13 @@ use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::new();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start"),
-    TimePointEvent::new(25, "motion_end"),
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(25, "motion_end".to_owned()),
 ])).unwrap();
 
 let present = Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start")),
-    Pattern::new("motion", Condition::Equals("motion_end")),
+    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
+    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 );
 
 // The system evaluates the processor and keeps its output up to date.
@@ -290,13 +290,13 @@ use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::new();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start"),
-    TimePointEvent::new(25, "motion_end"),
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(25, "motion_end".to_owned()),
 ])).unwrap();
 
 let present = Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start")),
-    Pattern::new("motion", Condition::Equals("motion_end")),
+    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
+    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 );
 
 let sequence = Processor::new("present", present).evaluate(&room).unwrap();
@@ -357,13 +357,13 @@ use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::new();
 room.insert_stream("door", TimePointSequence::from_events("door", vec![
-    TimePointEvent::new(10, "open"),
-    TimePointEvent::new(12, "open"),
-    TimePointEvent::new(30, "open"),
+    TimePointEvent::new(10, "open".to_owned()),
+    TimePointEvent::new(12, "open".to_owned()),
+    TimePointEvent::new(30, "open".to_owned()),
 ])).unwrap();
 
 // Recently opened: three ticks from each opening, merged where they overlap.
-let recent = Formula::hold(Pattern::new("door", Condition::Equals("open")), 3);
+let recent = Formula::hold(Pattern::new("door", Condition::Equals("open".to_owned())), 3);
 room.add_processor(Processor::new("recent", recent)).unwrap();
 let spans: Vec<(i64, i64)> = room.intervals("recent").unwrap()
     .iter().map(|span| span.bounds()).collect();
@@ -382,16 +382,16 @@ use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePo
 
 let mut room = StreamSystem::new();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start"),
-    TimePointEvent::new(25, "motion_end"),
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(25, "motion_end".to_owned()),
 ])).unwrap();
 room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
 ])).unwrap();
 
 room.add_processor(Processor::new("present", Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start")),
-    Pattern::new("motion", Condition::Equals("motion_end")),
+    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
+    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 ))).unwrap();
 // Reads the output `present`, which the system holds by now.
 room.add_processor(Processor::new(
@@ -448,8 +448,8 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 ### Declared inputs
 
 A processor may say what it expects of the members it reads, with
-`Processor::with_input(key, Input)`: a timeline, points of a value type, edges,
-or records of a `Schema`. `Processor::validate` then lists every problem without
+`Processor::with_input(key, Input)`: a timeline, points of a value type, or
+edges. `Processor::validate` then lists every problem without
 a system, in a stable order (the cycle first, then the reads of the formula),
 and a `StreamSystem`, in either mode, refuses a stream that contradicts a
 declaration. A processor with no declarations behaves as before.
@@ -481,13 +481,13 @@ one subject over a stretch of time. Each piece answers one question.
 - **The observed extent** says what was seen. A dataset that stopped early is
   the stream system narrowed with `observe`: every member ends at the same instant, and
   after it `contains` and `is_observed` are both false.
-- **Metadata** says what the data means to you: a time unit, an origin, a unit
-  per sensor. `Metadata` is a string map, kept on the system and on each member.
-  chronoloom stores it and never reads it.
+- **Value types** say what a point means: every point sequence of a system
+  carries one of the basic types `bool`, `i64`, `f64` or `String` (the
+  `PointValue` trait), so whatever reads the system knows what it reads.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
-- **`slice`** cuts every member to a window of time, keeping keys, labels and
-  metadata, and narrowing each extent to the window.
+- **`slice`** cuts every member to a window of time, keeping keys and labels,
+  and narrowing each extent to the window.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -495,179 +495,35 @@ use chronoloom::{Condition, Extent, Formula, Pattern};
 use chronoloom::{TimeIntervalEvent, TimePointEvent, TimePointSequence};
 
 let motion = TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start"),
-    TimePointEvent::new(40, "motion_end"),
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(40, "motion_end".to_owned()),
 ]);
 
 let mut room = StreamSystem::new();
 room.insert_stream("motion", motion).unwrap();
 room.add_processor(Processor::new("presence", Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start")),
-    Pattern::new("motion", Condition::Equals("motion_end")),
+    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
+    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 ))).unwrap();
-room.metadata_mut().insert("unit".into(), "seconds".into());
-room.member_metadata_mut("motion")
-    .unwrap()
-    .insert("placement".into(), "door".into());
 
 // The recording stopped at 50: nothing is known after it.
 room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))
     .unwrap();
 assert!(!room.intervals("presence").unwrap().is_observed(60));
 
-// A playback window keeps keys, labels and metadata.
+// A playback window keeps keys and labels.
 let window = room.slice(20..45);
 let presence = window.intervals("presence").unwrap();
 assert_eq!(presence[0].bounds(), (20, 40));
 assert!(presence.is_observed(44) && !presence.is_observed(45));
-assert_eq!(window.points::<&str>("motion").map(|s| s.len()), Some(1));
-assert_eq!(window.metadata().get("unit").map(String::as_str), Some("seconds"));
-assert_eq!(
-    window.member_metadata("motion").and_then(|m| m.get("placement")).map(String::as_str),
-    Some("door"),
-);
-```
-
-## Record values
-
-A sensor message has several fields, and a processor written at run time must
-reach them by name. `Value` is a dynamic payload (`Null`, `Bool`, `Integer`,
-`Float`, `Text`, or a `Record` of named fields) that goes into a
-`TimePointSequence<Value>` beside the sequences of one fixed value type, which
-keep their own dense layout. Values of one kind compare naturally, an integer and
-a float compare as numbers, any other pair is unordered, so an ordering
-`Condition<Value>` matches the numbers it applies to and nothing else. `get`
-reaches a field by a dotted path, `"agent.id"`.
-
-A `Schema` says what shape the values of a member must have, and it belongs to
-the stream system. A record requires its fields and rejects unknown ones, `Optional`
-fields may be left out, and a `Float` accepts an integer. Once set, an
-update with a value without the shape is `UpdateError::Record` holding
-`RecordError::SchemaMismatch`, naming the path of the offending field, and an
-update stays all or nothing.
-
-`Events::Project` reads one field of each record out into a point sequence of
-its own, of the type a `Kind` names. A record without the field is skipped, and
-a field of another kind is `ProcessError::ProjectionMismatch`.
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{
-    Condition, Events, Formula, Kind, Pattern, RecordError, Schema, TimePointEvent,
-    TimePointSequence, Update, UpdateError, Value,
-};
-
-let message = |agent: i64, zone: &str| {
-    Value::record([
-        ("agent", Value::record([("id", Value::from(agent))])),
-        ("zone", Value::from(zone)),
-    ])
-};
-
-let mut result = StreamSystem::new();
-result.insert_stream("sensor", TimePointSequence::<Value>::new("sensor")).unwrap();
-result
-    .set_schema(
-        "sensor",
-        Schema::record([
-            ("agent", Schema::record([("id", Schema::Integer)])),
-            ("zone", Schema::Text),
-            ("dwell", Schema::optional(Schema::Float)),
-        ]),
-    )
-    .unwrap();
-
-let mut update = Update::new();
-update.points("sensor", [
-    TimePointEvent::new(10, message(7, "gate")),
-    TimePointEvent::new(20, message(9, "yard")),
-]);
-result.update(update).unwrap();
-
-// A value without the shape is refused, and nothing is recorded.
-let wrong = Value::record([("agent", Value::from(7)), ("zone", Value::from("gate"))]);
-let mut update = Update::new();
-update.points("sensor", [TimePointEvent::new(30, wrong)]);
-let refused = result.update(update);
-assert!(matches!(
-    refused,
-    Err(UpdateError::Record(RecordError::SchemaMismatch { error, .. })) if error.path == "agent"
-));
-
-// A field becomes a sequence of its own, and an ordinary processor reads it.
-result
-    .add_processor(Processor::new(
-        "agent",
-        Events::project("sensor", "agent.id", Kind::Integer),
-    ))
-    .unwrap();
-result
-    .add_processor(Processor::new(
-        "far_agent",
-        Formula::while_matching(Pattern::new("agent", Condition::Greater(8_i64))),
-    ))
-    .unwrap();
-
-let agents = result.points::<i64>("agent").unwrap();
-assert_eq!(agents.iter().map(|event| *event.value()).collect::<Vec<_>>(), [7, 9]);
-assert!(result.intervals("far_agent").unwrap().contains(25));
-
-```
-
-A `Pattern` can reach into a record too. `Pattern::field(key, path, condition)`
-applies a `Condition<Value>` to one field of each record of a member, so the
-formulas that read patterns (`Between`, `While`, `Occurs`, `hold`,
-`Events::Matching`) filter and derive states from a field without a projection
-first. A record without the field does not match, whatever
-the condition, and is not an error; for `While` it is a sample that does not
-satisfy the condition, so it ends a span, where a projection would skip it. A
-field that is `Null` is a value like another, so `Equals(Value::Null)` matches
-it and an ordering does not. A member that does not hold `Value` points is
-`ProcessError::ValueTypeMismatch`. A condition on two fields is two patterns
-combined by formulas, an `And` of `While`s:
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Formula, Pattern, TimePointEvent, TimePointSequence, Value};
-
-let reading = |count: i64, zone: &str| {
-    Value::record([("count", Value::from(count)), ("zone", Value::from(zone))])
-};
-
-let mut system = StreamSystem::new();
-system.insert_stream("motion", TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, reading(7, "gate")),
-    TimePointEvent::new(20, reading(9, "yard")),
-    TimePointEvent::new(30, reading(2, "yard")),
-    TimePointEvent::new(40, reading(8, "gate")),
-    TimePointEvent::new(50, Value::record([("zone", Value::from("gate"))])),
-])).unwrap();
-
-let busy = Pattern::field("motion", "count", Condition::Greater(Value::from(5)));
-let at_gate = Pattern::field("motion", "zone", Condition::Equals(Value::from("gate")));
-assert_eq!(busy.to_string(), "motion.count > 5");
-
-// Busy at the gate: both fields at once. The last record has no count.
-system
-    .add_processor(Processor::new(
-        "busy_at_gate",
-        Formula::And(vec![Formula::while_matching(busy), Formula::while_matching(at_gate)]),
-    ))
-    .unwrap();
-let spans: Vec<(i64, i64)> = system
-    .intervals("busy_at_gate")
-    .unwrap()
-    .iter()
-    .map(|span| (span.start(), span.end()))
-    .collect();
-assert_eq!(spans, [(10, 20), (40, 50)]);
+assert_eq!(window.points::<String>("motion").map(|s| s.len()), Some(1));
 ```
 
 ## Cleaning a stream
 
 A recorded stream always stays as it was recorded: no processor rewrites it,
-and a processor reading its own output is `ProcessError::Cycle`. Cleaning,
-filtering or projecting a stream is a processor writing a new derived stream,
+and a processor reading its own output is `ProcessError::Cycle`. Cleaning or
+filtering a stream is a processor writing a new derived stream,
 such as `motion.clean`, which follows every update of `motion` like any other
 derived stream (see Batch mode).
 
@@ -676,18 +532,18 @@ use chronoloom::{Condition, Events, Pattern, Processor, StreamSystem};
 use chronoloom::{TimePointEvent, TimePointSequence, Update};
 
 let mut room = StreamSystem::new();
-room.insert_stream("motion", TimePointSequence::<&str>::new("motion")).unwrap();
+room.insert_stream("motion", TimePointSequence::<String>::new("motion")).unwrap();
 room.add_processor(Processor::new(
     "motion.clean",
-    Events::Matching(Pattern::new("motion", Condition::NotEquals("noise"))),
+    Events::Matching(Pattern::new("motion", Condition::NotEquals("noise".to_owned()))),
 )).unwrap();
 
 let mut update = Update::new();
-update.points("motion", [TimePointEvent::new(1, "noise"), TimePointEvent::new(2, "start")]);
+update.points("motion", [TimePointEvent::new(1, "noise".to_owned()), TimePointEvent::new(2, "start".to_owned())]);
 room.update(update).unwrap();
 
-assert_eq!(room.points::<&str>("motion").unwrap().len(), 2);
-assert_eq!(room.points::<&str>("motion.clean").unwrap().len(), 1);
+assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
+assert_eq!(room.points::<String>("motion.clean").unwrap().len(), 1);
 ```
 
 ## Batch mode
@@ -712,14 +568,14 @@ use chronoloom::{Condition, Formula, Pattern, TimeIntervalEvent, TimeIntervalSeq
 use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::new();
-room.insert_stream("motion", TimePointSequence::<&str>::new("motion")).unwrap();
+room.insert_stream("motion", TimePointSequence::<String>::new("motion")).unwrap();
 room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
 ])).unwrap();
 
 room.add_processor(Processor::new("presence", Formula::between(
-    Pattern::new("motion", Condition::Equals("start")),
-    Pattern::new("motion", Condition::Equals("end")),
+    Pattern::new("motion", Condition::Equals("start".to_owned())),
+    Pattern::new("motion", Condition::Equals("end".to_owned())),
 ))).unwrap();
 room.add_processor(Processor::new(
     "occupied",
@@ -727,7 +583,7 @@ room.add_processor(Processor::new(
 )).unwrap();
 
 let mut update = Update::new();
-update.points("motion", [TimePointEvent::new(10, "start"), TimePointEvent::new(25, "end")]);
+update.points("motion", [TimePointEvent::new(10, "start".to_owned()), TimePointEvent::new(25, "end".to_owned())]);
 let report = room.update(update).unwrap();
 
 assert_eq!(report.changed().len(), 2);
@@ -745,11 +601,9 @@ run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
 documents that start with a format version, `{ "format": 1, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
-A system is saved as its recorded streams (key, data, metadata and schema) and
-its processors, with
-`"mode": "batch"`. The derived streams are not saved: loading adds the
-processors in order, which evaluates them again over the saved streams, and the
-metadata of a derived stream is not kept. A `slice` of a system holds derived streams that are not what the processors
+A system is saved as its recorded streams (key and data) and its processors,
+with `"mode": "batch"`. The derived streams are not saved: loading adds the
+processors in order, which evaluates them again over the saved streams. A `slice` of a system holds derived streams that are not what the processors
 give over its own streams, so it loads with different derived streams. A
 processor that fails over the streams is an error of the load.
 
@@ -767,7 +621,6 @@ system.add_processor(Processor::new(
     "busy",
     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 ))?;
-system.metadata_mut().insert("unit".to_owned(), "seconds".to_owned());
 
 // The derived stream is not saved: loading evaluates the processor again.
 let saved = serde_json::to_string(&system)?;
@@ -794,17 +647,14 @@ though they had been built in code: spans that overlap, touch or come unsorted
 are normalized, and one that ends before it starts is refused; point events are
 sorted, ties keeping their stored order; data outside the extent a sequence was
 observed over is refused (a point stamped `i64::MAX` excepted, as documented);
-a schema must fit the data of its stream; and a processor must pass
+and a processor must pass
 `Processor::check`, so a stored processor that loads is a valid one. A refusal
 says what was wrong and names the stream's key.
 
-A `Value` is plain JSON, `null`, `true`, `5`, `5.0`, `"text"` and `{..}`, and an
-integer and a float stay distinct on the way back although `5 == 5.0`. A float
-that is not finite is refused when saving. The point members of a system and the
-patterns of a processor are tagged with their value type, `"f64"`, `"i64"`,
-`"bool"`, `"text"`, `"value"` or `"edge"`: a closed set, so saving a member of
-any other type, or loading a document with another tag, is an error naming the
-key. The version history and the shapes are in the `serialisation` module
+The point members of a system and the patterns of a processor are tagged with
+their value type, `"f64"`, `"i64"`, `"bool"`, `"text"` or `"edge"`: a closed
+set, the value types a system accepts, so loading a document with another tag
+is an error naming the key. The version history and the shapes are in the `serialisation` module
 documentation.
 
 ### A JSON Schema
@@ -838,8 +688,8 @@ What is open:
 
 - A `StreamSystem` holds its data whole and evaluates its processors over it:
   there is no live processing, no incremental evaluation as data arrives.
-- Record values have no lists, and a projection copies the values rather than
-  viewing them in place.
+- A point sequence of a system carries `bool`, `i64`, `f64` or `String`
+  values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

@@ -1,16 +1,14 @@
 //! The crate-private store of a stream system: erased sequences filed under
-//! keys, with metadata, schema and extent.
+//! keys, with their extent.
 //!
 //! A [`Store`] files one sequence per [`Key`], of either shape, and point
-//! sequences of any value type. It records events into a sequence by key and
+//! sequences of any [`PointValue`] type. It records events into a sequence by key and
 //! cuts every member to an extent or a window of time. What a stream system
 //! adds on top (processors) lives in `stream_system`; the
 //! types a caller sees ([`Key`], [`Sequence`], [`AnyPointSequence`],
-//! [`Metadata`], [`PointValue`], [`RecordError`]) are re-exported there.
+//! [`PointValue`], [`RecordError`]) are re-exported there.
 
 use std::collections::BTreeMap;
-
-use crate::values::Schema;
 
 mod accessors;
 mod erased;
@@ -26,28 +24,12 @@ pub use errors::RecordError;
 pub use key::Key;
 pub use sequence::Sequence;
 
-/// Facts about a system or one of its members that chronoloom never
-/// interprets: time unit, origin, sensor labels, anything the host needs to
-/// carry along. Keys and values are plain strings, kept sorted by key.
-pub type Metadata = BTreeMap<String, String>;
-
-/// One member of a system: its sequence, and the metadata filed beside it.
-#[derive(Debug, Clone)]
+/// One member of a system: its sequence, and whether a processor wrote it.
+#[derive(Debug, Clone, PartialEq)]
 struct Member {
     sequence: Sequence,
-    metadata: Metadata,
     /// Whether a processor wrote the member and nothing has been recorded into it since.
     derived: bool,
-    schema: Option<Schema>,
-}
-
-impl PartialEq for Member {
-    fn eq(&self, other: &Self) -> bool {
-        self.sequence == other.sequence
-            && self.metadata == other.metadata
-            && self.derived == other.derived
-            && self.schema == other.schema
-    }
 }
 
 /// A set of sequences, each filed under a [`Key`].
@@ -60,16 +42,11 @@ impl PartialEq for Member {
 /// does. Members are kept sorted by key, and two stores are equal when they
 /// hold equal members under equal keys.
 ///
-/// The store itself carries [`Metadata`], and so does each member, as opaque
-/// string maps nothing interprets. A member of record [`Value`]s may carry a
-/// [`Schema`], checked when events are recorded, and a member written by a
-/// processor is marked as derived until something is recorded into it.
-///
-/// [`Value`]: crate::Value
+/// A member written by a processor is marked as derived until something is
+/// recorded into it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Store {
     members: BTreeMap<Key, Member>,
-    metadata: Metadata,
 }
 
 impl Store {
@@ -78,7 +55,6 @@ impl Store {
     pub const fn new() -> Self {
         Self {
             members: BTreeMap::new(),
-            metadata: Metadata::new(),
         }
     }
 }

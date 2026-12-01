@@ -12,7 +12,6 @@ use super::matching::Matching;
 use super::not::Not;
 use super::occurs::Occurs;
 use super::or::Or;
-use super::project::Project;
 use super::r#while::While;
 use super::shift::Shift;
 use super::state::State;
@@ -49,7 +48,6 @@ enum PointsNode {
     Edges(Edges),
     Matching(Matching),
     Changes(Changes),
-    Project(Project),
 }
 
 /// A compiled recipe: its timeline or points compiled.
@@ -104,9 +102,6 @@ impl PointsPlan {
                 PointsNode::Matching(Matching::new(pattern.clone(), label))
             }
             Events::Changes { key } => PointsNode::Changes(Changes::new(key.clone(), label)),
-            Events::Project { key, path, into } => {
-                PointsNode::Project(Project::new(key.clone(), path.clone(), *into, label))
-            }
         };
 
         Self { root }
@@ -124,7 +119,6 @@ impl PointsNode {
             Self::Edges(operator) => operator.batch(inputs),
             Self::Matching(operator) => operator.batch(inputs),
             Self::Changes(operator) => operator.batch(inputs),
-            Self::Project(operator) => operator.batch(inputs),
         }
     }
 }

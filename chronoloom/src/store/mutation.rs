@@ -1,21 +1,15 @@
 //! Changing a system: which sequences it holds, and recording events into
 //! them as they arrive.
 
-use core::any;
-
 use crate::sequences::Extent;
-use crate::values::{Schema, SchemaError, Value};
 
-use super::{Key, Member, Metadata, RecordError, Sequence, Store};
+use super::{Key, Member, RecordError, Sequence, Store};
 use crate::stream_system::update::Pending;
 use crate::stream_system::Update;
 
 impl Store {
     /// Add a sequence under `key`, returning whichever sequence that key filed
     /// before.
-    ///
-    /// The member starts with empty metadata, and replacing a member drops the
-    /// metadata of the old one.
     pub fn insert(
         &mut self,
         key: impl Into<Key>,
@@ -23,9 +17,7 @@ impl Store {
     ) -> Option<Sequence> {
         let member = Member {
             sequence: sequence.into(),
-            metadata: Metadata::new(),
             derived: false,
-            schema: None,
         };
 
         self.members
@@ -40,9 +32,7 @@ impl Store {
     pub(crate) fn insert_derived(&mut self, key: Key, sequence: Sequence) {
         let derived = Member {
             sequence,
-            metadata: Metadata::new(),
             derived: true,
-            schema: None,
         };
         self.members.insert(key, derived);
     }
@@ -75,46 +65,7 @@ impl Store {
         Ok(())
     }
 
-    /// Require every value of the member for `key` to have the shape `schema`,
-    /// from now on, replacing the schema it had.
-    ///
-    /// See [`Store`] for what a schema is checked against and kept
-    /// through.
-    ///
-    /// # Errors
-    ///
-    /// [`RecordError::Unknown`] if no sequence is for `key`,
-    /// [`RecordError::ShapeMismatch`] if it is a timeline,
-    /// [`RecordError::ValueTypeMismatch`] if its points carry values other than
-    /// [`Value`], and [`RecordError::SchemaMismatch`] naming the first recorded
-    /// event, in time order, that does not have the shape. Nothing changes in
-    /// any of those cases.
-    pub fn set_schema(&mut self, key: &str, schema: Schema) -> Result<(), RecordError> {
-        let member = self.members.get_mut(key).ok_or_else(|| unknown(key))?;
-        match &member.sequence {
-            Sequence::TimePoint(points) => {
-                let values = points.downcast_ref::<Value>().ok_or_else(|| {
-                    RecordError::ValueTypeMismatch {
-                        key: key.to_owned(),
-                        expected: points.value_type_name(),
-                        found: any::type_name::<Value>(),
-                    }
-                })?;
-                if let Some(error) = values
-                    .iter()
-                    .find_map(|event| schema.check(event.value()).err())
-                {
-                    return Err(schema_mismatch(key, error));
-                }
-            }
-            Sequence::TimeInterval(_) => return Err(shape_mismatch(key)),
-        }
-
-        member.schema = Some(schema);
-        Ok(())
-    }
-
-    /// Take the sequence for `key` out of the system, dropping its metadata.
+    /// Take the sequence for `key` out of the system.
     pub fn remove(&mut self, key: &str) -> Option<Sequence> {
         self.members.remove(key).map(|member| member.sequence)
     }
@@ -163,21 +114,14 @@ impl Store {
 
         match (&member.sequence, pending) {
             (Sequence::TimePoint(points), Pending::Points(events)) => {
-                if !events.fits(&*points.0) {
-                    return Err(RecordError::ValueTypeMismatch {
+                if events.fits(&*points.0) {
+                    Ok(())
+                } else {
+                    Err(RecordError::ValueTypeMismatch {
                         key: key.to_owned(),
                         expected: points.value_type_name(),
                         found: events.value_type_name(),
-                    });
-                }
-
-                match member
-                    .schema
-                    .as_ref()
-                    .and_then(|schema| events.first_violation(schema))
-                {
-                    Some(error) => Err(schema_mismatch(key, error)),
-                    None => Ok(()),
+                    })
                 }
             }
             (Sequence::TimeInterval(_), Pending::Spans(_)) => Ok(()),
@@ -197,13 +141,6 @@ impl Store {
 fn unknown(key: &str) -> RecordError {
     RecordError::Unknown {
         key: key.to_owned(),
-    }
-}
-
-fn schema_mismatch(key: &str, error: SchemaError) -> RecordError {
-    RecordError::SchemaMismatch {
-        key: key.to_owned(),
-        error,
     }
 }
 

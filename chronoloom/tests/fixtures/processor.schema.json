@@ -672,167 +672,6 @@
           "additionalProperties": false,
           "properties": {
             "equals": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not_equals": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "not_equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "less"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less_or_equal": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "less_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "greater"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater_or_equal": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "greater_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "within": {
-              "properties": {
-                "high": {
-                  "$ref": "#/$defs/Value"
-                },
-                "low": {
-                  "$ref": "#/$defs/Value"
-                }
-              },
-              "required": [
-                "low",
-                "high"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "within"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "in": {
-              "items": {
-                "$ref": "#/$defs/Value"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "in"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "and": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "and"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "or": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "or"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not": {
-              "$ref": "#/$defs/Condition5"
-            }
-          },
-          "required": [
-            "not"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Condition6": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "equals": {
               "$ref": "#/$defs/Edge"
             }
           },
@@ -945,7 +784,7 @@
           "properties": {
             "and": {
               "items": {
-                "$ref": "#/$defs/Condition6"
+                "$ref": "#/$defs/Condition5"
               },
               "type": "array"
             }
@@ -960,7 +799,7 @@
           "properties": {
             "or": {
               "items": {
-                "$ref": "#/$defs/Condition6"
+                "$ref": "#/$defs/Condition5"
               },
               "type": "array"
             }
@@ -974,7 +813,7 @@
           "additionalProperties": false,
           "properties": {
             "not": {
-              "$ref": "#/$defs/Condition6"
+              "$ref": "#/$defs/Condition5"
             }
           },
           "required": [
@@ -1039,34 +878,6 @@
           },
           "required": [
             "changes"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "project": {
-              "properties": {
-                "into": {
-                  "$ref": "#/$defs/Kind"
-                },
-                "key": {
-                  "$ref": "#/$defs/Key"
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "key",
-                "path",
-                "into"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "project"
           ],
           "type": "object"
         }
@@ -1249,18 +1060,6 @@
         {
           "const": "edges",
           "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "records": {
-              "$ref": "#/$defs/Schema"
-            }
-          },
-          "required": [
-            "records"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -1284,10 +1083,6 @@
         {
           "const": "text",
           "type": "string"
-        },
-        {
-          "const": "value",
-          "type": "string"
         }
       ]
     },
@@ -1306,11 +1101,6 @@
     "Pattern": {
       "oneOf": [
         {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
           "properties": {
             "condition": {
               "$ref": "#/$defs/Condition"
@@ -1321,11 +1111,6 @@
           }
         },
         {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
           "properties": {
             "condition": {
               "$ref": "#/$defs/Condition2"
@@ -1336,11 +1121,6 @@
           }
         },
         {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
           "properties": {
             "condition": {
               "$ref": "#/$defs/Condition3"
@@ -1351,11 +1131,6 @@
           }
         },
         {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
           "properties": {
             "condition": {
               "$ref": "#/$defs/Condition4"
@@ -1371,21 +1146,6 @@
               "$ref": "#/$defs/Condition5"
             },
             "type": {
-              "const": "value"
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition6"
-            },
-            "type": {
               "const": "edge"
             }
           }
@@ -1396,16 +1156,12 @@
         "key": {
           "$ref": "#/$defs/Key"
         },
-        "path": {
-          "type": "string"
-        },
         "type": {
           "enum": [
             "f64",
             "i64",
             "bool",
             "text",
-            "value",
             "edge"
           ]
         }
@@ -1443,73 +1199,6 @@
           ],
           "type": "object"
         }
-      ]
-    },
-    "Schema": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "const": "null",
-          "type": "string"
-        },
-        {
-          "const": "bool",
-          "type": "string"
-        },
-        {
-          "const": "integer",
-          "type": "string"
-        },
-        {
-          "const": "float",
-          "type": "string"
-        },
-        {
-          "const": "text",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "record": {
-              "additionalProperties": {
-                "$ref": "#/$defs/Schema"
-              },
-              "type": "object"
-            }
-          },
-          "required": [
-            "record"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "optional": {
-              "$ref": "#/$defs/Schema"
-            }
-          },
-          "required": [
-            "optional"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Value": {
-      "additionalProperties": {
-        "$ref": "#/$defs/Value"
-      },
-      "type": [
-        "null",
-        "boolean",
-        "number",
-        "string",
-        "object"
       ]
     }
   },

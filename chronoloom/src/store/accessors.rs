@@ -1,9 +1,8 @@
 //! Reading a system: which keys it records, and the sequence for each.
 
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
-use crate::values::Schema;
 
-use super::{Key, Metadata, Sequence, Store};
+use super::{Key, Sequence, Store};
 
 impl Store {
     /// How many sequences the system holds.
@@ -57,34 +56,5 @@ impl Store {
     /// Every key the system records, in order.
     pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Key> + ExactSizeIterator {
         self.members.keys()
-    }
-
-    /// The schema of the member for `key`, if the system records one and a
-    /// schema was set for it.
-    #[must_use]
-    pub fn schema(&self, key: &str) -> Option<&Schema> {
-        self.members.get(key)?.schema.as_ref()
-    }
-
-    /// The metadata of the system as a whole.
-    #[must_use]
-    pub const fn metadata(&self) -> &Metadata {
-        &self.metadata
-    }
-
-    /// The metadata of the system as a whole, for changing in place.
-    pub fn metadata_mut(&mut self) -> &mut Metadata {
-        &mut self.metadata
-    }
-
-    /// The metadata of the member for `key`, if the system records one.
-    #[must_use]
-    pub fn member_metadata(&self, key: &str) -> Option<&Metadata> {
-        self.members.get(key).map(|member| &member.metadata)
-    }
-
-    /// The metadata of the member for `key`, for changing in place.
-    pub fn member_metadata_mut(&mut self, key: &str) -> Option<&mut Metadata> {
-        self.members.get_mut(key).map(|member| &mut member.metadata)
     }
 }

@@ -1,11 +1,11 @@
 //! The determinism generator of the stream system tests: random processors
-//! (step values, field patterns and chains), and random streams of
+//! (step values, text patterns and chains), and random streams of
 //! events, recorded in time order a few at a time.
 
 use std::collections::BTreeMap;
 
 use chronoloom::{
-    Condition, Edge, Events, Formula, Kind, OpenEnd, Pattern, Processor, TimeIntervalEvent, Value,
+    Condition, Edge, Events, Formula, OpenEnd, Pattern, Processor, TimeIntervalEvent,
 };
 
 use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
@@ -15,59 +15,28 @@ const STEPS: u64 = 36;
 /// The inputs a random processor may read.
 pub const POINT_INPUTS: [&str; 2] = ["p", "q"];
 pub const STATE_INPUTS: [&str; 2] = ["s", "t"];
-pub const RECORD_INPUTS: [&str; 1] = ["r"];
+pub const TEXT_INPUTS: [&str; 1] = ["r"];
 
 /// The keys a formula may read, by what they hold.
 struct Pools {
     states: Vec<String>,
     numbers: Vec<String>,
     edges: Vec<String>,
-    records: Vec<String>,
+    texts: Vec<String>,
 }
 
-/// A record the way a sensor message looks: some of the fields `n`, `flag`
-/// and a nested `a` with its own `n`, each left out now and then.
-fn record(random: &mut Random) -> Value {
-    let mut fields: Vec<(&str, Value)> = Vec::new();
-    if random.chance(2, 3) {
-        fields.push(("n", Value::from(random.between(0, 4))));
-    }
-    if random.chance(1, 2) {
-        fields.push(("flag", Value::from(random.chance(1, 2))));
-    }
-    if random.chance(1, 2) {
-        let nested = if random.chance(2, 3) {
-            vec![("n", Value::from(random.between(0, 4)))]
-        } else {
-            Vec::new()
-        };
-        fields.push(("a", Value::record(nested)));
-    }
-
-    Value::record(fields)
+/// A text value the way a sensor message looks: one of a few words.
+fn word(random: &mut Random) -> String {
+    ["idle", "open", "shut"][random.below(3) as usize].to_owned()
 }
 
-fn record_condition(random: &mut Random) -> Condition<Value> {
-    match random.below(3) {
-        0 => Condition::Equals(record(random)),
-        1 => Condition::NotEquals(record(random)),
+fn text_condition(random: &mut Random) -> Condition<String> {
+    match random.below(4) {
+        0 => Condition::Equals(word(random)),
+        1 => Condition::NotEquals(word(random)),
+        2 => Condition::In(vec![word(random), word(random)]),
         _ => Condition::Any,
     }
-}
-
-/// A projection of a field of the records under `key`, and the kind it reads
-/// into: every field is of the kind its name says, or absent.
-fn projection(random: &mut Random, key: &str) -> (Events, Kind) {
-    let (path, into) = match random.below(6) {
-        0 => ("n", Kind::Integer),
-        1 => ("a.n", Kind::Integer),
-        2 => ("n", Kind::Float),
-        3 => ("flag", Kind::Bool),
-        4 => ("a", Kind::Value),
-        _ => ("n", Kind::Value),
-    };
-
-    (Events::project(key, path, into), into)
 }
 
 fn number_condition(random: &mut Random) -> Condition<i64> {
@@ -93,27 +62,9 @@ fn pick(random: &mut Random, keys: &[String]) -> String {
     keys[random.below(keys.len() as u64) as usize].clone()
 }
 
-/// A condition on a field of a record, over the paths `record` fills and one
-/// it never does.
-fn field_pattern(random: &mut Random, pools: &Pools) -> Pattern {
-    let path = ["n", "flag", "a.n", "a", "missing"][random.below(5) as usize];
-    let bound = Value::from(random.between(0, 4));
-    let condition = match random.below(7) {
-        0 => Condition::Equals(bound),
-        1 => Condition::Less(bound),
-        2 => Condition::GreaterOrEqual(bound),
-        3 => Condition::Equals(Value::from(random.chance(1, 2))),
-        4 => Condition::Equals(Value::Null),
-        5 => Condition::Not(Box::new(Condition::Equals(bound))),
-        _ => Condition::Any,
-    };
-
-    Pattern::field(pick(random, &pools.records), path, condition)
-}
-
 fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
     if random.chance(1, 4) {
-        field_pattern(random, pools)
+        Pattern::new(pick(random, &pools.texts), text_condition(random))
     } else if !pools.edges.is_empty() && random.chance(1, 3) {
         Pattern::new(pick(random, &pools.edges), edge_condition(random))
     } else {
@@ -170,47 +121,37 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
         states: STATE_INPUTS.map(String::from).to_vec(),
         numbers: POINT_INPUTS.map(String::from).to_vec(),
         edges: Vec::new(),
-        records: RECORD_INPUTS.map(String::from).to_vec(),
+        texts: TEXT_INPUTS.map(String::from).to_vec(),
     };
     let mut processors: Vec<Processor> = Vec::new();
 
     for index in 0..random.between(1, 5) {
         let key = format!("x{index}");
-        match random.below(6) {
+        match random.below(5) {
             0 => {
                 processors.push(Processor::new(key.as_str(), formula(random, &pools, 3)));
                 pools.states.push(key);
             }
-            5 => {
-                // The repeats of numbers or of records, whatever reads them.
+            4 => {
+                // The repeats of numbers or of texts, whatever reads them.
                 let numbers = random.chance(1, 2);
                 let pool = if numbers {
                     &pools.numbers
                 } else {
-                    &pools.records
+                    &pools.texts
                 };
                 let from = pick(random, pool);
                 processors.push(Processor::new(key.as_str(), Events::changes(from)));
                 if numbers {
                     pools.numbers.push(key);
                 } else {
-                    pools.records.push(key);
+                    pools.texts.push(key);
                 }
             }
             3 => {
-                let read = Pattern::new(pick(random, &pools.records), record_condition(random));
+                let read = Pattern::new(pick(random, &pools.texts), text_condition(random));
                 processors.push(Processor::new(key.as_str(), Events::Matching(read)));
-                pools.records.push(key);
-            }
-            4 => {
-                let from = pick(random, &pools.records);
-                let (projected, into) = projection(random, &from);
-                processors.push(Processor::new(key.as_str(), projected));
-                match into {
-                    Kind::Integer => pools.numbers.push(key),
-                    Kind::Value => pools.records.push(key),
-                    _ => {}
-                }
+                pools.texts.push(key);
             }
             1 => {
                 processors.push(Processor::new(
@@ -235,13 +176,13 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
 #[derive(Debug, Clone)]
 pub enum Op {
     Point(&'static str, i64, i64),
-    Record(&'static str, i64, Value),
+    Text(&'static str, i64, String),
     Span(&'static str, i64, i64),
 }
 
 enum Pending {
     Points(Vec<(i64, i64)>),
-    Records(Vec<(i64, Value)>),
+    Texts(Vec<(i64, String)>),
     Spans(Vec<(i64, i64)>),
 }
 
@@ -269,13 +210,13 @@ pub fn stream(random: &mut Random) -> Stream {
         points.sort_by_key(|point| point.0);
         pending.insert(key, Pending::Points(points));
     }
-    for key in RECORD_INPUTS {
-        let mut records: Vec<(i64, Value)> = (0..random.below(14))
-            .map(|_| (random.between(DOMAIN_START, DOMAIN_END), record(random)))
+    for key in TEXT_INPUTS {
+        let mut texts: Vec<(i64, String)> = (0..random.below(14))
+            .map(|_| (random.between(DOMAIN_START, DOMAIN_END), word(random)))
             .filter(|point| point.0 >= from)
             .collect();
-        records.sort_by_key(|point| point.0);
-        pending.insert(key, Pending::Records(records));
+        texts.sort_by_key(|point| point.0);
+        pending.insert(key, Pending::Texts(texts));
     }
     let drawn = [
         extent(random)
@@ -309,10 +250,10 @@ pub fn stream(random: &mut Random) -> Stream {
                     ops.push(Op::Point(key, at, value));
                 }
             }
-            Pending::Records(records) => {
-                while records.first().is_some_and(|point| point.0 < ahead) {
-                    let (at, value) = records.remove(0);
-                    ops.push(Op::Record(key, at, value));
+            Pending::Texts(texts) => {
+                while texts.first().is_some_and(|point| point.0 < ahead) {
+                    let (at, value) = texts.remove(0);
+                    ops.push(Op::Text(key, at, value));
                 }
             }
             Pending::Spans(timeline) => {

@@ -1,12 +1,9 @@
 //! What operators read from the members of a system.
 
-use core::any;
-
 use crate::primitives::Timestamp;
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::{Extent, TimePointSequence};
+use crate::sequences::Extent;
 use crate::store::{AnyPointSequence, Key, Sequence, Store};
-use crate::values::Value;
 
 /// Whether each point of a member matches, in the member's order, and where it
 /// was observed.
@@ -15,34 +12,6 @@ pub(super) struct Marks<'a> {
     pub(super) points: Vec<(Timestamp, bool)>,
     /// The instants the member was observed over.
     pub(super) observed: &'a Extent,
-}
-
-/// The record points of the member `key`.
-pub(super) fn records<'a>(
-    key: &Key,
-    system: &'a Store,
-) -> Result<&'a TimePointSequence<Value>, ProcessError> {
-    records_of(key, system.get(key.as_str()))
-}
-
-/// The record points of `sequence`, the member `key`.
-pub(super) fn records_of<'a>(
-    key: &Key,
-    sequence: Option<&'a Sequence>,
-) -> Result<&'a TimePointSequence<Value>, ProcessError> {
-    match sequence {
-        Some(Sequence::TimePoint(points)) => {
-            points
-                .downcast_ref::<Value>()
-                .ok_or_else(|| ProcessError::ValueTypeMismatch {
-                    key: key.clone(),
-                    expected: points.value_type_name(),
-                    found: any::type_name::<Value>(),
-                })
-        }
-        Some(Sequence::TimeInterval(_)) => Err(ProcessError::NotPoints { key: key.clone() }),
-        None => Err(ProcessError::UnknownKey { key: key.clone() }),
-    }
 }
 
 /// The point sequence of the member `key`.

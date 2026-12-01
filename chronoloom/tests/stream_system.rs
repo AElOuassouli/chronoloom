@@ -11,18 +11,18 @@ mod update;
 use chronoloom::processor::Processor;
 use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Pattern, ProcessError, Schema, TimeIntervalSequence,
-    TimePointEvent, TimePointSequence, Value,
+    Condition, Events, Extent, Formula, Pattern, ProcessError, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence,
 };
 
 use common::{bounds, for_each_seed, property_cases, span, Random};
-use streams::{processors, stream, Op, Stream, POINT_INPUTS, RECORD_INPUTS, STATE_INPUTS};
+use streams::{processors, stream, Op, Stream, POINT_INPUTS, STATE_INPUTS, TEXT_INPUTS};
 
 /// A room: motion events, a door timeline, presence derived from motion, and
 /// occupancy derived from presence and the door.
 fn room() -> StreamSystem {
     let mut room = StreamSystem::new();
-    room.insert_stream("motion", TimePointSequence::<&str>::new("motion"))
+    room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.insert_stream(
         "door",
@@ -41,8 +41,8 @@ fn room() -> StreamSystem {
 
 fn presence() -> Formula {
     Formula::between(
-        Pattern::new("motion", Condition::Equals("start")),
-        Pattern::new("motion", Condition::Equals("end")),
+        Pattern::new("motion", Condition::Equals("start".to_owned())),
+        Pattern::new("motion", Condition::Equals("end".to_owned())),
     )
 }
 
@@ -52,7 +52,7 @@ fn motion(events: &[(i64, &'static str)]) -> Update {
         "motion",
         events
             .iter()
-            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word)),
+            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word.to_owned())),
     );
     update
 }
@@ -250,11 +250,6 @@ fn a_derived_stream_is_read_only() {
         room.relabel("presence", "x"),
         Err(UpdateError::Derived { .. })
     ));
-    assert_eq!(room.schema("presence"), None);
-    assert!(matches!(
-        room.set_schema("presence", Schema::Integer),
-        Err(UpdateError::Derived { .. })
-    ));
     assert_eq!(room, before);
 }
 
@@ -347,21 +342,6 @@ fn a_change_a_processor_cannot_follow_changes_nothing() {
 }
 
 #[test]
-fn a_derived_stream_keeps_its_metadata_when_it_follows_a_change() {
-    let mut room = room();
-    room.member_metadata_mut("presence")
-        .unwrap()
-        .insert("unit".into(), "seconds".into());
-    room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
-    assert_eq!(
-        room.member_metadata("presence")
-            .and_then(|metadata| metadata.get("unit"))
-            .map(String::as_str),
-        Some("seconds")
-    );
-}
-
-#[test]
 fn a_processor_reading_only_an_unchanged_output_is_not_evaluated() {
     let mut room = room();
     room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
@@ -409,9 +389,9 @@ fn empty_streams() -> StreamSystem {
             .insert_stream(key, TimePointSequence::<i64>::new(key))
             .unwrap();
     }
-    for key in RECORD_INPUTS {
+    for key in TEXT_INPUTS {
         streams
-            .insert_stream(key, TimePointSequence::<Value>::new(key))
+            .insert_stream(key, TimePointSequence::<String>::new(key))
             .unwrap();
     }
     for key in STATE_INPUTS {
@@ -429,7 +409,7 @@ fn updates(random: &mut Random, stream: &Stream) -> Vec<(Update, Update)> {
         Op::Point(key, timestamp, value) => {
             update.points(*key, [TimePointEvent::new(*timestamp, *value)]);
         }
-        Op::Record(key, timestamp, value) => {
+        Op::Text(key, timestamp, value) => {
             update.points(*key, [TimePointEvent::new(*timestamp, value.clone())]);
         }
         Op::Span(key, start, end) => {
@@ -458,11 +438,7 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
 
         let mut system = StreamSystem::new();
         let mut oracle = empty_streams();
-        for key in POINT_INPUTS
-            .iter()
-            .chain(&RECORD_INPUTS)
-            .chain(&STATE_INPUTS)
-        {
+        for key in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
             let sequence = oracle.get(key).expect("filled above").clone();
             system.insert_stream(*key, sequence).unwrap();
         }
@@ -512,7 +488,7 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
 /// The timestamps of the points of `key`.
 fn instants(system: &StreamSystem, key: &str) -> Vec<i64> {
     system
-        .points::<&str>(key)
+        .points::<String>(key)
         .unwrap()
         .iter()
         .map(|event| event.timestamp())
@@ -534,7 +510,10 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
     // holds: a stream is never rewritten in place.
     let motion = Processor::new(
         "motion",
-        Events::Matching(Pattern::new("motion", Condition::NotEquals("noise"))),
+        Events::Matching(Pattern::new(
+            "motion",
+            Condition::NotEquals("noise".to_owned()),
+        )),
     );
     assert_eq!(room.add_processor(motion.clone()), Err(cycle("motion")));
     assert_eq!(
@@ -565,18 +544,21 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
 #[test]
 fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() {
     let mut room = StreamSystem::new();
-    room.insert_stream("motion", TimePointSequence::<&str>::new("motion"))
+    room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.add_processor(Processor::new(
         "motion.clean",
-        Events::Matching(Pattern::new("motion", Condition::NotEquals("noise"))),
+        Events::Matching(Pattern::new(
+            "motion",
+            Condition::NotEquals("noise".to_owned()),
+        )),
     ))
     .unwrap();
     room.add_processor(Processor::new(
         "presence",
         Formula::between(
-            Pattern::new("motion.clean", Condition::Equals("start")),
-            Pattern::new("motion.clean", Condition::Equals("end")),
+            Pattern::new("motion.clean", Condition::Equals("start".to_owned())),
+            Pattern::new("motion.clean", Condition::Equals("end".to_owned())),
         ),
     ))
     .unwrap();
@@ -617,9 +599,9 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
         TimePointSequence::from_events(
             "motion",
             vec![
-                TimePointEvent::new(5, "noise"),
-                TimePointEvent::new(7, "start"),
-                TimePointEvent::new(9, "end"),
+                TimePointEvent::new(5, "noise".to_owned()),
+                TimePointEvent::new(7, "start".to_owned()),
+                TimePointEvent::new(9, "end".to_owned()),
             ],
         ),
     )
@@ -638,18 +620,21 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
 #[test]
 fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
     let mut room = StreamSystem::new();
-    room.insert_stream("motion", TimePointSequence::<&str>::new("motion"))
+    room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.add_processor(Processor::new(
         "motion.clean",
-        Events::Matching(Pattern::new("motion", Condition::NotEquals("noise"))),
+        Events::Matching(Pattern::new(
+            "motion",
+            Condition::NotEquals("noise".to_owned()),
+        )),
     ))
     .unwrap();
     room.add_processor(Processor::new(
         "presence",
         Formula::between(
-            Pattern::new("motion.clean", Condition::Equals("start")),
-            Pattern::new("motion.clean", Condition::Equals("end")),
+            Pattern::new("motion.clean", Condition::Equals("start".to_owned())),
+            Pattern::new("motion.clean", Condition::Equals("end".to_owned())),
         ),
     ))
     .unwrap();

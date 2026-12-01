@@ -17,8 +17,8 @@ use crate::stream_system::StreamSystem;
 ///
 /// The inputs are the keys the formula reads, found from the formula itself:
 /// [`Processor::new`] needs nothing else. [`with_input`](Processor::with_input)
-/// declares what one of them must be (a timeline, points of a value type,
-/// records of a schema, as [`Input`] says), which the system checks every
+/// declares what one of them must be (a timeline or points of a value type,
+/// as [`Input`] says), which the system checks every
 /// time it evaluates the processor; a declared key the formula does not read
 /// is an input all the same, and must be present.
 ///
@@ -35,17 +35,12 @@ use crate::stream_system::StreamSystem;
 ///   declared, a read of a key that is not declared is
 ///   [`ProcessError::UnknownKey`]. A read that contradicts its declaration is
 ///   [`ProcessError::NotATimeline`], [`ProcessError::NotPoints`] or
-///   [`ProcessError::ValueTypeMismatch`]; for a declared schema, a field
-///   pattern or projection whose path the schema lacks is
-///   [`ProcessError::MissingField`], a projection of a field of another kind is
-///   [`ProcessError::ProjectionMismatch`], and a field pattern comparing with a
-///   constant the field never has is [`ProcessError::FieldMismatch`].
+///   [`ProcessError::ValueTypeMismatch`].
 ///   [`check`](Processor::check) reports the first of them.
 /// - Wherever the processor is evaluated, the members it reads are held to the
 ///   declarations first: a declared input that is missing is
-///   [`ProcessError::UnknownKey`], one of another shape or value type is as
-///   above, and records not of the declared schema are
-///   [`ProcessError::SchemaMismatch`].
+///   [`ProcessError::UnknownKey`], and one of another shape or value type is as
+///   above.
 ///
 /// With the `serde` feature a processor is a document of its own: its
 /// `output`, its declared `inputs` (left out when there are none) and its
@@ -107,8 +102,8 @@ impl Processor {
 
     /// Every problem the processor has on its own, without a system: a
     /// formula reading its own output, a read that contradicts a declared
-    /// input (another shape or value type, a field the declared schema does not
-    /// have), in the order the formula reads them.
+    /// input (another shape or value type), in the order the formula reads
+    /// them.
     ///
     /// # Errors
     ///

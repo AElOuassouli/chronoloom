@@ -1,24 +1,14 @@
 //! Checking a processor against the inputs it declares, without a system.
 
-use core::any::type_name;
-
 use crate::store::Key;
-use crate::values::{Schema, Value};
 
-use super::condition::{Condition, FieldCondition, Pattern};
+use super::condition::Pattern;
 use super::errors::ProcessError;
 use super::events::Events;
 use super::formula::Formula;
 use super::input::Input;
-use super::kind::Kind;
 use super::processor::Recipe;
 use crate::processor::Processor;
-
-/// How a read uses the fields of the records it reaches.
-enum Usage<'a> {
-    Field(&'a Condition<Value>),
-    Project(Kind),
-}
 
 /// What one leaf of an output reads.
 enum Read<'a> {
@@ -27,32 +17,20 @@ enum Read<'a> {
         key: &'a Key,
         value_type: Option<&'static str>,
     },
-    Records {
-        key: &'a Key,
-        path: &'a str,
-        usage: Usage<'a>,
-    },
 }
 
 impl Read<'_> {
     const fn key(&self) -> &Key {
         match self {
-            Self::Timeline(key) | Self::Points { key, .. } | Self::Records { key, .. } => key,
+            Self::Timeline(key) | Self::Points { key, .. } => key,
         }
     }
 }
 
 fn pattern_read(pattern: &Pattern) -> Read<'_> {
-    match pattern.condition.as_any().downcast_ref::<FieldCondition>() {
-        Some(field) => Read::Records {
-            key: &pattern.key,
-            path: &field.path,
-            usage: Usage::Field(&field.condition),
-        },
-        None => Read::Points {
-            key: &pattern.key,
-            value_type: Some(pattern.condition.value_type_name()),
-        },
+    Read::Points {
+        key: &pattern.key,
+        value_type: Some(pattern.condition.value_type_name()),
     }
 }
 
@@ -85,11 +63,6 @@ fn events_reads<'a>(events: &'a Events, reads: &mut Vec<Read<'a>>) {
             key,
             value_type: None,
         }),
-        Events::Project { key, path, into } => reads.push(Read::Records {
-            key,
-            path,
-            usage: Usage::Project(*into),
-        }),
     }
 }
 
@@ -100,75 +73,6 @@ fn output_reads(output: &Recipe) -> Vec<Read<'_>> {
         Recipe::Points(events) => events_reads(events, &mut reads),
     }
     reads
-}
-
-fn constants<'a>(condition: &'a Condition<Value>, found: &mut Vec<&'a Value>) {
-    match condition {
-        Condition::Any => {}
-        Condition::Equals(value)
-        | Condition::NotEquals(value)
-        | Condition::Less(value)
-        | Condition::LessOrEqual(value)
-        | Condition::Greater(value)
-        | Condition::GreaterOrEqual(value) => found.push(value),
-        Condition::Within { low, high } => found.extend([low, high]),
-        Condition::In(values) => found.extend(values),
-        Condition::And(conditions) | Condition::Or(conditions) => {
-            for condition in conditions {
-                constants(condition, found);
-            }
-        }
-        Condition::Not(inner) => constants(inner, found),
-    }
-}
-
-/// Whether a field of the shape can ever equal or be ordered against `value`.
-fn fits(schema: &Schema, value: &Value) -> bool {
-    let mut shape = schema;
-    while let Schema::Optional(inner) = shape {
-        if matches!(value, Value::Null) {
-            return true;
-        }
-        shape = inner;
-    }
-    let numeric = matches!(value, Value::Integer(_) | Value::Float(_));
-    if numeric && matches!(shape, Schema::Integer | Schema::Float) {
-        return true;
-    }
-    match (shape, value) {
-        (Schema::Record(_), Value::Record(_)) => true,
-        _ => shape.check(value).is_ok(),
-    }
-}
-
-/// Whether a field of the shape can be read into `kind`, leniently: a field
-/// that may be `Null` is not refused. The error is the kind of the field.
-fn projects(schema: &Schema, kind: Kind) -> Result<(), &'static str> {
-    let mut shape = schema;
-    while let Schema::Optional(inner) = shape {
-        shape = inner;
-    }
-    let found = match shape {
-        Schema::Any | Schema::Optional(_) => return Ok(()),
-        Schema::Null => "null",
-        Schema::Bool => "bool",
-        Schema::Integer => "integer",
-        Schema::Float => "float",
-        Schema::Text => "text",
-        Schema::Record(_) => "record",
-    };
-    let accepted = match kind {
-        Kind::Value => true,
-        Kind::Bool => found == "bool",
-        Kind::Integer => found == "integer",
-        Kind::Float => matches!(found, "integer" | "float"),
-        Kind::Text => found == "text",
-    };
-    if accepted {
-        Ok(())
-    } else {
-        Err(found)
-    }
 }
 
 /// The first thing wrong with `read` of the declared `input`.
@@ -189,50 +93,6 @@ fn check_read(read: &Read<'_>, input: &Input) -> Option<ProcessError> {
                     found,
                 }
             })
-        }
-        Read::Records { path, usage, .. } => {
-            let Some(expected) = input.value_type_name() else {
-                return Some(ProcessError::NotPoints { key });
-            };
-            if expected != type_name::<Value>() {
-                return Some(ProcessError::ValueTypeMismatch {
-                    key,
-                    expected,
-                    found: type_name::<Value>(),
-                });
-            }
-            let schema = input.schema()?;
-            let Some(field) = schema.at(path) else {
-                return Some(ProcessError::MissingField {
-                    key,
-                    path: (*path).to_owned(),
-                });
-            };
-            match usage {
-                Usage::Project(kind) => {
-                    projects(field, *kind)
-                        .err()
-                        .map(|found| ProcessError::ProjectionMismatch {
-                            key,
-                            path: (*path).to_owned(),
-                            expected: *kind,
-                            found,
-                        })
-                }
-                Usage::Field(condition) => {
-                    let mut found = Vec::new();
-                    constants(condition, &mut found);
-                    found
-                        .into_iter()
-                        .find(|value| !fits(field, value))
-                        .map(|value| ProcessError::FieldMismatch {
-                            key,
-                            path: (*path).to_owned(),
-                            expected: field.describe(),
-                            found: value.kind_name(),
-                        })
-                }
-            }
         }
     }
 }

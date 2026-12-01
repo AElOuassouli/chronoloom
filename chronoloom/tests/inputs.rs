@@ -6,18 +6,9 @@
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Processor, Recipe, Schema,
+    Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Processor, Recipe,
     StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
-    Value,
 };
-
-fn schema() -> Schema {
-    Schema::record([
-        ("agent", Schema::Text),
-        ("count", Schema::Integer),
-        ("site", Schema::record([("zone", Schema::Text)])),
-    ])
-}
 
 fn in_output(output: &str, error: ProcessError) -> ProcessError {
     ProcessError::InOutput {
@@ -31,7 +22,7 @@ fn declared(output: &str, formula: impl Into<Recipe>) -> Processor {
     Processor::new(output, formula)
         .with_input("temperature", Input::Points(Kind::Float))
         .with_input("door", Input::Timeline)
-        .with_input("records", Input::Records(schema()))
+        .with_input("log", Input::Points(Kind::Text))
 }
 
 #[test]
@@ -46,13 +37,9 @@ fn a_valid_processor_validates_with_and_without_declarations() {
             .with_input("hot", Input::Timeline),
         declared(
             "busy",
-            Formula::while_matching(Pattern::field(
-                "records",
-                "site.zone",
-                Condition::Equals(Value::from("gate")),
-            )),
+            Formula::while_matching(Pattern::new("log", Condition::Equals(String::from("gate")))),
         ),
-        declared("counts", Events::project("records", "count", Kind::Float)),
+        declared("lines", Events::changes("log")),
     ];
     for processor in &processors {
         assert_eq!(processor.validate(), Ok(()), "{processor}");
@@ -117,41 +104,14 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared(
                 "c",
-                Formula::while_matching(Pattern::field(
-                    "records",
-                    "agent",
-                    Condition::Equals(Value::Integer(3)),
-                )),
+                Formula::while_matching(Pattern::new("log", Condition::Equals(3_i64))),
             ),
             vec![in_output(
                 "c",
-                ProcessError::FieldMismatch {
-                    key: "records".into(),
-                    path: "agent".into(),
-                    expected: "text".into(),
-                    found: "integer",
-                },
-            )],
-        ),
-        (
-            declared("d", Events::project("records", "agent", Kind::Integer)),
-            vec![in_output(
-                "d",
-                ProcessError::ProjectionMismatch {
-                    key: "records".into(),
-                    path: "agent".into(),
-                    expected: Kind::Integer,
-                    found: "text",
-                },
-            )],
-        ),
-        (
-            declared("e", Events::project("records", "site.street", Kind::Text)),
-            vec![in_output(
-                "e",
-                ProcessError::MissingField {
-                    key: "records".into(),
-                    path: "site.street".into(),
+                ProcessError::ValueTypeMismatch {
+                    key: "log".into(),
+                    expected: std::any::type_name::<String>(),
+                    found: integer,
                 },
             )],
         ),
@@ -160,11 +120,6 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
     for (processor, problems) in cases {
         assert_eq!(processor.validate(), Err(problems), "{processor}");
     }
-    // An integer field widens into a float projection.
-    assert_eq!(
-        declared("f", Events::project("records", "count", Kind::Float)).validate(),
-        Ok(())
-    );
 }
 
 #[test]
@@ -208,20 +163,6 @@ fn check_reports_the_first_problem_validate_lists() {
     }
 }
 
-#[test]
-fn a_path_through_an_any_shape_is_not_missing() {
-    let processor = Processor::new(
-        "a",
-        Formula::occurs(Pattern::field("loose", "data.deep.er", Condition::Any)),
-    )
-    .with_input(
-        "loose",
-        Input::Records(Schema::record([("data", Schema::Any)])),
-    );
-
-    assert_eq!(processor.validate(), Ok(()));
-}
-
 fn world() -> StreamSystem {
     let mut system = StreamSystem::new();
     system
@@ -238,17 +179,10 @@ fn world() -> StreamSystem {
         .unwrap();
     system
         .insert_stream(
-            "records",
+            "log",
             TimePointSequence::from_events(
-                "records",
-                vec![TimePointEvent::new(
-                    2,
-                    Value::record([
-                        ("agent", Value::from("a")),
-                        ("count", Value::from(1)),
-                        ("site", Value::record([("zone", Value::from("z"))])),
-                    ]),
-                )],
+                "log",
+                vec![TimePointEvent::new(2, String::from("boot"))],
             ),
         )
         .unwrap();
@@ -296,22 +230,13 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "temperature"
     ));
 
-    let mut stray = world();
-    stray
-        .insert_stream(
-            "records",
-            TimePointSequence::from_events(
-                "records",
-                vec![TimePointEvent::new(
-                    2,
-                    Value::record([("agent", Value::from(1))]),
-                )],
-            ),
-        )
+    let mut flags = world();
+    flags
+        .insert_stream("log", TimePointSequence::<bool>::new("log"))
         .unwrap();
     assert!(matches!(
-        update::run(&stray, &processor),
-        Err(ProcessError::SchemaMismatch { key, .. }) if key.as_str() == "records"
+        update::run(&flags, &processor),
+        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "log"
     ));
 
     // Nothing is added when the streams do not satisfy a declaration.

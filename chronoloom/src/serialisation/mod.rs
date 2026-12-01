@@ -6,7 +6,7 @@
 //! tests and the examples use. Four types are documents on their own and
 //! start with a format version, `{ "format": 1, .. }`: [`TimePointSequence`],
 //! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and [`Processor`]. Everything
-//! nested inside them (extents, events, attributes, formulas, values) carries
+//! nested inside them (extents, events, attributes, formulas) carries
 //! no version of its own, so the version belongs to the document and a nested
 //! value is the same in every document.
 //!
@@ -24,7 +24,6 @@
 //!     "busy",
 //!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 //! ))?;
-//! system.metadata_mut().insert("unit".to_owned(), "seconds".to_owned());
 //!
 //! // The derived stream is not saved: loading evaluates the processor again.
 //! let saved = serde_json::to_string(&system)?;
@@ -75,8 +74,6 @@
 //! - Data lies inside the extent it was observed over, and a document that
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
-//! - A stream of a system whose schema is stored must hold `Value` points that
-//!   all have the shape of the schema.
 //! - A processor passes [`Processor::check`], and no key appears twice in a
 //!   system or among the inputs a processor declares. A `While` timeout is positive.
 //! - A system is loaded as it is built in code: the streams are inserted, then
@@ -99,11 +96,10 @@
 //! | `"i64"` | `i64` |
 //! | `"bool"` | `bool` |
 //! | `"text"` | `String` |
-//! | `"value"` | [`Value`] |
 //! | `"edge"` | [`Edge`] |
 //!
-//! Saving a system with a point member of another type, or a processor with a
-//! pattern on another type, is an error naming the key. A document with another
+//! These are the [`PointValue`] types, so every point member of a system and
+//! every pattern of a processor has one of them. A document with another
 //! tag is an error naming the key too. A timeline member is tagged
 //! `"intervals"`. A sequence that is a document on its own is typed by the
 //! caller, `TimePointSequence<T>` for any serialisable `T`, and carries no tag.
@@ -114,16 +110,10 @@
 //!   pairs. Names are lower case with underscores, and an enum is a string when
 //!   it holds nothing and a one-key object when it does: `"any"`,
 //!   `{"equals": 5}`.
-//! - A [`Value`] is plain JSON: `null`, `true`, `5`, `5.0`, `"text"` and
-//!   `{..}`. An integer and a float stay distinct on the way back, so `5` loads
-//!   as `Value::Integer(5)` and `5.0` as `Value::Float(5.0)`, although the two
-//!   compare equal. It needs a self-describing format, and a float that is not
-//!   finite is refused when saving, since JSON has no form for it.
 //! - A system is `{ "format": 1, "mode": "batch", .. }` with its
-//!   `metadata`, its `streams` in key order and its `processors` in the order
-//!   they are evaluated in. A stream is its key, its tagged `sequence`, its
-//!   `metadata` and, when it has one, its `schema`. The derived streams are not stored, nor is their metadata: they
-//!   are computed again on load, over the saved streams. A system whose derived
+//!   `streams` in key order and its `processors` in the order they are
+//!   evaluated in. A stream is its key and its tagged `sequence`. The derived
+//!   streams are not stored: they are computed again on load, over the saved streams. A system whose derived
 //!   streams are not what its processors give over its own streams, a
 //!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
 //!   processors give over the saved ones, so it does not round trip. A
@@ -137,8 +127,8 @@
 //! Schema (draft 2020-12) of the processor document, so an editor or a server
 //! can check a document without knowing the types of the crate. Most schemas
 //! are derived with `schemars` from the same `serde` attributes as the JSON;
-//! [`Value`], [`Pattern`] and the processor document, which are written by
-//! hand, have hand-written schemas that describe what is actually written. A
+//! [`Pattern`] and the processor document, which are written by hand, have
+//! hand-written schemas that describe what is actually written. A
 //! system document has no schema yet. The descriptions in it come from the
 //! documentation of the types.
 //!
@@ -182,13 +172,13 @@
 //! [`Edge`]: crate::Edge
 //! [`Extent`]: crate::Extent
 //! [`Pattern`]: crate::Pattern
+//! [`PointValue`]: crate::PointValue
 //! [`Processor`]: crate::Processor
 //! [`Processor::check`]: crate::Processor::check
 //! [`StreamSystem`]: crate::StreamSystem
 //! [`TimeIntervalSequence`]: crate::TimeIntervalSequence
 //! [`TimeIntervalSequence::from_spans`]: crate::TimeIntervalSequence::from_spans
 //! [`TimePointSequence`]: crate::TimePointSequence
-//! [`Value`]: crate::Value
 
 use core::fmt;
 
@@ -202,7 +192,6 @@ mod processor;
 mod schema;
 mod sequences;
 mod stream_system;
-mod value;
 
 pub(crate) use extent::spans;
 #[cfg(feature = "json-schema")]

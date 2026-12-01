@@ -1,4 +1,4 @@
-//! What a stream system offers besides changes: reading, metadata, the list of
+//! What a stream system offers besides changes: reading, the list of
 //! processors, and evaluating the processors a change affects.
 
 use std::collections::BTreeSet;
@@ -6,8 +6,7 @@ use std::ops::RangeBounds;
 
 use crate::primitives::Timestamp;
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
-use crate::store::{Key, Metadata, Sequence, Store};
-use crate::values::Schema;
+use crate::store::{Key, Sequence, Store};
 
 use crate::processor::Processor;
 
@@ -97,37 +96,8 @@ impl StreamSystem {
         self.pipeline.processors()
     }
 
-    /// The metadata of the system itself.
-    #[must_use]
-    pub const fn metadata(&self) -> &Metadata {
-        self.members.metadata()
-    }
-
-    /// The metadata of the system itself, to change.
-    pub fn metadata_mut(&mut self) -> &mut Metadata {
-        self.members.metadata_mut()
-    }
-
-    /// The metadata of the stream or derived stream under `key`. A derived
-    /// stream keeps its metadata when it is evaluated again.
-    #[must_use]
-    pub fn member_metadata(&self, key: &str) -> Option<&Metadata> {
-        self.members.member_metadata(key)
-    }
-
-    /// The metadata of the stream or derived stream under `key`, to change.
-    pub fn member_metadata_mut(&mut self, key: &str) -> Option<&mut Metadata> {
-        self.members.member_metadata_mut(key)
-    }
-
-    /// The schema of the stream under `key`, if it has one.
-    #[must_use]
-    pub fn schema(&self, key: &str) -> Option<&Schema> {
-        self.members.schema(key)
-    }
-
     /// The system cut to `range`: every stream and every
-    /// derived stream sliced, keys, labels, metadata and processors kept.
+    /// derived stream sliced, keys, labels and processors kept.
     ///
     /// A derived stream is the whole system's, cut: what the full data says
     /// inside the window, such as a presence that began before it. That can
@@ -157,8 +127,8 @@ impl StreamSystem {
 }
 
 /// Evaluate again the processors of `pipeline` at `indices`, in list order.
-/// Each processor's output in `members` replaces the one it wrote before,
-/// keeping its metadata. Returns the derived streams whose content changed.
+/// Each processor's output in `members` replaces the one it wrote before.
+/// Returns the derived streams whose content changed.
 ///
 /// With `updated`, the keys of the streams that were just changed, a processor
 /// runs only if one of its inputs is among them or is a stream a processor
@@ -193,13 +163,7 @@ pub(super) fn evaluate(
             report.changed.insert(output.clone());
         }
 
-        let metadata = members.member_metadata(output.as_str()).cloned();
         members.insert_derived(output.clone(), sequence);
-        if let (Some(metadata), Some(kept)) =
-            (metadata, members.member_metadata_mut(output.as_str()))
-        {
-            *kept = metadata;
-        }
     }
 
     Ok(report)

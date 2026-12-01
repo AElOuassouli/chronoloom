@@ -3,9 +3,6 @@
 use core::fmt;
 
 use crate::store::Key;
-use crate::values::SchemaError;
-
-use super::kind::Kind;
 
 /// Why a formula, an output or a processor could not be evaluated.
 ///
@@ -51,52 +48,6 @@ pub enum ProcessError {
         keys: Vec<Key>,
     },
 
-    /// A projection met a value that is not of the kind it projects into.
-    ProjectionMismatch {
-        /// The member the projection reads.
-        key: Key,
-        /// The path of the field projected.
-        path: String,
-        /// The kind the projection asked for.
-        expected: Kind,
-        /// The kind name of the value found at the path, as
-        /// [`Value::kind_name`](crate::Value::kind_name) spells it.
-        found: &'static str,
-    },
-
-    /// A derived member has a schema, and what its processor evaluates to again
-    /// does not have its shape.
-    SchemaMismatch {
-        /// The member that was derived again.
-        key: Key,
-        /// Where and how the first offending value differs from the shape.
-        error: SchemaError,
-    },
-
-    /// A declared [`Input`] has a schema with no field at `path`, which a
-    /// field pattern or a projection of the processor reads.
-    ///
-    /// [`Input`]: super::Input
-    MissingField {
-        /// The declared input that was read.
-        key: Key,
-        /// The dotted path the schema lacks.
-        path: String,
-    },
-
-    /// A field pattern compares the field at `path` of the declared input
-    /// `key` with a constant its schema never gives.
-    FieldMismatch {
-        /// The declared input that was read.
-        key: Key,
-        /// The dotted path of the field.
-        path: String,
-        /// The shape the schema gives the field.
-        expected: String,
-        /// The kind of the constant.
-        found: &'static str,
-    },
-
     /// `key` is declared as an input and is also an output of the processor,
     /// so every read of it reads the output and the declaration is dead.
     InputIsOutput {
@@ -135,21 +86,6 @@ impl fmt::Display for ProcessError {
                 "the sequence for `{key}` holds `{expected}` values, \
                  but the condition is over `{found}`"
             ),
-            Self::ProjectionMismatch {
-                key,
-                path,
-                expected,
-                found,
-            } => write!(
-                f,
-                "the field `{path}` of `{key}` cannot be read as {expected}, it is {found}"
-            ),
-            Self::SchemaMismatch { key, error } => {
-                write!(
-                    f,
-                    "the result for `{key}` does not have its schema, {error}"
-                )
-            }
             Self::Cycle { keys } => {
                 let keys: Vec<&str> = keys.iter().map(Key::as_str).collect();
                 write!(
@@ -158,19 +94,6 @@ impl fmt::Display for ProcessError {
                     keys.join(", ")
                 )
             }
-            Self::MissingField { key, path } => {
-                write!(f, "the declared input `{key}` has no field `{path}`")
-            }
-            Self::FieldMismatch {
-                key,
-                path,
-                expected,
-                found,
-            } => write!(
-                f,
-                "the field `{path}` of `{key}` is {expected}, but the condition compares it \
-                 with {found}"
-            ),
             Self::InputIsOutput { key } => {
                 write!(f, "`{key}` is declared as an input and is also an output")
             }

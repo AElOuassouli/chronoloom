@@ -10,7 +10,7 @@ mod validator;
 use serde_json::{json, Value as Json};
 
 use chronoloom::serialisation::processor_json_schema;
-use chronoloom::{Condition, Formula, Input, Kind, Pattern, Processor, Schema, Value};
+use chronoloom::{Condition, Formula, Input, Kind, Pattern, Processor};
 
 const FIXTURE: &str = "tests/fixtures/processor.schema.json";
 
@@ -72,13 +72,7 @@ fn the_schema_accepts_a_document_with_declared_inputs() {
     let presence = Processor::new("presence", Formula::state("timeline"))
         .with_input("timeline", Input::Timeline)
         .with_input("edges", Input::Edges)
-        .with_input(
-            "records",
-            Input::Records(Schema::record([
-                ("agent", Schema::Text),
-                ("dwell", Schema::optional(Schema::Float)),
-            ])),
-        );
+        .with_input("log", Input::Points(Kind::Text));
     let busy = Processor::new(
         "busy",
         Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
@@ -97,19 +91,16 @@ fn the_schema_accepts_a_document_with_declared_inputs() {
 }
 
 #[test]
-fn the_schema_accepts_every_shape_of_value_in_a_condition() {
-    for constant in [
-        Value::Null,
-        Value::Bool(true),
-        Value::Integer(5),
-        Value::Float(5.5),
-        Value::from("text"),
-        Value::record([("inner", Value::record([("n", Value::Integer(-1))]))]),
-    ] {
-        let processor = Processor::new(
-            "a",
-            Formula::occurs(Pattern::field("r", "path", Condition::Equals(constant))),
-        );
+fn the_schema_accepts_a_pattern_of_every_value_type() {
+    let patterns = [
+        Pattern::new("a", Condition::Equals(1.5_f64)),
+        Pattern::new("a", Condition::Equals(1_i64)),
+        Pattern::new("a", Condition::Equals(true)),
+        Pattern::new("a", Condition::Equals(String::from("text"))),
+        Pattern::new("a", Condition::Equals(chronoloom::Edge::Start)),
+    ];
+    for pattern in patterns {
+        let processor = Processor::new("b", Formula::occurs(pattern));
         assert_eq!(problems(&written(&processor)), Vec::<String>::new());
     }
 }
@@ -139,7 +130,7 @@ fn the_schema_refuses_what_a_reader_refuses() {
                "formula": {"state": {"state": "b"}}}),
         output(json!({"state": {"nonsense": 1}})),
         pattern(json!({"type": "char"})),
-        pattern(json!({"path": "a.b"})),
+        pattern(json!({"type": "value"})),
         pattern(json!({"condition": {"equals": "one"}})),
         pattern(json!({"condition": {"sideways": 1}})),
         pattern(json!({"key": 7})),
@@ -147,7 +138,8 @@ fn the_schema_refuses_what_a_reader_refuses() {
             "pattern": {"key": "k", "type": "i64", "condition": "any"},
             "timeout": "soon"
         }}})),
-        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "complex"}}})),
+        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "integer"}}})),
+        output(json!({"events": {"changes": {"key": 7}}})),
         output(
             json!({"per_entity": {"by": {"key": "r", "path": "id"}, "formula": {"state": "b"}}}),
         ),
@@ -159,10 +151,9 @@ fn the_schema_refuses_what_a_reader_refuses() {
         );
     }
 
-    // And the same documents that are valid but for the one change.
-    let valid_projection =
-        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "integer"}}}));
-    assert_eq!(problems(&valid_projection), Vec::<String>::new());
+    // And the same document that is valid but for the one change.
+    let valid_changes = output(json!({"events": {"changes": {"key": "a"}}}));
+    assert_eq!(problems(&valid_changes), Vec::<String>::new());
 }
 
 /// The lines of the first code block after `heading`, without the fences.

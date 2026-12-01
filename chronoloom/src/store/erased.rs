@@ -10,19 +10,74 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 use crate::sequences::TimePointSequence;
 
-/// What a point sequence's values must be to join a [`StreamSystem`].
+/// The value types a point sequence of a [`StreamSystem`] may carry: the
+/// basic types `bool`, `i64`, `f64` and `String`.
 ///
-/// Implemented for every type that qualifies, so it never needs implementing by
-/// hand: `f64`, `String`, `bool`, and any value type of your own deriving
-/// `Clone, Debug, PartialEq` all qualify. Each requirement buys the system one
-/// property of its own — `Clone`, `Debug`, equality, and being shareable across
-/// threads — and `'static` is what lets the value type be recovered after it
-/// has been erased.
+/// Every point the system holds, records or derives has one of these types,
+/// so a processor, a saved document and a binding always know what they read.
+/// The trait is sealed: it is implemented for those types only, and cannot be
+/// implemented outside the crate. A [`TimePointSequence`] on its own may carry
+/// any value type; only joining a system asks for a `PointValue`. (The
+/// [`Edge`] values of [`Events::Edges`] are a point value too, for now.)
 ///
+/// ```
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// let mut system = StreamSystem::new();
+/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+///     TimePointEvent::new(10, String::from("boot")),
+/// ]))?;
+/// # Ok::<(), chronoloom::UpdateError>(())
+/// ```
+///
+/// A value type of one's own, or even a `&str`, is refused:
+///
+/// ```compile_fail
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Reading(f64);
+///
+/// let mut system = StreamSystem::new();
+/// system.insert_stream("sensor", TimePointSequence::from_events("sensor", vec![
+///     TimePointEvent::new(10, Reading(21.5)),
+/// ]));
+/// ```
+///
+/// ```compile_fail
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// let mut system = StreamSystem::new();
+/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+///     TimePointEvent::new(10, "boot"),
+/// ]));
+/// ```
+///
+/// [`Edge`]: crate::processing::Edge
+/// [`Events::Edges`]: crate::processing::Events::Edges
 /// [`StreamSystem`]: crate::StreamSystem
-pub trait PointValue: Clone + fmt::Debug + PartialEq + Send + Sync + 'static {}
+pub trait PointValue:
+    sealed::Sealed + Clone + fmt::Debug + PartialEq + Send + Sync + 'static
+{
+}
 
-impl<T: Clone + fmt::Debug + PartialEq + Send + Sync + 'static> PointValue for T {}
+/// The seal of [`PointValue`]: a public trait in a private module, so no type
+/// outside the crate can implement it.
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for bool {}
+    impl Sealed for i64 {}
+    impl Sealed for f64 {}
+    impl Sealed for String {}
+    impl Sealed for crate::processing::Edge {}
+}
+
+impl PointValue for bool {}
+impl PointValue for i64 {}
+impl PointValue for f64 {}
+impl PointValue for String {}
+impl PointValue for crate::processing::Edge {}
 
 /// The operations a system needs from a point sequence without knowing its
 /// value type. Private: [`AnyPointSequence`] is the public face.

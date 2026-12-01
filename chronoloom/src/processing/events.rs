@@ -6,7 +6,6 @@ use crate::store::Key;
 
 use super::condition::Pattern;
 use super::formula::Formula;
-use super::kind::Kind;
 
 /// What a point output is: formulas whose result is a point sequence rather
 /// than a timeline.
@@ -21,18 +20,6 @@ use super::kind::Kind;
 /// - `Matching(pattern)` is the points of the pattern's member whose value
 ///   matches, values kept and extent unchanged, so a filter over any value
 ///   type is available without a conversion.
-/// - `Project { key, path, into }` reads one field of the record values of the
-///   member under `key`, the [`Value`] at the dotted `path` (see [`Value::get`]),
-///   out into a point sequence of its own: the type of the points is the one
-///   `into` stands for (see [`Kind`]), and the timestamps and the extent are the
-///   member's. The values are copied, so the result is independent of the
-///   member. An event whose record has no such field is skipped, which is
-///   normal for an `Optional` field, and a `Null` field is skipped too, except
-///   when projecting into `Kind::Value`, which keeps it. A field of another kind
-///   than `into` (a float into `Integer`, text into `Bool`; an integer widens
-///   into `Float`) is [`ProcessError::ProjectionMismatch`], and the member must
-///   hold `Value` points ([`ProcessError::ValueTypeMismatch`] otherwise).
-///
 /// - `Changes { key }` is the points of the member under `key` with the repeats
 ///   dropped: a point is kept when its value differs (by `PartialEq`) from the
 ///   sample before it, and the first sample of each run of the extent is kept,
@@ -45,39 +32,10 @@ use super::kind::Kind;
 ///   the points and extent are the member's own.
 ///
 /// The label of the sequence an `Events` evaluates to is the formula written
-/// out: `edges(up)`, `matching(door = "open")`, `changes(count)`; for a projection it is the
-/// field written as `key.path`, or `key` for the empty path.
-///
-/// ```
-/// use chronoloom::stream_system::StreamSystem;
-/// use chronoloom::{
-///     Events, Kind, Processor, TimePointEvent, TimePointSequence, Value,
-/// };
-///
-/// let mut system = StreamSystem::new();
-/// system.insert_stream("sensor", TimePointSequence::from_events("sensor", vec![
-///     TimePointEvent::new(10, Value::record([("agent", Value::record([("id", Value::from(7))]))])),
-///     TimePointEvent::new(20, Value::record([("note", Value::from("idle"))])),
-///     TimePointEvent::new(30, Value::record([("agent", Value::record([("id", Value::from(9))]))])),
-/// ]))?;
-///
-/// let agents = Events::project("sensor", "agent.id", Kind::Integer);
-/// let agents = Processor::new("agents", agents).evaluate(&system)?;
-///
-/// // The event without an agent is skipped.
-/// let agents = agents.as_time_point::<i64>().unwrap();
-/// let seen: Vec<(i64, i64)> = agents.iter().map(|e| (e.timestamp(), *e.value())).collect();
-/// assert_eq!(seen, [(10, 7), (30, 9)]);
-/// assert_eq!(agents.label(), "sensor.agent.id");
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
+/// out: `edges(up)`, `matching(door = "open")`, `changes(count)`.
 ///
 /// [`Edge::End`]: super::Edge::End
 /// [`Edge::Start`]: super::Edge::Start
-/// [`ProcessError::ProjectionMismatch`]: super::ProcessError::ProjectionMismatch
-/// [`ProcessError::ValueTypeMismatch`]: super::ProcessError::ValueTypeMismatch
-/// [`Value`]: crate::Value
-/// [`Value::get`]: crate::Value::get
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -93,29 +51,9 @@ pub enum Events {
         /// The member of points to read.
         key: Key,
     },
-    /// One field of the record values of a member, as points of a type.
-    Project {
-        /// The member of `Value` points to read.
-        key: Key,
-        /// The dotted path of the field.
-        path: String,
-        /// The type of the points of the result.
-        into: Kind,
-    },
 }
 
 impl Events {
-    /// The field at `path` of the records of the member under `key`, read
-    /// into points of the type `into` stands for.
-    #[must_use]
-    pub fn project(key: impl Into<Key>, path: impl Into<String>, into: Kind) -> Self {
-        Self::Project {
-            key: key.into(),
-            path: path.into(),
-            into,
-        }
-    }
-
     /// The points of the member under `key` with the repeats dropped.
     #[must_use]
     pub fn changes(key: impl Into<Key>) -> Self {
@@ -127,7 +65,7 @@ impl Events {
         match self {
             Self::Edges(formula) => formula.read_keys(keys),
             Self::Matching(pattern) => keys.push(&pattern.key),
-            Self::Project { key, .. } | Self::Changes { key } => keys.push(key),
+            Self::Changes { key } => keys.push(key),
         }
     }
 }
@@ -138,8 +76,6 @@ impl fmt::Display for Events {
             Self::Edges(formula) => write!(f, "edges({formula})"),
             Self::Matching(pattern) => write!(f, "matching({pattern})"),
             Self::Changes { key } => write!(f, "changes({key})"),
-            Self::Project { key, path, .. } if path.is_empty() => write!(f, "{key}"),
-            Self::Project { key, path, .. } => write!(f, "{key}.{path}"),
         }
     }
 }

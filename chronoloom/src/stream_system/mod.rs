@@ -10,9 +10,7 @@ mod shared;
 mod system;
 pub(crate) mod update;
 
-pub use crate::store::{
-    AnyPointSequence, AnyValue, Key, Metadata, PointValue, RecordError, Sequence,
-};
+pub use crate::store::{AnyPointSequence, AnyValue, Key, PointValue, RecordError, Sequence};
 pub use errors::UpdateError;
 pub use report::Report;
 pub use system::StreamSystem;

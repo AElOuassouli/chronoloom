@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
 use crate::processing::{Condition, Input, Pattern, Recipe};
-use crate::processor::Processor;
+use crate::processor::{Processor, ProcessorId};
 use crate::store::Key;
 
 impl JsonSchema for Pattern {
@@ -56,17 +56,19 @@ impl JsonSchema for Processor {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let id = generator.subschema_for::<ProcessorId>();
         let key = generator.subschema_for::<Key>();
         let output = generator.subschema_for::<Recipe>();
         let input = generator.subschema_for::<Input>();
 
         json_schema!({
-            "description": "A processor: one recipe, the key of the output it produces, \
+            "description": "A processor: one recipe, its id, the key of the output it produces, \
                             the formula that produces it, and optionally what it \
                             expects of the inputs it reads",
             "type": "object",
             "properties": {
-                "format": {"const": 1},
+                "format": {"const": 2},
+                "id": id,
                 "output": key,
                 "inputs": {
                     "type": "array",
@@ -78,7 +80,7 @@ impl JsonSchema for Processor {
                 },
                 "formula": output
             },
-            "required": ["format", "output", "formula"]
+            "required": ["format", "id", "output", "formula"]
         })
     }
 }

@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use chronoloom::{Condition, Events, Formula, OpenEnd, Pattern, Processor, TimeIntervalEvent};
+use chronoloom::{
+    Condition, Events, Formula, OpenEnd, Pattern, Processor, Recipe, TimeIntervalEvent,
+};
 
 use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
 
@@ -102,7 +104,8 @@ fn formula(random: &mut Random, pools: &Pools, depth: u32) -> Formula {
 }
 
 /// Up to four processors, each of which may read the outputs of the ones
-/// before it.
+/// before it, with no two of the same formula. Their ids run against the order
+/// they read each other in: the first is `p4`, the last `p1`.
 pub fn processors(random: &mut Random) -> Vec<Processor> {
     let mut pools = Pools {
         states: STATE_INPUTS.map(String::from).to_vec(),
@@ -113,38 +116,42 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
 
     for index in 0..random.between(1, 5) {
         let key = format!("x{index}");
-        match random.below(5) {
-            0 | 1 => {
-                processors.push(Processor::new(key.as_str(), formula(random, &pools, 3)));
-                pools.states.push(key);
-            }
+        let (recipe, pool): (Recipe, _) = match random.below(5) {
+            0 | 1 => (formula(random, &pools, 3).into(), &mut pools.states),
             4 => {
                 // The repeats of numbers or of texts, whatever reads them.
                 let numbers = random.chance(1, 2);
                 let pool = if numbers {
-                    &pools.numbers
+                    &mut pools.numbers
                 } else {
-                    &pools.texts
+                    &mut pools.texts
                 };
                 let from = pick(random, pool);
-                processors.push(Processor::new(key.as_str(), Events::changes(from)));
-                if numbers {
-                    pools.numbers.push(key);
-                } else {
-                    pools.texts.push(key);
-                }
+                (Events::changes(from).into(), pool)
             }
             3 => {
                 let read = Pattern::new(pick(random, &pools.texts), text_condition(random));
-                processors.push(Processor::new(key.as_str(), Events::Matching(read)));
-                pools.texts.push(key);
+                (Events::Matching(read).into(), &mut pools.texts)
             }
             _ => {
                 let read = Pattern::new(pick(random, &pools.numbers), number_condition(random));
-                processors.push(Processor::new(key.as_str(), Events::Matching(read)));
-                pools.numbers.push(key);
+                (Events::Matching(read).into(), &mut pools.numbers)
             }
+        };
+        // Labels are unique among derived streams: a repeated formula is left out.
+        let label = recipe.to_string();
+        if processors
+            .iter()
+            .any(|other| other.recipe().to_string() == label)
+        {
+            continue;
         }
+        processors.push(Processor::new(
+            format!("p{}", 4 - index),
+            key.as_str(),
+            recipe,
+        ));
+        pool.push(key);
     }
 
     processors

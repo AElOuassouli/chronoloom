@@ -69,10 +69,11 @@ fn written(processor: &Processor) -> Json {
 
 #[test]
 fn the_schema_accepts_a_document_with_declared_inputs() {
-    let presence = Processor::new("presence", Formula::state("timeline"))
+    let presence = Processor::new("presence", "presence", Formula::state("timeline"))
         .with_input("timeline", Input::Timeline)
         .with_input("log", Input::Points(Kind::Text));
     let busy = Processor::new(
+        "busy",
         "busy",
         Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
     )
@@ -84,7 +85,7 @@ fn the_schema_accepts_a_document_with_declared_inputs() {
         assert_eq!(problems(&document), Vec::<String>::new());
     }
 
-    let empty = written(&Processor::new("a", Formula::state("b")));
+    let empty = written(&Processor::new("a", "a", Formula::state("b")));
     assert!(empty.get("inputs").is_none());
     assert_eq!(problems(&empty), Vec::<String>::new());
 }
@@ -98,14 +99,14 @@ fn the_schema_accepts_a_pattern_of_every_value_type() {
         Pattern::new("a", Condition::Equals(String::from("text"))),
     ];
     for pattern in patterns {
-        let processor = Processor::new("b", Formula::occurs(pattern));
+        let processor = Processor::new("b", "b", Formula::occurs(pattern));
         assert_eq!(problems(&written(&processor)), Vec::<String>::new());
     }
 }
 
 #[test]
 fn the_schema_refuses_what_a_reader_refuses() {
-    let output = |formula: Json| json!({"format": 1, "output": "a", "formula": formula});
+    let output = |formula: Json| json!({"format": 2, "id": "a", "output": "a", "formula": formula});
     let pattern = |extra: Json| {
         let mut base = json!({"key": "k", "type": "i64", "condition": {"equals": 1}});
         base.as_object_mut()
@@ -117,22 +118,23 @@ fn the_schema_refuses_what_a_reader_refuses() {
     assert_eq!(problems(&pattern(json!({}))), Vec::<String>::new());
 
     let refused = [
+        json!({"format": 1, "id": "a", "output": "a", "formula": {"state": {"state": "b"}}}),
         json!({"format": 2, "output": "a", "formula": {"state": {"state": "b"}}}),
-        json!({"output": "a", "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": "a"}),
-        json!({"format": 1, "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": 5, "formula": {"state": {"state": "a"}}}),
-        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": "points"}],
+        json!({"id": "a", "output": "a", "formula": {"state": {"state": "b"}}}),
+        json!({"format": 2, "id": "a", "output": "a"}),
+        json!({"format": 2, "id": "a", "formula": {"state": {"state": "b"}}}),
+        json!({"format": 2, "id": "a", "output": 5, "formula": {"state": {"state": "a"}}}),
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": "points"}],
                "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": {"points": "edge"}}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": {"points": "edge"}}],
                "formula": {"state": {"state": "b"}}}),
         output(json!({"state": {"nonsense": 1}})),
         pattern(json!({"type": "char"})),
         pattern(json!({"type": "value"})),
         pattern(json!({"type": "edge", "condition": {"equals": "start"}})),
-        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": "edges"}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": "edges"}],
                "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": "a", "formula": {"events": {"edges": {"state": "b"}}}}),
+        json!({"format": 2, "id": "a", "output": "a", "formula": {"events": {"edges": {"state": "b"}}}}),
         pattern(json!({"condition": {"equals": "one"}})),
         pattern(json!({"condition": {"sideways": 1}})),
         pattern(json!({"key": 7})),

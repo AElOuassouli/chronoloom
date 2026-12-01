@@ -5,7 +5,7 @@ use std::ops::RangeBounds;
 use crate::primitives::Timestamp;
 
 use super::erased::AnyPointSequence;
-use super::{Member, Sequence, Store};
+use super::{Sequence, Store};
 
 impl Sequence {
     /// The part of the sequence inside `range`, as [`slice`] does for either
@@ -35,13 +35,7 @@ impl Store {
             members: self
                 .members
                 .iter()
-                .map(|(key, member)| {
-                    let member = Member {
-                        sequence: member.sequence.slice(bounds),
-                        derived: member.derived,
-                    };
-                    (key.clone(), member)
-                })
+                .map(|(key, member)| (key.clone(), member.slice(bounds)))
                 .collect(),
         }
     }

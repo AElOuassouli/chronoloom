@@ -24,14 +24,6 @@ pub use errors::RecordError;
 pub use key::Key;
 pub use sequence::Sequence;
 
-/// One member of a system: its sequence, and whether a processor wrote it.
-#[derive(Debug, Clone, PartialEq)]
-struct Member {
-    sequence: Sequence,
-    /// Whether a processor wrote the member and nothing has been recorded into it since.
-    derived: bool,
-}
-
 /// A set of sequences, each filed under a [`Key`].
 ///
 /// Members may be of either shape, and point sequences may each carry their
@@ -41,12 +33,9 @@ struct Member {
 /// already recorded replaces the old one and hands it back, as `HashMap::insert`
 /// does. Members are kept sorted by key, and two stores are equal when they
 /// hold equal members under equal keys.
-///
-/// A member written by a processor is marked as derived until something is
-/// recorded into it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Store {
-    members: BTreeMap<Key, Member>,
+    members: BTreeMap<Key, Sequence>,
 }
 
 impl Store {

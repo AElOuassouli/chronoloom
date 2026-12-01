@@ -901,8 +901,8 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
         system.insert_stream("p", points).unwrap();
 
         let processor = vec![
-            Processor::new("changes", Events::changes("p")),
-            Processor::new("again", Events::changes("changes")),
+            Processor::new("changes", "changes", Events::changes("p")),
+            Processor::new("again", "again", Events::changes("changes")),
         ];
         let derived = update::run(&system, &processor).unwrap();
         let once = derived.points::<i64>("changes").unwrap();
@@ -953,8 +953,8 @@ fn each_processor_files_its_output_under_its_key() {
         .unwrap();
 
     let processor = vec![
-        Processor::new("active", motion_between()),
-        Processor::new("changes", Events::changes("motion")),
+        Processor::new("active", "active", motion_between()),
+        Processor::new("changes", "changes", Events::changes("motion")),
     ];
     assert_eq!(processor[0].output().as_str(), "active");
     assert_eq!(processor[0].recipe(), &Recipe::Timeline(motion_between()));
@@ -972,8 +972,8 @@ fn each_processor_files_its_output_under_its_key() {
 fn outputs_that_read_no_other_output_see_the_system_as_it_was() {
     let system = system_with(words("motion", &[(10, "start"), (25, "end")]));
     let processor = vec![
-        Processor::new("a", motion_between()),
-        Processor::new("b", Formula::state("missing")),
+        Processor::new("a", "a", motion_between()),
+        Processor::new("b", "b", Formula::state("missing")),
     ];
 
     assert_eq!(
@@ -990,8 +990,8 @@ fn a_failing_output_leaves_the_system_untouched() {
     let before = system.clone();
 
     let processor = vec![
-        Processor::new("good", motion_between()),
-        Processor::new("zzz-bad", Formula::state("missing")),
+        Processor::new("good", "good", motion_between()),
+        Processor::new("zzz-bad", "zzz-bad", Formula::state("missing")),
     ];
 
     assert_eq!(
@@ -1382,8 +1382,12 @@ fn point_outputs_can_read_point_outputs() {
     ));
 
     let processor = vec![
-        Processor::new("changes", Events::changes("motion")),
-        Processor::new("opened", Events::Matching(word("changes", "open"))),
+        Processor::new("changes", "changes", Events::changes("motion")),
+        Processor::new(
+            "opened",
+            "opened",
+            Events::Matching(word("changes", "open")),
+        ),
     ];
     let derived = update::run(&system, &processor).unwrap();
 
@@ -1393,7 +1397,7 @@ fn point_outputs_can_read_point_outputs() {
 
 #[test]
 fn a_formula_that_reads_its_own_output_is_a_cycle() {
-    let processor = Processor::new("a", !Formula::state("a"));
+    let processor = Processor::new("a", "a", !Formula::state("a"));
     let cycle = ProcessError::Cycle {
         keys: vec!["a".into()],
     };
@@ -1409,8 +1413,8 @@ fn a_formula_that_reads_its_own_output_is_a_cycle() {
 #[test]
 fn check_accepts_a_processor_that_reads_another_output_or_a_member() {
     for processor in [
-        Processor::new("b", Formula::state("a")),
-        Processor::new("c", Formula::state("b").and(Formula::state("outside"))),
+        Processor::new("b", "b", Formula::state("a")),
+        Processor::new("c", "c", Formula::state("b").and(Formula::state("outside"))),
     ] {
         assert_eq!(processor.check(), Ok(()), "{processor}");
     }
@@ -1425,8 +1429,9 @@ fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
     let untouched = system.clone();
 
     let processor = vec![
-        Processor::new("first", Formula::state("up")),
+        Processor::new("first", "first", Formula::state("up")),
         Processor::new(
+            "second",
             "second",
             Formula::state("first").and(Formula::state("missing")),
         ),

@@ -19,7 +19,7 @@ fn in_output(output: &str, error: ProcessError) -> ProcessError {
 
 /// A processor of `output` that declares the three inputs of the world.
 fn declared(output: &str, formula: impl Into<Recipe>) -> Processor {
-    Processor::new(output, formula)
+    Processor::new(output, output, formula)
         .with_input("temperature", Input::Points(Kind::Float))
         .with_input("door", Input::Timeline)
         .with_input("log", Input::Points(Kind::Text))
@@ -46,7 +46,7 @@ fn a_valid_processor_validates_with_and_without_declarations() {
     }
 
     // Without declarations, nothing is known about the keys that are read.
-    let bare = Processor::new("later", Formula::state("elsewhere"));
+    let bare = Processor::new("later", "later", Formula::state("elsewhere"));
     assert_eq!(bare.validate(), Ok(()));
 }
 
@@ -127,7 +127,7 @@ fn reading_its_own_output_is_a_cycle_declared_or_not() {
     let cycle = || ProcessError::Cycle {
         keys: vec!["a".into()],
     };
-    let plain = Processor::new("a", Formula::state("a"));
+    let plain = Processor::new("a", "a", Formula::state("a"));
     assert_eq!(plain.validate(), Err(vec![cycle()]));
     assert_eq!(plain.check(), Err(cycle()));
 
@@ -248,7 +248,7 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
 
 #[test]
 fn a_processor_without_declarations_reads_what_its_formula_reads() {
-    let processor = [Processor::new("open", Formula::state("door"))];
+    let processor = [Processor::new("open", "open", Formula::state("door"))];
     let mut system = StreamSystem::new();
     system
         .insert_stream("door", TimeIntervalSequence::new("door"))
@@ -288,7 +288,7 @@ fn evaluating_a_processor_once_names_a_missing_or_shadowed_input() {
     let system = world();
 
     let missing =
-        Processor::new("open", Formula::state("door")).with_input("ghost", Input::Timeline);
+        Processor::new("open", "open", Formula::state("door")).with_input("ghost", Input::Timeline);
     assert_eq!(
         missing.evaluate(&system),
         Err(ProcessError::UnknownKey {
@@ -297,7 +297,7 @@ fn evaluating_a_processor_once_names_a_missing_or_shadowed_input() {
     );
 
     let shadowed =
-        Processor::new("door", Formula::state("door")).with_input("door", Input::Timeline);
+        Processor::new("door", "door", Formula::state("door")).with_input("door", Input::Timeline);
     assert_eq!(
         shadowed.evaluate(&system),
         Err(ProcessError::InputIsOutput { key: "door".into() })
@@ -305,17 +305,17 @@ fn evaluating_a_processor_once_names_a_missing_or_shadowed_input() {
 
     // Reading its own output is a cycle, even over a stream of that key.
     assert_eq!(
-        Processor::new("door", Formula::state("door")).evaluate(&system),
+        Processor::new("door", "door", Formula::state("door")).evaluate(&system),
         Err(ProcessError::Cycle {
             keys: vec!["door".into()]
         })
     );
 
     // Without declarations the recipe alone is evaluated, and an unread key is an error of the recipe.
-    assert!(Processor::new("open", Formula::state("door"))
+    assert!(Processor::new("open", "open", Formula::state("door"))
         .evaluate(&system)
         .is_ok());
-    assert!(Processor::new("open", Formula::state("nothing"))
+    assert!(Processor::new("open", "open", Formula::state("nothing"))
         .evaluate(&system)
         .is_err());
 }

@@ -134,7 +134,7 @@ pub enum OpenEnd {
 ///
 /// // Busy while the last count is above five, for at most 30 ticks after it.
 /// let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-/// let busy = Processor::new("busy", busy).evaluate(&room)?;
+/// let busy = Processor::new("busy", "busy", busy).evaluate(&room)?;
 /// let busy = busy.as_time_interval().unwrap();
 ///
 /// assert_eq!(busy[0].bounds(), (10, 40));

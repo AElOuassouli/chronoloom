@@ -1,4 +1,4 @@
-//! A stream system in batch mode: streams, a list of one-output processors,
+//! A stream system in batch mode: streams, one-output processors by id,
 //! and derived streams that follow every change.
 
 #[path = "common/random.rs"]
@@ -29,9 +29,10 @@ fn room() -> StreamSystem {
         TimeIntervalSequence::from_spans("door", vec![span(40, 50)]),
     )
     .unwrap();
-    room.add_processor(Processor::new("presence", presence()))
+    room.add_processor(Processor::new("presence", "presence", presence()))
         .unwrap();
     room.add_processor(Processor::new(
+        "occupied",
         "occupied",
         Formula::state("presence").or(Formula::state("door")),
     ))
@@ -63,6 +64,7 @@ fn an_update_reaches_every_processor_that_reads_it_and_no_other() {
     room.insert_stream("light", TimePointSequence::<f64>::new("light"))
         .unwrap();
     room.add_processor(Processor::new(
+        "bright",
         "bright",
         Formula::while_matching(Pattern::new("light", Condition::Greater(100.0))),
     ))
@@ -102,12 +104,14 @@ fn an_update_reaches_a_processor_through_two_levels_of_outputs() {
     let mut room = room();
     room.add_processor(Processor::new(
         "alarm",
+        "alarm",
         Formula::state("occupied").and(Formula::state("door")),
     ))
     .unwrap();
     room.insert_stream("light", TimePointSequence::<f64>::new("light"))
         .unwrap();
     room.add_processor(Processor::new(
+        "bright",
         "bright",
         Formula::while_matching(Pattern::new("light", Condition::Greater(100.0))),
     ))
@@ -126,6 +130,7 @@ fn a_processor_that_reads_nothing_that_changed_is_not_evaluated() {
     room.insert_stream("light", TimePointSequence::<f64>::new("light"))
         .unwrap();
     room.add_processor(Processor::new(
+        "bright",
         "bright",
         Formula::while_matching(Pattern::new("light", Condition::Greater(100.0))),
     ))
@@ -153,10 +158,18 @@ fn an_output_key_that_starts_with_another_output_key_is_independent() {
         .unwrap();
 
     system
-        .add_processor(Processor::new("presence", Formula::state("door")))
+        .add_processor(Processor::new(
+            "presence",
+            "presence",
+            Formula::state("door"),
+        ))
         .unwrap();
     system
-        .add_processor(Processor::new("presence/ada", Formula::state("light")))
+        .add_processor(Processor::new(
+            "presence/ada",
+            "presence/ada",
+            Formula::state("light"),
+        ))
         .unwrap();
     let ada = system.intervals("presence/ada").cloned();
     assert_eq!(bounds(ada.as_ref().unwrap()), [(3, 9)]);
@@ -189,7 +202,10 @@ fn streams_and_derived_streams_are_told_apart() {
             .map(|processor| processor.output().as_str()),
         Some("occupied")
     );
-    let inputs: Vec<&str> = room.processors()[1]
+    let inputs: Vec<&str> = room
+        .processors()
+        .nth(1)
+        .unwrap()
         .inputs()
         .into_iter()
         .map(|key| key.as_str())
@@ -260,26 +276,27 @@ fn a_processor_reads_only_what_exists_and_takes_a_free_key() {
 
     // Its own output (a cycle), or a key the system does not hold.
     assert!(matches!(
-        room.add_processor(Processor::new("loop", Formula::state("loop"))),
+        room.add_processor(Processor::new("loop", "loop", Formula::state("loop"))),
         Err(UpdateError::Process {
             error: ProcessError::Cycle { .. },
             ..
         })
     ));
     assert!(matches!(
-        room.add_processor(Processor::new("later", Formula::state("missing"))),
+        room.add_processor(Processor::new("later", "later", Formula::state("missing"))),
         Err(UpdateError::Process { .. })
     ));
     // An output key already in use, by a stream or another processor.
     for (taken, read) in [("door", "presence"), ("presence", "door")] {
         assert_eq!(
-            room.add_processor(Processor::new(taken, Formula::state(read))),
+            room.add_processor(Processor::new("fresh", taken, Formula::state(read))),
             Err(UpdateError::Taken { key: taken.into() })
         );
     }
     // A member of another shape than the formula reads.
     assert!(matches!(
         room.add_processor(Processor::new(
+            "wrong",
             "wrong",
             Formula::occurs(Pattern::new("door", Condition::<i64>::Any))
         )),
@@ -310,16 +327,199 @@ fn what_a_processor_reads_cannot_be_removed() {
     assert_eq!(
         room.remove_processor("nothing"),
         Err(UpdateError::UnknownProcessor {
-            key: "nothing".into()
+            id: "nothing".into()
         })
     );
     assert_eq!(room, before);
 
-    // From the end of the list, everything comes apart.
+    // Readers first, everything comes apart.
     room.remove_processor("occupied").unwrap();
     room.remove_processor("presence").unwrap();
     assert_eq!(room.derived().count(), 0);
     assert!(room.remove_stream("motion").unwrap().is_some());
+}
+
+#[test]
+fn processors_are_evaluated_in_read_order_whatever_their_ids() {
+    let mut room = StreamSystem::new();
+    room.insert_stream(
+        "door",
+        TimeIntervalSequence::from_spans("door", vec![span(10, 20)]),
+    )
+    .unwrap();
+    // `b` writes what `a` reads, and `a` writes what `c` reads: by id the
+    // order would be `a`, `b`, `c`, but `a` must come after `b`. `d` reads
+    // only a stream, so it sorts by id among the processors it is free of.
+    room.add_processor(Processor::new("b", "closed", !Formula::state("door")))
+        .unwrap();
+    room.add_processor(Processor::new("a", "open", !Formula::state("closed")))
+        .unwrap();
+    room.add_processor(Processor::new(
+        "c",
+        "both",
+        Formula::state("open").and(Formula::state("door")),
+    ))
+    .unwrap();
+    room.add_processor(Processor::new(
+        "d",
+        "either",
+        Formula::state("closed").or(Formula::state("door")),
+    ))
+    .unwrap();
+
+    let order: Vec<&str> = room
+        .processors()
+        .map(|processor| processor.id().as_str())
+        .collect();
+    assert_eq!(order, ["b", "a", "c", "d"]);
+    assert_eq!(room.processor("a").unwrap().output().as_str(), "open");
+
+    // A change reaches the whole chain, each reading what came before.
+    let mut update = Update::new();
+    update.spans("door", [span(30, 40)]);
+    let report = room.update(update).unwrap();
+    let evaluated: Vec<&str> = report.evaluated().iter().map(|key| key.as_str()).collect();
+    assert_eq!(evaluated, ["both", "closed", "either", "open"]);
+    assert_eq!(
+        bounds(room.intervals("open").unwrap()),
+        bounds(room.intervals("door").unwrap())
+    );
+    assert_eq!(room.intervals("both").unwrap().len(), 2);
+}
+
+#[test]
+fn a_taken_id_label_or_output_is_refused_and_changes_nothing() {
+    let mut room = room();
+    let before = room.clone();
+
+    // The id of a processor the system holds, whatever it writes.
+    assert_eq!(
+        room.add_processor(Processor::new(
+            "presence",
+            "elsewhere",
+            Formula::state("door")
+        )),
+        Err(UpdateError::ProcessorTaken {
+            id: "presence".into()
+        })
+    );
+    // The formula of another processor, under another output: its label.
+    assert_eq!(
+        room.add_processor(Processor::new("copy", "presence again", presence())),
+        Err(UpdateError::LabelTaken {
+            label: presence().to_string(),
+            by: "presence".into()
+        })
+    );
+    // An output already written, by another id and another formula.
+    assert_eq!(
+        room.add_processor(Processor::new("other", "occupied", Formula::state("door"))),
+        Err(UpdateError::Taken {
+            key: "occupied".into()
+        })
+    );
+    assert_eq!(room, before);
+}
+
+#[test]
+fn a_derived_stream_is_labelled_with_its_formula() {
+    let mut room = room();
+    room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
+
+    assert_eq!(
+        room.get("presence").unwrap().label(),
+        presence().to_string()
+    );
+    assert_eq!(room.get("occupied").unwrap().label(), "presence ∨ door");
+    // A reference to one stream is labelled with the formula too, not the
+    // stream's own label, and so are points.
+    room.insert_stream(
+        "count",
+        TimePointSequence::from_events("my count", vec![TimePointEvent::new(1, 3_i64)]),
+    )
+    .unwrap();
+    room.add_processor(Processor::new(
+        "door copy",
+        "door copy",
+        Formula::state("door"),
+    ))
+    .unwrap();
+    room.add_processor(Processor::new(
+        "repeats",
+        "repeats",
+        Events::changes("count"),
+    ))
+    .unwrap();
+    assert_eq!(room.get("door copy").unwrap().label(), "door");
+    assert_eq!(
+        room.get("repeats").unwrap().label(),
+        Events::changes("count").to_string()
+    );
+    // A derived stream cannot be relabelled.
+    assert!(room.relabel("repeats", "other").is_err());
+}
+
+#[test]
+fn a_processor_is_removed_by_id_unless_its_output_is_read() {
+    let mut room = StreamSystem::new();
+    room.insert_stream("door", TimeIntervalSequence::new("door"))
+        .unwrap();
+    room.add_processor(Processor::new("p1", "closed", !Formula::state("door")))
+        .unwrap();
+    room.add_processor(Processor::new("p2", "open", !Formula::state("closed")))
+        .unwrap();
+    let before = room.clone();
+
+    // By output, nothing is found: processors are found by id.
+    assert_eq!(
+        room.remove_processor("closed"),
+        Err(UpdateError::UnknownProcessor {
+            id: "closed".into()
+        })
+    );
+    assert_eq!(
+        room.remove_processor("p1"),
+        Err(UpdateError::Read {
+            key: "closed".into(),
+            by: "p2".into()
+        })
+    );
+    assert_eq!(room, before);
+
+    let removed = room.remove_processor("p2").unwrap();
+    assert_eq!(removed.id().as_str(), "p2");
+    assert!(!room.contains("open") && room.processor("p2").is_none());
+    room.remove_processor("p1").unwrap();
+    assert_eq!(room.processors().len(), 0);
+    assert_eq!(room.keys().count(), 1);
+}
+
+#[test]
+fn removing_a_processor_frees_its_id_and_its_label() {
+    let mut room = StreamSystem::new();
+    room.insert_stream("door", TimeIntervalSequence::new("door"))
+        .unwrap();
+    room.add_processor(Processor::new("p1", "closed", !Formula::state("door")))
+        .unwrap();
+    room.add_processor(Processor::new("p2", "open", !Formula::state("closed")))
+        .unwrap();
+    room.remove_processor("p2").unwrap();
+
+    // The formula of `p2`, under another id and output.
+    room.add_processor(Processor::new(
+        "p3",
+        "open again",
+        !Formula::state("closed"),
+    ))
+    .unwrap();
+    // The id `p2`, for another formula and output.
+    room.add_processor(Processor::new("p2", "door copy", Formula::state("door")))
+        .unwrap();
+    let ids: Vec<&str> = room
+        .processors()
+        .map(|processor| processor.id().as_str())
+        .collect();
+    assert_eq!(ids, ["p1", "p2", "p3"]);
 }
 
 #[test]
@@ -378,7 +578,7 @@ fn a_slice_cuts_the_derived_streams_of_the_whole_system() {
         bounds(window.intervals("occupied").unwrap()),
         [(20, 25), (40, 45)]
     );
-    assert_eq!(window.processors(), room.processors());
+    assert!(window.processors().eq(room.processors()));
 }
 
 /// The streams the generator's processors read, empty.
@@ -510,6 +710,7 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
     // holds: a stream is never rewritten in place.
     let motion = Processor::new(
         "motion",
+        "motion",
         Events::Matching(Pattern::new(
             "motion",
             Condition::NotEquals("noise".to_owned()),
@@ -517,11 +718,15 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
     );
     assert_eq!(room.add_processor(motion.clone()), Err(cycle("motion")));
     assert_eq!(
-        room.add_processor(Processor::new("presence", !Formula::state("presence"))),
+        room.add_processor(Processor::new(
+            "presence",
+            "presence",
+            !Formula::state("presence")
+        )),
         Err(cycle("presence"))
     );
     assert_eq!(
-        room.add_processor(Processor::new("fresh", !Formula::state("fresh"))),
+        room.add_processor(Processor::new("fresh", "fresh", !Formula::state("fresh"))),
         Err(cycle("fresh"))
     );
     assert_eq!(room, untouched);
@@ -548,6 +753,7 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
         .unwrap();
     room.add_processor(Processor::new(
         "motion.clean",
+        "motion.clean",
         Events::Matching(Pattern::new(
             "motion",
             Condition::NotEquals("noise".to_owned()),
@@ -555,6 +761,7 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
     ))
     .unwrap();
     room.add_processor(Processor::new(
+        "presence",
         "presence",
         Formula::between(
             Pattern::new("motion.clean", Condition::Equals("start".to_owned())),
@@ -589,7 +796,11 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
 
     // The cleaning processor cannot write into the recorded stream.
     assert!(matches!(
-        room.add_processor(Processor::new("motion", Formula::state("presence"))),
+        room.add_processor(Processor::new(
+            "motion",
+            "motion",
+            Formula::state("presence")
+        )),
         Err(UpdateError::Taken { .. })
     ));
 
@@ -624,6 +835,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
         .unwrap();
     room.add_processor(Processor::new(
         "motion.clean",
+        "motion.clean",
         Events::Matching(Pattern::new(
             "motion",
             Condition::NotEquals("noise".to_owned()),
@@ -631,6 +843,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
     ))
     .unwrap();
     room.add_processor(Processor::new(
+        "presence",
         "presence",
         Formula::between(
             Pattern::new("motion.clean", Condition::Equals("start".to_owned())),
@@ -658,7 +871,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
     room.remove_processor("presence").unwrap();
     room.remove_processor("motion.clean").unwrap();
     assert!(!room.contains("motion.clean") && !room.contains("presence"));
-    assert!(room.processors().is_empty());
+    assert_eq!(room.processors().len(), 0);
     assert_eq!(room.get("motion").cloned(), recorded);
     assert_eq!(instants(&room, "motion"), [10, 12, 25]);
 }
@@ -845,6 +1058,7 @@ fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
     room.insert_stream("lamp", TimeIntervalSequence::new("lamp"))
         .unwrap();
     room.add_processor(Processor::new(
+        "lit door",
         "lit door",
         Formula::state("lamp").and(Formula::state("door")),
     ))

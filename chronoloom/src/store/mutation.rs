@@ -4,7 +4,7 @@
 use crate::sequences::interval::{sort_inputs, TimelineInput};
 use crate::sequences::Extent;
 
-use super::{Key, Member, RecordError, Sequence, Store};
+use super::{Key, RecordError, Sequence, Store};
 use crate::stream_system::update::Pending;
 use crate::stream_system::Update;
 
@@ -16,34 +16,7 @@ impl Store {
         key: impl Into<Key>,
         sequence: impl Into<Sequence>,
     ) -> Option<Sequence> {
-        let member = Member {
-            sequence: sequence.into(),
-            derived: false,
-        };
-
-        self.members
-            .insert(key.into(), member)
-            .map(|replaced| replaced.sequence)
-    }
-
-    /// Add a sequence written by a processor under `key`, as [`insert`] does
-    /// but marking the member as derived.
-    ///
-    /// [`insert`]: Store::insert
-    pub(crate) fn insert_derived(&mut self, key: Key, sequence: Sequence) {
-        let derived = Member {
-            sequence,
-            derived: true,
-        };
-        self.members.insert(key, derived);
-    }
-
-    /// Mark the member under `key` as no longer derived, because its data has
-    /// been recorded into.
-    fn forget_derivation(&mut self, key: &str) {
-        if let Some(member) = self.members.get_mut(key) {
-            member.derived = false;
-        }
+        self.members.insert(key.into(), sequence.into())
     }
 
     /// Replace the attribute of the sequence for `key`, keeping its key and its
@@ -58,17 +31,13 @@ impl Store {
     /// [`set_attribute`]: crate::sequences::TimeIntervalSequence::set_attribute
     /// [`transformation`]: crate::sequences::TimeIntervalSequence::transformation
     pub fn relabel(&mut self, key: &str, attribute: impl Into<String>) -> Result<(), RecordError> {
-        match self.member_mut(key)? {
-            Sequence::TimePoint(points) => points.set_attribute(attribute.into()),
-            Sequence::TimeInterval(timeline) => timeline.set_attribute(attribute),
-        }
-
+        self.member_mut(key)?.set_label(attribute.into());
         Ok(())
     }
 
     /// Take the sequence for `key` out of the system.
     pub fn remove(&mut self, key: &str) -> Option<Sequence> {
-        self.members.remove(key).map(|member| member.sequence)
+        self.members.remove(key)
     }
 
     /// Record every event in `update`, all or nothing.
@@ -124,7 +93,6 @@ impl Store {
                 unreachable!("every push was checked against its sequence above");
             };
             events.record_into(sequence.as_erased_mut());
-            self.forget_derivation(key.as_str());
         }
         for (key, inputs) in timelines {
             let Sequence::TimeInterval(timeline) =
@@ -133,7 +101,6 @@ impl Store {
                 unreachable!("every push was checked against its sequence above");
             };
             timeline.add_inputs(inputs);
-            self.forget_derivation(key.as_str());
         }
 
         Ok(())
@@ -143,7 +110,7 @@ impl Store {
     fn check(&self, key: &str, pending: &Pending) -> Result<(), RecordError> {
         let member = self.members.get(key).ok_or_else(|| unknown(key))?;
 
-        match (&member.sequence, pending) {
+        match (member, pending) {
             (Sequence::TimePoint(points), Pending::Points(events)) => {
                 if events.fits(&*points.0) {
                     Ok(())
@@ -162,10 +129,7 @@ impl Store {
 
     /// The sequence for `key`, for recording into.
     fn member_mut(&mut self, key: &str) -> Result<&mut Sequence, RecordError> {
-        self.members
-            .get_mut(key)
-            .map(|member| &mut member.sequence)
-            .ok_or_else(|| unknown(key))
+        self.members.get_mut(key).ok_or_else(|| unknown(key))
     }
 }
 
@@ -186,7 +150,7 @@ impl Store {
     /// data outside it.
     pub fn observe(&mut self, extent: &Extent) {
         for member in self.members.values_mut() {
-            match &mut member.sequence {
+            match member {
                 Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
                 Sequence::TimeInterval(timeline) => timeline.observe(extent),
             }

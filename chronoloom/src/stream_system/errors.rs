@@ -3,6 +3,7 @@
 use core::fmt;
 
 use crate::processing::ProcessError;
+use crate::processor::ProcessorId;
 use crate::store::{Key, RecordError};
 
 /// Why a change to a [`StreamSystem`] was refused. Nothing changed in any
@@ -16,8 +17,8 @@ pub enum UpdateError {
     Record(RecordError),
     /// Evaluating a processor failed.
     Process {
-        /// The output key of the processor.
-        processor: Key,
+        /// The id of the processor.
+        processor: ProcessorId,
         /// What went wrong.
         error: ProcessError,
     },
@@ -31,17 +32,32 @@ pub enum UpdateError {
         /// The key in use.
         key: Key,
     },
+    /// The system already holds a processor with the id.
+    ProcessorTaken {
+        /// The id in use.
+        id: ProcessorId,
+    },
+    /// Another processor has the same formula, so its derived stream already
+    /// has the label: labels of derived streams are unique. Two formulas that
+    /// read the same when written out are the same label, such as `occurs` of
+    /// one pattern over `i64` and over `f64` values.
+    LabelTaken {
+        /// The label, the formula written out.
+        label: String,
+        /// The id of the processor whose derived stream has it.
+        by: ProcessorId,
+    },
     /// The key is read by a processor, so it cannot be removed.
     Read {
         /// The key that is read.
         key: Key,
-        /// The output key of a processor that reads it.
-        by: Key,
+        /// The id of a processor that reads it.
+        by: ProcessorId,
     },
-    /// No processor produces the key.
+    /// The system holds no processor with the id.
     UnknownProcessor {
-        /// The key asked for.
-        key: Key,
+        /// The id asked for.
+        id: ProcessorId,
     },
 }
 
@@ -50,16 +66,21 @@ impl fmt::Display for UpdateError {
         match self {
             Self::Record(error) => write!(f, "{error}"),
             Self::Process { processor, error } => {
-                write!(f, "the processor of `{processor}` failed: {error}")
+                write!(f, "the processor `{processor}` failed: {error}")
             }
             Self::Derived { key } => {
                 write!(f, "`{key}` is a derived stream, which is read-only")
             }
             Self::Taken { key } => write!(f, "`{key}` is already in use in the system"),
-            Self::Read { key, by } => {
-                write!(f, "`{key}` is read by the processor of `{by}`")
+            Self::ProcessorTaken { id } => {
+                write!(f, "the system already holds a processor `{id}`")
             }
-            Self::UnknownProcessor { key } => write!(f, "no processor produces `{key}`"),
+            Self::LabelTaken { label, by } => write!(
+                f,
+                "the derived stream of the processor `{by}` already has the label `{label}`"
+            ),
+            Self::Read { key, by } => write!(f, "`{key}` is read by the processor `{by}`"),
+            Self::UnknownProcessor { id } => write!(f, "the system holds no processor `{id}`"),
         }
     }
 }

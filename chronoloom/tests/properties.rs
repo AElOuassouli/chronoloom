@@ -604,7 +604,7 @@ fn formula(random: &mut Random, world: &World, depth: u32) -> (Formula, Knowledg
 fn evaluate(formula: &Formula, world: &World) -> TimeIntervalSequence {
     let mut system = world.system.clone();
     system
-        .add_processor(Processor::new("evaluated", formula.clone()))
+        .add_processor(Processor::new("evaluated", "evaluated", formula.clone()))
         .expect("a random formula reads only members of its world");
     system
         .intervals("evaluated")

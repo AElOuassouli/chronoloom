@@ -1,4 +1,4 @@
-//! A [`Processor`] as a document: its output key, its declared inputs in key
+//! A [`Processor`] as a document: its id, its output key, its declared inputs in key
 //! order, and its formula.
 
 use std::collections::BTreeSet;
@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::processing::{Input, Recipe};
-use crate::processor::Processor;
+use crate::processor::{Processor, ProcessorId};
 use crate::store::Key;
 
 use super::{Document, Format};
@@ -19,6 +19,7 @@ struct InputRef<'a> {
 
 #[derive(Serialize)]
 pub(super) struct ProcessorBodyRef<'a> {
+    id: &'a ProcessorId,
     output: &'a Key,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     inputs: Vec<InputRef<'a>>,
@@ -33,6 +34,7 @@ struct InputBody {
 
 #[derive(Deserialize)]
 pub(super) struct ProcessorBody {
+    id: ProcessorId,
     output: Key,
     #[serde(default)]
     inputs: Vec<InputBody>,
@@ -42,6 +44,7 @@ pub(super) struct ProcessorBody {
 impl<'a> ProcessorBodyRef<'a> {
     pub(super) fn of(processor: &'a Processor) -> Self {
         Self {
+            id: processor.id(),
             output: processor.output(),
             inputs: processor
                 .declared_inputs()
@@ -57,7 +60,7 @@ impl ProcessorBody {
     /// The processor, checked as [`Processor::check`] does.
     pub(super) fn build(self) -> Result<Processor, String> {
         let mut declared = BTreeSet::new();
-        let mut processor = Processor::new(self.output, self.formula);
+        let mut processor = Processor::new(self.id, self.output, self.formula);
         for InputBody { key, input } in self.inputs {
             if !declared.insert(key.clone()) {
                 return Err(format!(

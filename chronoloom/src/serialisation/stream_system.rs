@@ -108,7 +108,7 @@ impl Serialize for StreamSystem {
             body: SystemBodyRef {
                 mode: "batch",
                 streams,
-                processors: self.processors().iter().map(ProcessorBodyRef::of).collect(),
+                processors: self.processors().map(ProcessorBodyRef::of).collect(),
             },
         }
         .serialize(serializer)
@@ -223,10 +223,10 @@ impl<'de> Deserialize<'de> for StreamSystem {
 
         for processor in body.processors {
             let processor: Processor = processor.build().map_err(de::Error::custom)?;
-            let output = processor.output().clone();
-            system.add_processor(processor).map_err(|error| {
-                de::Error::custom(format_args!("processor `{output}`: {error}"))
-            })?;
+            let id = processor.id().clone();
+            system
+                .add_processor(processor)
+                .map_err(|error| de::Error::custom(format_args!("processor `{id}`: {error}")))?;
         }
 
         Ok(system)

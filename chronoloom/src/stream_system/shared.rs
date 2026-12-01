@@ -1,4 +1,4 @@
-//! What a stream system offers besides changes: reading, the list of
+//! What a stream system offers besides changes: reading, the
 //! processors, and evaluating the processors a change affects.
 
 use std::collections::BTreeSet;
@@ -8,9 +8,9 @@ use crate::primitives::Timestamp;
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
 use crate::store::{Key, Sequence, Store};
 
-use crate::processor::Processor;
+use crate::processor::{Processor, ProcessorId};
 
-use super::pipeline::Pipeline;
+use super::order::{producer, readers, Processors};
 use super::{Report, StreamSystem, UpdateError};
 
 impl StreamSystem {
@@ -69,20 +69,22 @@ impl StreamSystem {
             .filter(|key| self.is_derived(key.as_str()))
     }
 
-    /// Whether `key` is a derived stream.
+    /// Whether `key` is a derived stream: the output of a processor.
     #[must_use]
     pub fn is_derived(&self, key: &str) -> bool {
-        let key = Key::from(key);
-        self.members.is_derived(key.as_str()) && self.pipeline.producer(&key).is_some()
+        self.producer(key).is_some()
     }
 
     /// The processor that produces the derived stream under `key`.
     #[must_use]
     pub fn producer(&self, key: &str) -> Option<&Processor> {
-        if !self.members.is_derived(key) {
-            return None;
-        }
-        self.pipeline.producer(&Key::from(key))
+        producer(&self.processors, key)
+    }
+
+    /// The processor `id`.
+    #[must_use]
+    pub fn processor(&self, id: &str) -> Option<&Processor> {
+        self.processors.get(id)
     }
 
     /// The streams and derived streams together, as a store.
@@ -90,10 +92,10 @@ impl StreamSystem {
         &self.members
     }
 
-    /// The processors, in the order they are evaluated in.
-    #[must_use]
-    pub fn processors(&self) -> &[Processor] {
-        self.pipeline.processors()
+    /// The processors, in the order they are evaluated in: each after the
+    /// processors whose outputs it reads, and otherwise by id.
+    pub fn processors(&self) -> impl ExactSizeIterator<Item = &Processor> {
+        self.order.iter().map(|id| &self.processors[id])
     }
 
     /// The system cut to `range`: every stream and every
@@ -108,27 +110,29 @@ impl StreamSystem {
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
         Self {
             members: self.members.slice(bounds),
-            pipeline: self.pipeline.clone(),
+            processors: self.processors.clone(),
+            order: self.order.clone(),
         }
     }
 
     /// Refuse to write into `key` if it is derived or a processor's output.
     pub(super) fn writable(&self, key: &Key) -> Result<(), UpdateError> {
-        if self.pipeline.producer(key).is_some() || self.is_derived(key.as_str()) {
+        if self.is_derived(key.as_str()) {
             return Err(UpdateError::Derived { key: key.clone() });
         }
         Ok(())
     }
 
-    /// The output key of a processor that reads `key`, if any does.
-    pub(super) fn reader_of(&self, key: &Key) -> Option<&Key> {
-        self.pipeline.reader_of(key)
+    /// A processor that reads `key`, the first by id, if any does.
+    pub(super) fn reader_of<'a>(&'a self, key: &'a str) -> Option<&'a Processor> {
+        readers(&self.processors, key).next()
     }
 }
 
-/// Evaluate again the processors of `pipeline` at `indices`, in list order.
-/// Each processor's output in `members` replaces the one it wrote before.
-/// Returns the derived streams whose content changed.
+/// Evaluate again the processors `ids` of `processors`, in that order, which
+/// is the evaluation order. Each processor's output in `members` replaces the
+/// one it wrote before, labelled with its formula written out. Returns the
+/// derived streams whose content changed.
 ///
 /// With `updated`, the keys of the streams that were just changed, a processor
 /// runs only if one of its inputs is among them or is a stream a processor
@@ -136,15 +140,15 @@ impl StreamSystem {
 ///
 /// On an error, `members` may be half updated: callers work on a copy.
 pub(super) fn evaluate(
-    pipeline: &Pipeline,
-    indices: &[usize],
+    processors: &Processors,
+    ids: &[ProcessorId],
     members: &mut Store,
     updated: Option<&BTreeSet<Key>>,
 ) -> Result<Report, UpdateError> {
     let mut report = Report::default();
 
-    for &index in indices {
-        let processor = &pipeline.processors()[index];
+    for id in ids {
+        let processor = &processors[id];
         let output = processor.output();
         if let Some(updated) = updated {
             let moved = |key: &Key| updated.contains(key) || report.changed.contains(key);
@@ -154,16 +158,17 @@ pub(super) fn evaluate(
         }
         report.evaluated.insert(output.clone());
         let failed = |error| UpdateError::Process {
-            processor: output.clone(),
+            processor: id.clone(),
             error,
         };
 
-        let sequence = processor.run(members).map_err(failed)?;
+        let mut sequence = processor.run(members).map_err(failed)?;
+        sequence.set_label(processor.recipe().to_string());
         if members.get(output.as_str()) != Some(&sequence) {
             report.changed.insert(output.clone());
         }
 
-        members.insert_derived(output.clone(), sequence);
+        members.insert(output.clone(), sequence);
     }
 
     Ok(report)

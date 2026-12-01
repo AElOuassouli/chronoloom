@@ -293,8 +293,9 @@ extent; `covers_same` does not.
 Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline does not happen on the sequence types, which hold
 data, extent and the set algebra and nothing else. It goes through a
-`Processor`, one recipe: a formula filed under the key of the one output it
-produces, evaluated by a `StreamSystem` (see Batch mode). A `Formula` is
+`Processor`, one recipe: an id of its own (a `ProcessorId`), a formula, and the
+key of the one output it produces, evaluated by a `StreamSystem` (see Batch
+mode). `Processor::new(id, output, formula)` builds one. A `Formula` is
 data: it can be compared, printed, evaluated against any stream system and
 later stored. `Processor::evaluate` gives the output over a system once,
 without storing it, and `add_processor` keeps it up to date. It reads points
@@ -323,9 +324,11 @@ let present = Formula::between(
 );
 
 // The system evaluates the processor and keeps its output up to date.
-room.add_processor(Processor::new("present", present)).unwrap();
+room.add_processor(Processor::new("presence-detector", "present", present)).unwrap();
 assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 assert!(room.is_derived("present"));
+// The processor is found by its id.
+assert_eq!(room.processor("presence-detector").unwrap().output().as_str(), "present");
 ```
 
 A processor can also be evaluated once, over a system, without adding it:
@@ -345,7 +348,7 @@ let present = Formula::between(
     Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 );
 
-let sequence = Processor::new("present", present).evaluate(&room).unwrap();
+let sequence = Processor::new("present", "present", present).evaluate(&room).unwrap();
 assert_eq!(sequence.as_time_interval().unwrap()[0].bounds(), (10, 25));
 assert!(!room.contains("present"));
 ```
@@ -372,8 +375,8 @@ let mild = Formula::while_matching(Pattern::new(
     "temperature",
     Condition::Within { low: 5.0, high: 8.0 },
 ));
-room.add_processor(Processor::new("hot", hot)).unwrap();
-room.add_processor(Processor::new("mild", mild)).unwrap();
+room.add_processor(Processor::new("hot", "hot", hot)).unwrap();
+room.add_processor(Processor::new("mild", "mild", mild)).unwrap();
 
 assert_eq!(room.intervals("hot").unwrap()[0].bounds(), (10, 30));
 assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
@@ -410,7 +413,7 @@ room.insert_stream("door", TimePointSequence::from_events("door", vec![
 
 // Recently opened: three ticks from each opening, merged where they overlap.
 let recent = Formula::hold(Pattern::new("door", Condition::Equals("open".to_owned())), 3);
-room.add_processor(Processor::new("recent", recent)).unwrap();
+room.add_processor(Processor::new("recent", "recent", recent)).unwrap();
 let spans: Vec<(i64, i64)> = room.intervals("recent").unwrap()
     .iter().map(|span| span.bounds()).collect();
 assert_eq!(spans, [(10, 15), (30, 33)]);
@@ -418,8 +421,16 @@ assert_eq!(spans, [(10, 15), (30, 33)]);
 
 A formula may name the key of the output of another processor, and then reads
 that output. A processor reads only what the system already holds, so the
-processors are added in the order they depend on each other. A formula reading
-its own output is `ProcessError::Cycle`.
+processors are added in the order they depend on each other. The system
+evaluates them in an order computed from what they read, each after the
+processors whose outputs it reads and otherwise by id, and `processors()` lists
+them in it. A formula reading its own output is `ProcessError::Cycle`.
+
+The label of a derived stream is its processor's formula written out, and
+labels are unique among derived streams: a processor whose formula another
+processor already has is refused (`UpdateError::LabelTaken`), as is an id the
+system already holds (`UpdateError::ProcessorTaken`). `remove_processor` takes
+a processor out by its id.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -435,19 +446,22 @@ room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
 ])).unwrap();
 
-room.add_processor(Processor::new("present", Formula::between(
+room.add_processor(Processor::new("present", "present", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
     Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 ))).unwrap();
 // Reads the output `present`, which the system holds by now.
 room.add_processor(Processor::new(
     "occupied",
+    "occupied",
     Formula::state("present").or(Formula::state("door")),
 )).unwrap();
 assert_eq!(room.intervals("occupied").unwrap().len(), 2);
+// A derived stream is labelled with its formula.
+assert_eq!(room.get("occupied").unwrap().label(), "present ∨ door");
 
 // A formula reading its own output is a cycle.
-let rewriting = Processor::new("loop", Formula::state("loop"));
+let rewriting = Processor::new("loop", "loop", Formula::state("loop"));
 assert!(rewriting.check().is_err());
 assert!(StreamSystem::new().add_processor(rewriting).is_err());
 ```
@@ -464,7 +478,7 @@ use chronoloom::{Formula, Processor, StreamSystem, TimeIntervalSequence, Update}
 
 let mut room = StreamSystem::new();
 room.insert_stream("door", TimeIntervalSequence::new("door")).unwrap();
-room.add_processor(Processor::new("closed", !Formula::state("door"))).unwrap();
+room.add_processor(Processor::new("closed", "closed", !Formula::state("door"))).unwrap();
 
 let mut opened = Update::new();
 opened.starts("door", [10]);
@@ -507,8 +521,8 @@ room.insert_stream("count", TimePointSequence::from_events("count", vec![
 
 // Busy while the last count is above five, trusted for 30 ticks after it.
 let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-room.add_processor(Processor::new("busy", busy)).unwrap();
-room.add_processor(Processor::new("steps", Events::changes("count"))).unwrap();
+room.add_processor(Processor::new("busy", "busy", busy)).unwrap();
+room.add_processor(Processor::new("steps", "steps", Events::changes("count"))).unwrap();
 
 let busy = room.intervals("busy").unwrap();
 assert_eq!(busy[0].bounds(), (10, 50));
@@ -534,7 +548,7 @@ declaration. A processor with no declarations behaves as before.
 use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Formula, Input, Kind, TimePointSequence};
 
-let processor = Processor::new("open", Formula::state("door").or(Formula::state("shut")))
+let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
     .with_input("door", Input::Timeline)
     .with_input("temperature", Input::Points(Kind::Float));
 
@@ -577,7 +591,7 @@ let motion = TimePointSequence::from_events("motion", vec![
 
 let mut room = StreamSystem::new();
 room.insert_stream("motion", motion).unwrap();
-room.add_processor(Processor::new("presence", Formula::between(
+room.add_processor(Processor::new("presence", "presence", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
     Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 ))).unwrap();
@@ -611,6 +625,7 @@ let mut room = StreamSystem::new();
 room.insert_stream("motion", TimePointSequence::<String>::new("motion")).unwrap();
 room.add_processor(Processor::new(
     "motion.clean",
+    "motion.clean",
     Events::Matching(Pattern::new("motion", Condition::NotEquals("noise".to_owned()))),
 )).unwrap();
 
@@ -625,7 +640,7 @@ assert_eq!(room.points::<String>("motion.clean").unwrap().len(), 1);
 ## Batch mode
 
 A `StreamSystem` puts the pieces above together: it holds the streams of a
-subject and a list of processors, and keeps what the processors derive up to
+subject and its processors, by id, and keeps what the processors derive up to
 date as data arrives. Each `Processor` has the inputs it
 reads, which are the keys its formula reads (`with_input` declares what one must
 be), and the one output it produces.
@@ -635,8 +650,8 @@ spans, starts and ends by stream key recorded all or nothing, evaluates again th
 that read what it changed, directly or through the output of a processor that
 changed, and no others; the `Report` it returns names the derived streams that changed and
 the outputs evaluated again. A processor reads only what the system already
-holds, and what a processor reads cannot be removed, so the list is always in an
-order the system can evaluate.
+holds, and what a processor reads cannot be removed, so the processors always
+have an order the system can evaluate them in.
 
 ```rust
 use chronoloom::{Processor, StreamSystem, Update};
@@ -649,11 +664,12 @@ room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
 ])).unwrap();
 
-room.add_processor(Processor::new("presence", Formula::between(
+room.add_processor(Processor::new("presence", "presence", Formula::between(
     Pattern::new("motion", Condition::Equals("start".to_owned())),
     Pattern::new("motion", Condition::Equals("end".to_owned())),
 ))).unwrap();
 room.add_processor(Processor::new(
+    "occupied",
     "occupied",
     Formula::state("presence").or(Formula::state("door")),
 )).unwrap();
@@ -675,11 +691,11 @@ implements `Serialize` and `Deserialize`, for any self-describing format. The
 examples use JSON, and need the feature, so they are marked `ignore` here and
 run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
-documents that start with a format version, `{ "format": 1, .. }`; what is nested
+documents that start with a format version, `{ "format": 2, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
-A system is saved as its recorded streams (key and data) and its processors,
-with `"mode": "batch"`. The derived streams are not saved: loading adds the
-processors in order, which evaluates them again over the saved streams. A `slice` of a system holds derived streams that are not what the processors
+A system is saved as its recorded streams (key and data) and its processors
+(each with its `id`), with `"mode": "batch"`. The derived streams are not
+saved: loading adds the processors in evaluation order, which evaluates them again over the saved streams. A `slice` of a system holds derived streams that are not what the processors
 give over its own streams, so it loads with different derived streams. A
 processor that fails over the streams is an error of the load.
 
@@ -695,6 +711,7 @@ system.insert_stream("count", TimePointSequence::from_events("count", vec![
 ]))?;
 system.add_processor(Processor::new(
     "busy",
+    "busy",
     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 ))?;
 
@@ -706,6 +723,7 @@ assert_eq!(loaded, system);
 // A processor is a document of its own, and a loaded one has been checked.
 let processor = Processor::new(
     "busy",
+    "busy",
     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 );
 let rules = serde_json::to_string(&processor)?;
@@ -713,7 +731,7 @@ let rules: Processor = serde_json::from_str(&rules)?;
 assert_eq!(rules, processor);
 
 // A reader refuses any format version it does not know.
-let future = saved.replacen(r#""format":1"#, r#""format":2"#, 1);
+let future = saved.replacen(r#""format":2"#, r#""format":3"#, 1);
 assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -745,7 +763,7 @@ the processor document for editors and servers.
 use chronoloom::serialisation::processor_json_schema;
 use chronoloom::{Formula, Input, Kind, Processor};
 
-let processor = Processor::new("open", Formula::state("door").or(Formula::state("shut")))
+let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
     .with_input("door", Input::Timeline)
     .with_input("temperature", Input::Points(Kind::Float));
 
@@ -754,7 +772,7 @@ assert_eq!(processor.validate().unwrap_err().len(), 1);
 
 // The schema describes the document that is saved, `inputs` included.
 let schema = processor_json_schema();
-assert_eq!(schema["properties"]["format"]["const"], 1);
+assert_eq!(schema["properties"]["format"]["const"], 2);
 assert!(schema["properties"]["inputs"].is_object());
 ```
 

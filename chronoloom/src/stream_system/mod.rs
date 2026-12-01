@@ -4,7 +4,7 @@
 
 mod batch;
 mod errors;
-mod pipeline;
+mod order;
 mod report;
 mod shared;
 mod system;

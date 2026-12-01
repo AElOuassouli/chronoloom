@@ -23,17 +23,10 @@ impl Store {
         self.members.contains_key(key)
     }
 
-    /// Whether a processor wrote the member under `key` and nothing has been
-    /// recorded into it since.
-    #[must_use]
-    pub(crate) fn is_derived(&self, key: &str) -> bool {
-        self.members.get(key).is_some_and(|member| member.derived)
-    }
-
     /// The sequence for `key`, of whichever shape.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Sequence> {
-        self.members.get(key).map(|member| &member.sequence)
+        self.members.get(key)
     }
 
     /// The point sequence for `key`, if there is one and its events carry

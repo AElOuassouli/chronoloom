@@ -85,14 +85,14 @@ fn a_timeline_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&up).unwrap(),
         json!({
-            "format": 1,
+            "format": 2,
             "attribute": {"name": "up"},
             "transformation": [0, 0],
             "observed": [[0, 40]],
             "spans": [[0, 10], [20, 30]]
         })
     );
-    assert_eq!(FORMAT_VERSION, 1);
+    assert_eq!(FORMAT_VERSION, 2);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 fn a_null_end_and_the_end_of_time_both_load_as_open() {
     for end in [json!(null), json!(i64::MAX)] {
         let timeline: TimeIntervalSequence = load(&json!({
-            "format": 1, "attribute": {"name": "up"}, "spans": [[0, 5], [8, end]]
+            "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, end]]
         }))
         .unwrap();
         assert_eq!(timeline[1].end(), None);
@@ -124,7 +124,7 @@ fn a_null_end_and_the_end_of_time_both_load_as_open() {
     }
 
     let message = refusal::<TimeIntervalSequence>(&json!({
-        "format": 1, "attribute": {"name": "up"}, "spans": [[i64::MAX, null]]
+        "format": 2, "attribute": {"name": "up"}, "spans": [[i64::MAX, null]]
     }));
     assert!(message.contains("strictly after"), "{message}");
 }
@@ -133,7 +133,7 @@ fn a_null_end_and_the_end_of_time_both_load_as_open() {
 fn spans_after_an_open_span_load_merged_into_it() {
     for spans in [json!([[0, null], [5, null]]), json!([[0, null], [10, 20]])] {
         let timeline: TimeIntervalSequence = load(&json!({
-            "format": 1, "attribute": {"name": "up"}, "spans": spans
+            "format": 2, "attribute": {"name": "up"}, "spans": spans
         }))
         .unwrap();
         assert_eq!(bounds(&timeline), [(0, i64::MAX)]);
@@ -169,7 +169,7 @@ fn an_open_span_cut_by_its_extent_is_saved_closed() {
 #[test]
 fn spans_and_extents_that_are_not_normalized_are_normalized() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 1,
+        "format": 2,
         "attribute": {"name": "up"},
         "observed": [[20, 40], [0, 25]],
         "spans": [[20, 30], [0, 5], [5, 9], [7, 12]]
@@ -184,7 +184,7 @@ fn spans_and_extents_that_are_not_normalized_are_normalized() {
 #[test]
 fn events_are_sorted_keeping_the_order_of_ties() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 1,
+        "format": 2,
         "attribute": {"name": "readings"},
         "events": [
             {"timestamp": 9, "value": 0},
@@ -209,7 +209,7 @@ fn events_are_sorted_keeping_the_order_of_ties() {
 #[test]
 fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 1,
+        "format": 2,
         "attribute": {"name": "readings"},
         "observed": [[0, 10]],
         "events": [{"timestamp": i64::MAX, "value": 1}]
@@ -222,10 +222,10 @@ fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
 #[test]
 fn sequences_refuse_data_outside_their_extent() {
     let timeline = refusal::<TimeIntervalSequence>(&json!({
-        "format": 1, "attribute": {"name": "up"}, "observed": [[0, 10]], "spans": [[5, 12]]
+        "format": 2, "attribute": {"name": "up"}, "observed": [[0, 10]], "spans": [[5, 12]]
     }));
     let points = refusal::<TimePointSequence<i64>>(&json!({
-        "format": 1, "attribute": {"name": "p"}, "observed": [[0, 10]],
+        "format": 2, "attribute": {"name": "p"}, "observed": [[0, 10]],
         "events": [{"timestamp": 10, "value": 1}]
     }));
 
@@ -240,7 +240,7 @@ fn sequences_refuse_data_outside_their_extent() {
 fn a_span_that_ends_before_it_starts_is_refused() {
     for pair in [json!([5, 5]), json!([9, 2])] {
         let message = refusal::<TimeIntervalSequence>(&json!({
-            "format": 1, "attribute": {"name": "up"}, "spans": [pair]
+            "format": 2, "attribute": {"name": "up"}, "spans": [pair]
         }));
         assert!(message.contains("strictly after"), "{message}");
     }
@@ -257,7 +257,7 @@ fn a_span_that_ends_before_it_starts_is_refused() {
 fn every_document_refuses_another_format_version() {
     let documents = [
         (
-            json!({"format": 2, "attribute": {"name": "up"}, "spans": []}),
+            json!({"format": 3, "attribute": {"name": "up"}, "spans": []}),
             "interval",
         ),
         (
@@ -268,7 +268,7 @@ fn every_document_refuses_another_format_version() {
             json!({"format": 7, "mode": "batch", "streams": []}),
             "system",
         ),
-        (json!({"format": 2, "outputs": []}), "processor"),
+        (json!({"format": 3, "outputs": []}), "processor"),
     ];
 
     for (document, kind) in documents {
@@ -345,16 +345,20 @@ fn full_system(random: &mut Random) -> StreamSystem {
     if random.chance(2, 3) {
         let kept = Events::Matching(Pattern::new("count", Condition::Less(3_i64)));
         system
-            .add_processor(Processor::new("count.kept", kept))
+            .add_processor(Processor::new("count.kept", "count.kept", kept))
             .unwrap();
     }
     if random.chance(2, 3) {
         let busy = Formula::state("up").or(Formula::state("shifted"));
-        system.add_processor(Processor::new("busy", busy)).unwrap();
+        system
+            .add_processor(Processor::new("busy", "busy", busy))
+            .unwrap();
     }
     if random.chance(2, 3) {
         let busy = Formula::occurs(Pattern::new("count", Condition::Greater(1_i64)));
-        system.add_processor(Processor::new("high", busy)).unwrap();
+        system
+            .add_processor(Processor::new("high", "high", busy))
+            .unwrap();
     }
     if random.chance(2, 3) {
         let inside = Formula::between(
@@ -362,7 +366,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
             Pattern::new("log", Condition::Equals("line 2".to_owned())),
         );
         system
-            .add_processor(Processor::new("present", inside))
+            .add_processor(Processor::new("present", "present", inside))
             .unwrap();
     }
 
@@ -372,7 +376,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
             Condition::NotEquals("line 0".to_owned()),
         ));
         system
-            .add_processor(Processor::new("log.kept", kept))
+            .add_processor(Processor::new("log.kept", "log.kept", kept))
             .unwrap();
     }
 
@@ -434,6 +438,7 @@ fn a_slice_loads_with_the_derived_streams_of_its_own_streams() {
     system
         .add_processor(Processor::new(
             "presence",
+            "presence",
             Formula::between(
                 Pattern::new("motion", Condition::Equals("start".to_owned())),
                 Pattern::new("motion", Condition::Equals("end".to_owned())),
@@ -451,7 +456,7 @@ fn a_slice_loads_with_the_derived_streams_of_its_own_streams() {
     let loaded = round_trip(&slice);
     assert_ne!(loaded, slice);
     assert_eq!(loaded.get("motion"), slice.get("motion"));
-    assert_eq!(loaded.processors(), slice.processors());
+    assert!(loaded.processors().eq(slice.processors()));
     assert!(loaded.intervals("presence").unwrap().is_empty());
     assert_eq!(round_trip(&loaded), loaded);
 }
@@ -501,7 +506,7 @@ fn a_system_document_has_a_stable_shape() {
             TimeIntervalSequence::from_spans("up", vec![span(0, 5)]),
         )
         .unwrap();
-    let processor = Processor::new("again", Formula::state("up"));
+    let processor = Processor::new("again", "again", Formula::state("up"));
     system.add_processor(processor.clone()).unwrap();
 
     let mut rules = serde_json::to_value(&processor).unwrap();
@@ -511,7 +516,7 @@ fn a_system_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&system).unwrap(),
         json!({
-            "format": 1,
+            "format": 2,
             "mode": "batch",
             "streams": [
                 {
@@ -555,7 +560,7 @@ fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() 
         Condition::NotEquals("noise".to_owned()),
     ));
     system
-        .add_processor(Processor::new("motion.clean", clean))
+        .add_processor(Processor::new("motion.clean", "motion.clean", clean))
         .unwrap();
 
     // Only the recorded stream is saved, noise included.
@@ -585,12 +590,12 @@ fn points(kind: &str, events: Json) -> Json {
 }
 
 fn system_of(streams: Vec<Json>, processors: Vec<Json>) -> Json {
-    json!({"format": 1, "mode": "batch", "streams": streams, "processors": processors})
+    json!({"format": 2, "mode": "batch", "streams": streams, "processors": processors})
 }
 
-/// The body of a processor in a system document.
+/// The body of a processor in a system document, its id its output.
 fn rules(output: &str, formula: Json) -> Json {
-    json!({"output": output, "formula": formula})
+    json!({"id": output, "output": output, "formula": formula})
 }
 
 #[test]
@@ -655,10 +660,10 @@ fn a_key_that_appears_twice_is_refused() {
 
 #[test]
 fn only_a_batch_document_loads() {
-    let live = json!({"format": 1, "mode": "live", "streams": []});
+    let live = json!({"format": 2, "mode": "live", "streams": []});
     assert!(refusal::<StreamSystem>(&live).contains("mode"));
 
-    let without = json!({"format": 1, "streams": []});
+    let without = json!({"format": 2, "streams": []});
     assert!(refusal::<StreamSystem>(&without).contains("mode"));
 }
 
@@ -670,7 +675,7 @@ fn an_old_live_checkpoint_is_refused_for_its_mode() {
     );
     counted["frontier"] = json!(10);
     let checkpoint = json!({
-        "format": 1,
+        "format": 2,
         "mode": "live",
         "from": 0,
         "metadata": {},
@@ -737,13 +742,99 @@ fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
 
     // A processor that fails its own check.
     let invalid = system_of(
-        streams,
+        streams.clone(),
         vec![
-            json!({"output": "out", "formula": {"state": {"state": "up"}},
+            json!({"id": "out", "output": "out", "formula": {"state": {"state": "up"}},
             "inputs": [{"key": "up", "input": "timeline"}, {"key": "up", "input": "timeline"}]}),
         ],
     );
     assert!(refusal::<StreamSystem>(&invalid).contains("twice"));
+
+    // Two processors under one id, and two of one formula.
+    let same_id = system_of(
+        streams.clone(),
+        vec![
+            json!({"id": "p", "output": "first", "formula": {"state": {"state": "up"}}}),
+            json!({"id": "p", "output": "second", "formula": {"state": {"not": {"state": "up"}}}}),
+        ],
+    );
+    let message = refusal::<StreamSystem>(&same_id);
+    assert!(message.contains("processor `p`"), "{message}");
+    let same_label = system_of(
+        streams,
+        vec![
+            rules("first", json!({"state": {"state": "up"}})),
+            rules("second", json!({"state": {"state": "up"}})),
+        ],
+    );
+    let message = refusal::<StreamSystem>(&same_label);
+    assert!(message.contains("label"), "{message}");
+}
+
+#[test]
+fn processor_ids_round_trip_and_a_format_1_document_is_refused() {
+    let mut system = StreamSystem::new();
+    system
+        .insert_stream(
+            "up",
+            TimeIntervalSequence::from_spans("up", vec![span(0, 5)]),
+        )
+        .unwrap();
+    // The id that sorts first reads the output of the one that sorts last.
+    system
+        .add_processor(Processor::new("z-source", "down", !Formula::state("up")))
+        .unwrap();
+    system
+        .add_processor(Processor::new("a-reader", "again", Formula::state("down")))
+        .unwrap();
+
+    let document = serde_json::to_value(&system).unwrap();
+    assert_eq!(document["format"], 2);
+    let ids: Vec<&Json> = document["processors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|processor| &processor["id"])
+        .collect();
+    assert_eq!(ids, [&json!("z-source"), &json!("a-reader")]);
+
+    let loaded: StreamSystem = round_trip(&system);
+    assert_eq!(loaded, system);
+    assert_eq!(
+        loaded
+            .processor("a-reader")
+            .map(|processor| processor.output().as_str()),
+        Some("again")
+    );
+    assert_eq!(loaded.get("again").unwrap().label(), "down");
+
+    let mut old = document;
+    old["format"] = json!(1);
+    let message = refusal::<StreamSystem>(&old);
+    assert!(
+        message.contains("unsupported format version 1"),
+        "{message}"
+    );
+    // A format 2 document without an id, alone or in a system.
+    let formula = json!({"state": {"state": "up"}});
+    let message =
+        refusal::<Processor>(&json!({"format": 2, "output": "o", "formula": formula.clone()}));
+    assert!(message.contains("`id`"), "{message}");
+    let message = refusal::<StreamSystem>(&json!({
+        "format": 2,
+        "mode": "batch",
+        "streams": [],
+        "processors": [{"output": "o", "formula": formula}],
+    }));
+    assert!(message.contains("`id`"), "{message}");
+
+    let mut old = serde_json::to_value(system.processor("a-reader").unwrap()).unwrap();
+    old["format"] = json!(1);
+    let message = refusal::<Processor>(&old);
+    assert!(
+        message.contains("unsupported format version 1"),
+        "{message}"
+    );
 }
 
 // ------------------------------------------------------------ processors
@@ -850,7 +941,7 @@ fn derive(processor: &Processor, world: &StreamSystem) -> Result<Sequence, Strin
 #[test]
 fn random_processors_round_trip_and_evaluate_identically() {
     for_each_seed(property_cases(), |random, _| {
-        let processor = Processor::new("o0", formula(random, 3));
+        let processor = Processor::new("o0", "o0", formula(random, 3));
         let loaded = round_trip(&processor);
         let world = world(random);
 
@@ -867,15 +958,17 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
     for (index, pattern) in patterns.iter().enumerate() {
         processors.push(Processor::new(
             format!("occurs {index}"),
+            format!("occurs {index}"),
             Formula::occurs(pattern.clone()),
         ));
     }
     processors.extend([
         Processor::new(
             "matching",
+            "matching",
             chronoloom::Events::Matching(patterns[0].clone()),
         ),
-        Processor::new("changes", chronoloom::Events::changes("i")),
+        Processor::new("changes", "changes", chronoloom::Events::changes("i")),
     ]);
 
     processors
@@ -914,6 +1007,7 @@ fn every_pattern_type_and_output_kind_round_trips() {
 #[test]
 fn a_processor_document_has_a_stable_shape() {
     let processor = Processor::new(
+        "detector",
         "motion",
         Formula::between(
             Pattern::new("door", Condition::Equals(String::from("open"))),
@@ -924,7 +1018,8 @@ fn a_processor_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&processor).unwrap(),
         json!({
-            "format": 1,
+            "format": 2,
+            "id": "detector",
             "output": "motion",
             "formula": {"state": {"between": {
                 "start": {"key": "door", "type": "text", "condition": {"equals": "open"}},
@@ -936,7 +1031,7 @@ fn a_processor_document_has_a_stable_shape() {
 }
 
 fn processor_of(output: &str, formula: Json) -> Json {
-    json!({"format": 1, "output": output, "formula": formula})
+    json!({"format": 2, "id": output, "output": output, "formula": formula})
 }
 
 #[test]
@@ -1013,7 +1108,7 @@ fn with_inputs(processor: Processor) -> Processor {
 
 #[test]
 fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
-    let processor = with_inputs(Processor::new("a", Formula::state("timeline")));
+    let processor = with_inputs(Processor::new("a", "a", Formula::state("timeline")));
     let document = serde_json::to_value(&processor).unwrap();
 
     assert_eq!(
@@ -1027,18 +1122,19 @@ fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
     assert_eq!(round_trip(&processor), processor);
     assert_eq!(round_trip(&processor).inputs(), processor.inputs());
 
-    let plain = serde_json::to_value(Processor::new("a", Formula::state("b"))).unwrap();
+    let plain = serde_json::to_value(Processor::new("a", "a", Formula::state("b"))).unwrap();
     assert!(plain.get("inputs").is_none());
 }
 
 #[test]
 fn an_input_declared_twice_is_refused() {
     let message = refusal::<Processor>(&json!({
-        "format": 1,
+        "format": 2,
         "inputs": [
             {"key": "a", "input": "timeline"},
             {"key": "a", "input": {"points": "bool"}},
         ],
+        "id": "o",
         "output": "o",
         "formula": {"state": {"state": "x"}},
     }));
@@ -1069,7 +1165,7 @@ fn assert_matches_schema(processor: &Processor) {
 #[test]
 fn the_schema_accepts_the_documents_of_random_processors() {
     for_each_seed(property_cases(), |random, _| {
-        let mut processor = Processor::new("o0", formula(random, 3));
+        let mut processor = Processor::new("o0", "o0", formula(random, 3));
         if random.chance(1, 2) {
             processor = with_inputs(processor);
         }
@@ -1085,6 +1181,7 @@ fn the_schema_accepts_every_pattern_type_and_output_kind() {
     }
     assert_matches_schema(&Processor::new(
         "timeout",
+        "timeout",
         Formula::while_within(Pattern::new("p", Condition::Any::<f64>), 3),
     ));
 }
@@ -1095,7 +1192,7 @@ fn the_schema_accepts_every_pattern_type_and_output_kind() {
 fn a_saved_system_and_processor_reproduce_a_derived_result() {
     let mut random = Random::new(5);
     let world = world(&mut random);
-    let processor = Processor::new("a", Formula::state("s").or(Formula::state("t")));
+    let processor = Processor::new("a", "a", Formula::state("s").or(Formula::state("t")));
 
     let derived = derive(&processor, &world).unwrap();
     let mut system = world.clone();

@@ -8,8 +8,15 @@ use crate::processing::{self, Input, ProcessError, Recipe};
 use crate::store::{Key, Sequence, Store};
 use crate::stream_system::StreamSystem;
 
-/// One recipe of a [`StreamSystem`]: the inputs it reads, a formula over them,
-/// and the key of the one output it produces.
+use super::ProcessorId;
+
+/// One recipe of a [`StreamSystem`]: its id, the inputs it reads, a formula
+/// over them, and the key of the one output it produces.
+///
+/// A processor is an entity of its own, found by its [`ProcessorId`]: a system
+/// holds its processors under their ids, and refuses a second one with an id
+/// it holds. The id names the processor, the output key names the stream it
+/// writes, and the two are independent.
 ///
 /// The recipe is a [`Recipe`]: a state [`Formula`] gives a timeline, an
 /// [`Events`] formula gives points: either is one member, under the output
@@ -42,8 +49,8 @@ use crate::stream_system::StreamSystem;
 ///   [`ProcessError::UnknownKey`], and one of another shape or value type is as
 ///   above.
 ///
-/// With the `serde` feature a processor is a document of its own: its
-/// `output`, its declared `inputs` (left out when there are none) and its
+/// With the `serde` feature a processor is a document of its own: its `id`,
+/// its `output`, its declared `inputs` (left out when there are none) and its
 /// `formula` (the wire name of the recipe).
 ///
 /// [`StreamSystem`]: crate::stream_system::StreamSystem
@@ -51,15 +58,21 @@ use crate::stream_system::StreamSystem;
 /// [`Events`]: crate::processing::Events
 #[derive(Debug, Clone, PartialEq)]
 pub struct Processor {
+    id: ProcessorId,
     output: Key,
     recipe: Recipe,
     declared: BTreeMap<Key, Input>,
 }
 
 impl Processor {
-    /// A processor producing `output` from `recipe`.
-    pub fn new(output: impl Into<Key>, recipe: impl Into<Recipe>) -> Self {
+    /// A processor, identified by `id`, producing `output` from `recipe`.
+    pub fn new(
+        id: impl Into<ProcessorId>,
+        output: impl Into<Key>,
+        recipe: impl Into<Recipe>,
+    ) -> Self {
         Self {
+            id: id.into(),
             output: output.into(),
             recipe: recipe.into(),
             declared: BTreeMap::new(),
@@ -71,6 +84,12 @@ impl Processor {
     pub fn with_input(mut self, key: impl Into<Key>, input: Input) -> Self {
         self.declared.insert(key.into(), input);
         self
+    }
+
+    /// The id of the processor.
+    #[must_use]
+    pub const fn id(&self) -> &ProcessorId {
+        &self.id
     }
 
     /// The key of the output.

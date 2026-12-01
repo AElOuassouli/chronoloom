@@ -78,8 +78,9 @@
 //!
 //! A [`Formula`] describes a state as data: active between one kind of event
 //! and the next, while a value stays within bounds, held for a duration after
-//! an event, or wherever other states are. A [`Processor`] is one recipe: the
-//! inputs it reads, a formula over them, and the one output it produces; it is
+//! an event, or wherever other states are. A [`Processor`] is one recipe: its
+//! id, the inputs it reads, a formula over them, and the one output it
+//! produces; it is
 //! how point sequences become timelines, and timelines become new ones.
 //! A [`StreamSystem`] runs them over the data it holds.
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
@@ -95,8 +96,9 @@
 //!
 //! # Stream systems
 //!
-//! A [`StreamSystem`] holds the streams of a subject and a list of
-//! [`Processor`]s, each one recipe: inputs, a formula, one output. Its derived
+//! A [`StreamSystem`] holds the streams of a subject and its [`Processor`]s
+//! by [`ProcessorId`], each one recipe: inputs, a formula, one output, labelled
+//! with the formula. Its derived
 //! streams are read-only and follow every change: an
 //! [`update`](StreamSystem::update) records into the streams, all or nothing,
 //! and evaluates again the processors that read what changed, and no others,
@@ -169,7 +171,7 @@ pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp
 pub use processing::{
     Condition, Events, Formula, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
 };
-pub use processor::Processor;
+pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
     AnyPointSequence, AnyValue, Key, PointValue, RecordError, Report, Sequence, StreamSystem,

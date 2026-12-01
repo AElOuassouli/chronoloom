@@ -50,6 +50,15 @@ impl Sequence {
         }
     }
 
+    /// Replace the attribute with `label`, keeping the data. A timeline's
+    /// transformation is reset.
+    pub(crate) fn set_label(&mut self, label: String) {
+        match self {
+            Self::TimePoint(points) => points.set_attribute(label),
+            Self::TimeInterval(timeline) => timeline.set_attribute(label),
+        }
+    }
+
     /// The instants the sequence was observed over.
     #[must_use]
     pub fn observed(&self) -> &Extent {

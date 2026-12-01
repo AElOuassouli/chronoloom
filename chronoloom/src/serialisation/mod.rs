@@ -4,7 +4,7 @@
 //! Every type of the crate that holds data implements `Serialize` and
 //! `Deserialize`, so any self-describing format works; JSON is the one the
 //! tests and the examples use. Four types are documents on their own and
-//! start with a format version, `{ "format": 1, .. }`: [`TimePointSequence`],
+//! start with a format version, `{ "format": 2, .. }`: [`TimePointSequence`],
 //! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and [`Processor`]. Everything
 //! nested inside them (extents, events, attributes, formulas) carries
 //! no version of its own, so the version belongs to the document and a nested
@@ -22,6 +22,7 @@
 //! ]))?;
 //! system.add_processor(Processor::new(
 //!     "busy",
+//!     "busy",
 //!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 //! ))?;
 //!
@@ -33,6 +34,7 @@
 //! // A processor is a document of its own, and a loaded one has been checked.
 //! let processor = Processor::new(
 //!     "busy",
+//!     "busy",
 //!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
 //! );
 //! let rules = serde_json::to_string(&processor)?;
@@ -40,7 +42,7 @@
 //! assert_eq!(rules, processor);
 //!
 //! // A reader refuses any format version it does not know.
-//! let future = saved.replacen(r#""format":1"#, r#""format":2"#, 1);
+//! let future = saved.replacen(r#""format":2"#, r#""format":3"#, 1);
 //! assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -55,7 +57,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":1,"attribute":{"name":"up"},"transformation":[0,0],"observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
+//!     r#"{"format":2,"attribute":{"name":"up"},"transformation":[0,0],"observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -75,11 +77,12 @@
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
 //! - A processor passes [`Processor::check`], and no key appears twice in a
-//!   system or among the inputs a processor declares. A `While` timeout is positive.
+//!   system or among the inputs a processor declares; no processor id appears
+//!   twice in a system, and no two processors of a system share a formula. A `While` timeout is positive.
 //! - A system is loaded as it is built in code: the streams are inserted, then
 //!   the processors added in order. A processor the system refuses or that
 //!   fails over the streams, a key a processor writes that a stream already
-//!   holds, say, is the error of the load, naming its output.
+//!   holds, say, is the error of the load, naming its id.
 //!
 //! A refusal is the error of the format in use, and its message says what was
 //! wrong and, for a stream of a system, under which key.
@@ -111,7 +114,7 @@
 //!   numbers. An interval event writes an open `end` as `null` too. Names are
 //!   lower case with underscores, and an enum is a string when it holds
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
-//! - A system is `{ "format": 1, "mode": "batch", .. }` with its
+//! - A system is `{ "format": 2, "mode": "batch", .. }` with its
 //!   `streams` in key order and its `processors` in the order they are
 //!   evaluated in. A stream is its key and its tagged `sequence`. The derived
 //!   streams are not stored: they are computed again on load, over the saved streams. A system whose derived
@@ -119,8 +122,8 @@
 //!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
 //!   processors give over the saved ones, so it does not round trip. A
 //!   processor in a system is the body of its own document, without the format
-//!   number: its `output` key, its `formula` and, when it declares any, its
-//!   `inputs`. A document whose `mode` is not `"batch"` is refused.
+//!   number: its `id`, its `output` key, its `formula` and, when it declares
+//!   any, its `inputs`. A document whose `mode` is not `"batch"` is refused.
 //!
 //! # JSON Schema
 //!
@@ -139,7 +142,7 @@
 //! use chronoloom::serialisation::processor_json_schema;
 //! use chronoloom::{Formula, Input, Kind, Processor};
 //!
-//! let processor = Processor::new("open", Formula::state("door").or(Formula::state("shut")))
+//! let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
 //!     .with_input("door", Input::Timeline)
 //!     .with_input("temperature", Input::Points(Kind::Float));
 //!
@@ -148,7 +151,7 @@
 //!
 //! // The schema describes the document that is saved, `inputs` included.
 //! let schema = processor_json_schema();
-//! assert_eq!(schema["properties"]["format"]["const"], 1);
+//! assert_eq!(schema["properties"]["format"]["const"], 2);
 //! assert!(schema["properties"]["inputs"].is_object());
 //! # }
 //! ```
@@ -168,11 +171,11 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
+//! | 2 | processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
 //!
-//! Within format 1, an open span of a timeline is written with a `null` end. A
-//! document holding one cannot be read by a version of the crate older than
-//! open spans, which wrote the same span with the end `i64::MAX`; this version
-//! reads both.
+//! A format 1 document is refused, as any number this version does not know.
+//! An open span written with the end `i64::MAX`, as versions older than open
+//! spans wrote it, is still read back as open.
 //!
 //! [`Extent`]: crate::Extent
 //! [`Pattern`]: crate::Pattern
@@ -203,7 +206,7 @@ pub use schema::processor_json_schema;
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The `"format"` field of a document: writes [`FORMAT_VERSION`], and refuses
 /// any other number as soon as it is read.

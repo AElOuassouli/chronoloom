@@ -55,7 +55,7 @@ impl Evaluate for Recipe {
     type Output = Sequence;
 
     fn evaluate_over(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
-        Processor::new("output", self.clone()).evaluate(system)
+        Processor::new("output", "output", self.clone()).evaluate(system)
     }
 }
 

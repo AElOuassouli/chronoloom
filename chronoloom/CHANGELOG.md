@@ -2,6 +2,22 @@
 
 ## Added
 
+- Processors are entities with an id: `ProcessorId`, a string newtype like
+  `Key`, at the crate root. `Processor::new(id, output, recipe)` takes it and
+  `Processor::id` returns it. A `StreamSystem` holds its processors in a map by
+  id: `processor(id)` finds one, `remove_processor(id)` takes one out by id
+  (`UpdateError::UnknownProcessor` names the id), and `add_processor`
+  refuses an id it holds (`UpdateError::ProcessorTaken`). The system evaluates
+  its processors in an order computed from what they read, each after the
+  processors whose outputs it reads and otherwise by id, whatever the order
+  they were added in; `processors()` iterates them in that order.
+  `UpdateError::Process` and `UpdateError::Read` name processors by id.
+- Labels of derived streams: a derived stream, timeline or points, is labelled
+  with its processor's formula written out every time it is evaluated, and the
+  labels are unique among derived streams: `add_processor` refuses a processor
+  whose formula another one already has (`UpdateError::LabelTaken`).
+- A processor document carries its `id`, and so does its JSON Schema.
+
 - Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
   a new last span, refused while a span is open
   (`IntervalError::AfterOpenSpan`) or before the end of the last span
@@ -23,8 +39,8 @@
   refuses a second open span, or a span starting at or after the open one's
   start, with `IntervalError::AfterOpenSpan`. A timeline document writes an
   open span's end as `null` and reads `null` as open.
-- `StreamSystem` is a `serde` document, `{ "format": 1, "mode": "batch",
-  streams, processors }`: the recorded streams and the processors in order. Derived streams are not stored but evaluated again on load over the
+- `StreamSystem` is a `serde` document, `{ "format": 2, "mode": "batch",
+  streams, processors }`: the recorded streams and the processors in evaluation order. Derived streams are not stored but evaluated again on load over the
   saved streams, so a `slice`, whose derived streams are not what the
   processors give over its own streams, loads with different ones. A processor
   that fails over the streams is the error of the load, and a document whose
@@ -66,7 +82,7 @@
   `ticks` is at least one. `Formula::conjunctive_normal_form` rewrites a formula
   as an `And` of `Or`s of literals denoting the same timeline. `Events`
   (`Matching`) are the formulas whose result is points.
-- `Processor`, one recipe: `Processor::new(output, recipe)` files a `Recipe`
+- `Processor`, one recipe: `Processor::new(id, output, recipe)` files a `Recipe`
   under the key of the one output it produces, evaluated by a `StreamSystem`.
   A `Recipe` is `Timeline` or `Points`, read with
   `Processor::recipe`, and written to documents under `formula` with the
@@ -91,7 +107,7 @@
   leaves the default build with none): `Serialize` and `Deserialize` for
   sequences, extents, formulas, processors and systems, with the `chronoloom::serialisation` module documenting the
   format. A `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
-  `Processor` are documents that start with `"format": 1`
+  `Processor` are documents that start with `"format": 2`
   (`FORMAT_VERSION`), and a reader refuses any other number. Loading validates:
   spans and extents are normalized, a span that ends before it starts is
   refused, events are sorted, data outside the extent is refused (a point at
@@ -104,8 +120,8 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
-- `StreamSystem`, in module `stream_system`: the streams of a subject and a
-  list of `processor::Processor`s, each one recipe (the inputs it reads, a
+- `StreamSystem`, in module `stream_system`: the streams of a subject and
+  its `processor::Processor`s by id, each one recipe (the inputs it reads, a
   formula over them, one output), whose derived streams are read-only and
   follow every change. `update(Update)` records into the streams, all or
   nothing, and evaluates again only the processors that read what changed,

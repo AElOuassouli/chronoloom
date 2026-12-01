@@ -3,9 +3,10 @@
 
 #[cfg(doc)]
 use crate::processor::Processor;
+use crate::processor::ProcessorId;
 use crate::store::Store;
 
-use super::pipeline::Pipeline;
+use super::order::Processors;
 
 /// The streams of a subject and the processors that derive new streams from
 /// them, kept up to date as data arrives.
@@ -35,13 +36,30 @@ use super::pipeline::Pipeline;
 ///
 /// # Processors
 ///
-/// A [`Processor`] is one recipe: the inputs it reads, a formula over them,
-/// and the key of the one output it produces. The system holds a list of them.
-/// A processor may read streams and the outputs of processors added before
-/// it; reading a key the system does not hold is refused when it is added, and
-/// a stream or a processor another processor reads cannot be removed. The list
-/// is therefore always in an order where every processor comes after what it
-/// reads, and the system evaluates it in that order.
+/// A [`Processor`] is one recipe: its id, the inputs it reads, a formula over
+/// them, and the key of the one output it produces. The system holds them in
+/// a map under their [`ProcessorId`]s: [`processor`](StreamSystem::processor)
+/// finds one by id and [`remove_processor`](StreamSystem::remove_processor)
+/// takes one out by id. Adding a processor whose id the system already holds
+/// is refused.
+///
+/// A processor may read streams and the outputs of other processors; reading
+/// a key the system does not hold is refused when it is added, and a stream or
+/// a processor another processor reads cannot be removed. The system evaluates
+/// its processors in one order, computed from what they read: every processor
+/// after the processors whose outputs it reads, and otherwise by id, whatever
+/// the order they were added in. [`processors`](StreamSystem::processors)
+/// lists them in that order.
+///
+/// # Labels
+///
+/// The label of a derived stream (its attribute) is its processor's formula
+/// written out, such as `presence ∨ door`, set every time the processor is
+/// evaluated: a derived stream cannot be relabelled. Labels are unique among
+/// derived streams, so adding a processor whose formula another processor
+/// already has, under another output, is refused
+/// ([`UpdateError::LabelTaken`]). The labels of recorded streams are the
+/// caller's, and are not checked.
 ///
 /// # Changes
 ///
@@ -67,12 +85,13 @@ use super::pipeline::Pipeline;
 /// ]))?;
 ///
 /// // Present between a start of motion and the next end.
-/// room.add_processor(Processor::new("presence", Formula::between(
+/// room.add_processor(Processor::new("presence", "presence", Formula::between(
 ///     Pattern::new("motion", Condition::Equals("start".to_owned())),
 ///     Pattern::new("motion", Condition::Equals("end".to_owned())),
 /// )))?;
 /// // Occupied while present or while the door is open: reads an output.
 /// room.add_processor(Processor::new(
+///     "occupied",
 ///     "occupied",
 ///     Formula::state("presence").or(Formula::state("door")),
 /// ))?;
@@ -87,6 +106,7 @@ use super::pipeline::Pipeline;
 /// assert!(report.changed().contains("presence") && report.changed().contains("occupied"));
 /// assert_eq!(room.intervals("presence").unwrap()[0].bounds(), (10, 25));
 /// assert_eq!(room.intervals("occupied").unwrap().len(), 2);
+/// assert_eq!(room.get("occupied").unwrap().label(), "presence ∨ door");
 ///
 /// // Derived streams are read-only.
 /// let mut into_derived = Update::new();
@@ -97,12 +117,17 @@ use super::pipeline::Pipeline;
 ///
 /// [`Report`]: super::Report
 /// [`UpdateError::Derived`]: super::UpdateError::Derived
+/// [`UpdateError::LabelTaken`]: super::UpdateError::LabelTaken
 /// [`ProcessError::Cycle`]: crate::processing::ProcessError::Cycle
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// Streams and derived streams together, so that a processor reads both
     /// the same way.
     pub(super) members: Store,
-    /// The processors, each after what it reads.
-    pub(super) pipeline: Pipeline,
+    /// The processors, by id.
+    pub(super) processors: Processors,
+    /// The ids of the processors in evaluation order, each after the producers
+    /// of what it reads, ties by id: computed from `processors` whenever it
+    /// changes.
+    pub(super) order: Vec<ProcessorId>,
 }

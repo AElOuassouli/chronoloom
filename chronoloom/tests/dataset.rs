@@ -105,9 +105,10 @@ fn agent_timeline(label: &str, start: i64, end: i64) -> TimeIntervalSequence {
 /// The members derived from the others: motion, crowding and presence.
 fn derivations() -> Vec<Processor> {
     vec![
-        Processor::new(MOTION_ACTIVE, motion_formula()),
-        Processor::new(CROWDED, crowded_formula()),
+        Processor::new(MOTION_ACTIVE, MOTION_ACTIVE, motion_formula()),
+        Processor::new(CROWDED, CROWDED, crowded_formula()),
         Processor::new(
+            ANY_AGENT,
             ANY_AGENT,
             Formula::state(FIRST_AGENT).or(Formula::state(SECOND_AGENT)),
         ),

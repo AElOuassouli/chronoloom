@@ -973,6 +973,9 @@
       ],
       "type": "object"
     },
+    "ProcessorId": {
+      "type": "string"
+    },
     "Recipe": {
       "oneOf": [
         {
@@ -1005,10 +1008,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "format": {
-      "const": 1
+      "const": 2
     },
     "formula": {
       "$ref": "#/$defs/Recipe"
+    },
+    "id": {
+      "$ref": "#/$defs/ProcessorId"
     },
     "inputs": {
       "items": {
@@ -1034,6 +1040,7 @@
   },
   "required": [
     "format",
+    "id",
     "output",
     "formula"
   ],

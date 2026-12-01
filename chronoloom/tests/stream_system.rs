@@ -11,8 +11,8 @@ mod update;
 use chronoloom::processor::Processor;
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Condition, Events, Extent, Formula, IntervalError, Pattern, ProcessError, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Events, Extent, Formula, IntervalError, Pattern, ProcessError, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence,
 };
 
 use common::{bounds, for_each_seed, property_cases, span, spans, Random};
@@ -859,15 +859,20 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
         let mut expected = whole.clone();
         if leave_open {
             let last = expected.remove(expected.len() - 1);
-            expected
-                .insert(TimeIntervalEvent::open_span(last.start()).unwrap())
-                .unwrap();
+            expected.start_at(last.start()).unwrap();
         }
 
-        // By spans, in one update.
+        // By spans, in one update, then the open span's start.
         let mut by_spans = up_system();
         let mut update = Update::new();
-        update.spans("up", expected.iter().copied());
+        update.spans(
+            "up",
+            expected
+                .iter()
+                .copied()
+                .filter(|span| expected.open_start().is_none_or(|open| span.start() < open)),
+        );
+        update.starts("up", expected.open_start());
         by_spans.update(update).unwrap();
 
         // By starts and ends: the flat list of every start and end in time
@@ -877,7 +882,7 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
         for (index, piece) in whole.iter().enumerate() {
             inputs.push(Input::Start(piece.start()));
             if !(leave_open && index + 1 == whole.len()) {
-                inputs.push(Input::End(piece.end_or_max()));
+                inputs.push(Input::End(piece.end()));
             }
         }
         let mut by_edges = up_system();
@@ -929,7 +934,7 @@ fn an_update_mixing_spans_starts_and_ends_records_them_in_time_order() {
     // An end and a start at 10 re-open the span, so it runs from 0 to 30.
     let up = system.intervals("up").unwrap();
     assert_eq!(bounds(up), [(0, 30), (35, 40), (50, i64::MAX)]);
-    assert!(up[2].is_open());
+    assert_eq!(up.open_start(), Some(50));
 
     // A later update ends the open span, and a span starting where it ends
     // follows it.
@@ -1051,7 +1056,8 @@ fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
     room.update(on).unwrap();
     let occupied = room.intervals("occupied").unwrap();
     assert_eq!(bounds(occupied), [(40, 50), (60, i64::MAX)]);
-    assert!(occupied[1].is_open());
+    // Derived, so closed, although it covers the open span of `door`.
+    assert!(room.intervals("door").unwrap().is_open() && !occupied.is_open());
     assert_eq!(
         bounds(room.intervals("lit door").unwrap()),
         [(45, 50), (60, i64::MAX)]
@@ -1124,7 +1130,7 @@ fn an_update_of_a_timeline_is_accepted_exactly_when_its_inputs_apply_in_time_ord
         let mut up = TimeIntervalSequence::from_spans("up", spans(random, 6))
             .with_observed(common::extent(random));
         if random.chance(1, 3) {
-            let after = up.last().map_or(0, |last| last.end_or_max());
+            let after = up.last().map_or(0, |last| last.end());
             up.start_at(after + random.between(0, 4)).unwrap();
         }
         let mut system = StreamSystem::batch();
@@ -1293,4 +1299,70 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
         }
         assert!(live.is_empty() && batch.is_empty());
     });
+}
+
+#[test]
+fn an_end_in_a_later_update_closes_an_open_span_stored_in_several_parts() {
+    let gapped = Extent::from_spans(vec![span(0, 20), span(40, 60)]);
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(
+            "up",
+            TimeIntervalSequence::new("up").with_observed(gapped.clone()),
+        )
+        .unwrap();
+    let mut direct = TimeIntervalSequence::new("up").with_observed(gapped);
+
+    let mut start = Update::new();
+    start.starts("up", [10]);
+    system.update(start).unwrap();
+    direct.start_at(10).unwrap();
+    assert_eq!(
+        bounds(system.intervals("up").unwrap()),
+        [(10, 20), (40, 60)]
+    );
+    assert_eq!(system.intervals("up"), Some(&direct));
+
+    let mut early = Update::new();
+    early.spans("up", [span(2, 4)]);
+    system.update(early).unwrap();
+    direct.insert(span(2, 4)).unwrap();
+
+    // An end alone is checked on a copy of the spans ending at or after 50:
+    // only the part [40, 60), with the open start 10 copied onto it.
+    let mut end = Update::new();
+    end.ends("up", [50]);
+    system.update(end).unwrap();
+    direct.end_at(50).unwrap();
+    assert_eq!(system.intervals("up"), Some(&direct));
+    assert_eq!(bounds(&direct), [(2, 4), (10, 50)]);
+    assert!(!direct.is_open());
+}
+
+#[test]
+fn a_start_past_a_bounded_extent_is_accepted_and_grows_it_by_its_instant() {
+    let bounded = Extent::from_spans(vec![span(0, 20)]);
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(
+            "up",
+            TimeIntervalSequence::new("up").with_observed(bounded.clone()),
+        )
+        .unwrap();
+    let mut direct = TimeIntervalSequence::new("up").with_observed(bounded);
+
+    let mut update = Update::new();
+    update.spans("up", [span(5, 8)]).starts("up", [100]);
+    system.update(update).unwrap();
+    direct.insert(span(5, 8)).unwrap();
+    direct.start_at(100).unwrap();
+
+    let up = system.intervals("up").unwrap();
+    assert_eq!(up, &direct);
+    assert_eq!(bounds(up), [(5, 8), (100, 101)]);
+    assert_eq!(
+        up.observed(),
+        &Extent::from_spans(vec![span(0, 20), span(100, 101)])
+    );
+    assert!(up.is_open() && !up.is_observed(101));
 }

@@ -61,7 +61,7 @@ impl TimeIntervalSequence {
             return Ok(());
         };
         let from = first.order().0;
-        let reached = self.spans.partition_point(|span| span.end_or_max() < from);
+        let reached = self.spans.partition_point(|span| span.end() < from);
 
         let mut tail = Self::from_parts(
             self.attribute.clone(),
@@ -69,6 +69,7 @@ impl TimeIntervalSequence {
             self.spans[reached..].to_vec(),
             self.observed.clone(),
         );
+        tail.open_start = self.open_start;
         inputs.iter().try_for_each(|input| tail.add(*input))
     }
 

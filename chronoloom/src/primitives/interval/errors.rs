@@ -36,7 +36,7 @@ pub enum IntervalError {
     },
 
     /// A span was inserted into a timeline that ends with an open span, and
-    /// the new span is open too or starts at or after the open span's start.
+    /// the new span starts at or after the open span's start.
     ///
     /// Only the last span of a timeline may be open, so nothing can follow it.
     /// Raised by [`TimeIntervalSequence::insert`], and by

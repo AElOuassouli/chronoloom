@@ -145,7 +145,7 @@ fn building_twice_gives_identical_output() {
 fn generated_inputs_stay_in_the_domain() {
     for_each_seed(property_cases(), |random, _| {
         for span in spans(random, SPAN_COUNT) {
-            assert!(span.start() >= 0 && span.end_or_max() <= DOMAIN_END);
+            assert!(span.start() >= 0 && span.end() <= DOMAIN_END);
         }
         for event in point_events(random, SPAN_COUNT) {
             assert!((0..DOMAIN_END).contains(&event.timestamp()));
@@ -676,5 +676,56 @@ fn the_conjunctive_normal_form_denotes_the_same_timeline() {
         let rewritten = evaluate(&normal, &world);
         assert!(rewritten.covers_same(&original), "{formula} vs {normal}");
         assert_eq!(rewritten.observed(), original.observed(), "{formula}");
+    });
+}
+
+#[test]
+fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_extent() {
+    for_each_seed(property_cases(), |random, _| {
+        let extent = extent(random);
+        let whole = TimeIntervalSequence::from_spans("a", spans(random, SPAN_COUNT));
+        let pieces: Vec<(i64, i64)> = bounds(&whole);
+        let leave_open = !pieces.is_empty() && random.chance(1, 2);
+
+        let mut fed = TimeIntervalSequence::new("a").with_observed(extent.clone());
+        let mut inserted = TimeIntervalSequence::new("a").with_observed(extent.clone());
+        for (index, &(start, end)) in pieces.iter().enumerate() {
+            fed.start_at(start).unwrap();
+            if leave_open && index + 1 == pieces.len() {
+                break;
+            }
+            fed.end_at(end).unwrap();
+            inserted.insert(span(start, end)).unwrap();
+        }
+
+        if !leave_open {
+            assert!(!fed.is_open());
+            assert_eq!(fed, inserted);
+            return;
+        }
+
+        // Open from `start`: active over the observed instants from it on, and
+        // unknown past the extent, which the start grew by its own instant.
+        let (start, _) = pieces[pieces.len() - 1];
+        let closed: Vec<_> = pieces[..pieces.len() - 1]
+            .iter()
+            .map(|&(start, end)| span(start, end))
+            .collect();
+        let observed = observed_instants(&extent)
+            .union(&InstantSet::from_spans(&closed))
+            .union(&InstantSet::from_spans(&[span(start, start + 1)]));
+        let active = InstantSet::from_spans(&closed)
+            .union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
+        let knowledge = Knowledge::new(observed, &active);
+        assert_eq!(fed.open_start(), Some(start));
+        assert_knows(&fed, &knowledge, "open");
+        assert_knows(&fed.complement(), &knowledge.complement(), "complement");
+        assert!(!fed.complement().is_open());
+
+        // Closing it, even past the extent, gives the span inserted whole.
+        let end = start + random.between(1, 40);
+        fed.end_at(end).unwrap();
+        inserted.insert(span(start, end)).unwrap();
+        assert_eq!(fed, inserted);
     });
 }

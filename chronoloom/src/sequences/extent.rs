@@ -42,7 +42,10 @@ use super::interval::operations::{intersection_spans, union_spans};
 /// A sequence never holds data outside its extent. `with_observed` sets the
 /// extent and cuts the data to it, spans clipped and points dropped, while
 /// inserting an event outside it **grows** the extent to cover it, because an
-/// event is evidence that its instant was observed.
+/// event is evidence that its instant was observed. The open span of a
+/// timeline is no exception: a start grows the extent by its own instant only,
+/// and the open span is stored up to the extent's end, unknown after it, until
+/// an end closes it and grows the extent to the closed span.
 ///
 /// # Three-valued operations
 ///
@@ -157,14 +160,14 @@ impl Extent {
             .partition_point(|span| span.start() <= start)
             .checked_sub(1)
             .and_then(|index| self.spans.get(index))
-            .is_some_and(|span| span.end_or_max() >= end)
+            .is_some_and(|span| span.end() >= end)
     }
 
     /// Extend the extent to cover `spans`, which must be normalized.
     pub(crate) fn grow(&mut self, spans: &[TimeIntervalEvent<()>]) {
         if !spans
             .iter()
-            .all(|span| self.covers(span.start(), span.end_or_max()))
+            .all(|span| self.covers(span.start(), span.end()))
         {
             self.spans = union_spans(&self.spans, spans);
         }
@@ -193,7 +196,7 @@ pub(crate) fn shift_spans(
 
     for span in spans {
         let start = shift_bound(span.start(), lower);
-        let end = shift_bound(span.end_or_max(), upper);
+        let end = shift_bound(span.end(), upper);
         if start < end {
             // Both bounds move by a fixed amount, so the runs stay in order.
             absorb(&mut shifted, TimeIntervalEvent::raw(start, end));

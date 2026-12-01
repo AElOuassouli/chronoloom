@@ -1,4 +1,4 @@
-//! `State`: a timeline stream, as it is.
+//! `State`: a timeline stream, as it is, closed.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +21,7 @@ impl State {
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         match inputs.get(self.key.as_str()) {
-            Some(Sequence::TimeInterval(timeline)) => Ok(timeline.clone()),
+            Some(Sequence::TimeInterval(timeline)) => Ok(timeline.clone().into_closed()),
             Some(Sequence::TimePoint(_)) => Err(ProcessError::NotATimeline {
                 key: self.key.clone(),
             }),

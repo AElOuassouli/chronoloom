@@ -99,8 +99,7 @@ fn a_timeline_document_has_a_stable_shape() {
 fn an_open_span_is_written_with_a_null_end_and_round_trips() {
     let mut up = TimeIntervalSequence::new("up");
     up.insert(span(0, 10)).unwrap();
-    up.insert(TimeIntervalEvent::open_span(20).unwrap())
-        .unwrap();
+    up.start_at(20).unwrap();
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 10], [20, null]]));
@@ -109,61 +108,96 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 
     let loaded = round_trip(&up);
     assert_eq!(loaded, up);
-    assert_eq!(loaded[1].end(), None);
+    assert_eq!(loaded.open_start(), Some(20));
 }
 
 #[test]
-fn a_null_end_and_the_end_of_time_both_load_as_open() {
-    for end in [json!(null), json!(i64::MAX)] {
-        let timeline: TimeIntervalSequence = load(&json!({
-            "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, end]]
-        }))
-        .unwrap();
-        assert_eq!(timeline[1].end(), None);
-        assert_eq!(bounds(&timeline), [(0, 5), (8, i64::MAX)]);
-    }
+fn an_open_span_over_a_narrower_extent_is_written_from_its_start_and_round_trips() {
+    let mut up = TimeIntervalSequence::new("up")
+        .with_observed(Extent::from_spans(vec![span(0, 30), span(40, 60)]));
+    up.insert(span(0, 5)).unwrap();
+    up.start_at(10).unwrap();
+    assert_eq!(bounds(&up), [(0, 5), (10, 30), (40, 60)]);
+
+    let document = serde_json::to_value(&up).unwrap();
+    assert_eq!(document["spans"], json!([[0, 5], [10, null]]));
+    assert_eq!(round_trip(&up), up);
+
+    // Cut before its start, the open span is saved with nothing stored of it.
+    let cut = up.slice(..8);
+    assert_eq!(
+        serde_json::to_value(&cut).unwrap()["spans"],
+        json!([[0, 5], [10, null]])
+    );
+    assert_eq!(round_trip(&cut), cut);
+}
+
+#[test]
+fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
+    let open: TimeIntervalSequence = load(&json!({
+        "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, null]]
+    }))
+    .unwrap();
+    assert_eq!(open.open_start(), Some(8));
+    assert_eq!(bounds(&open), [(0, 5), (8, i64::MAX)]);
+
+    let closed: TimeIntervalSequence = load(&json!({
+        "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, i64::MAX]]
+    }))
+    .unwrap();
+    assert!(!closed.is_open());
+    assert!(closed.covers_same(&open));
 
     let message = refusal::<TimeIntervalSequence>(&json!({
         "format": 2, "attribute": {"name": "up"}, "spans": [[i64::MAX, null]]
     }));
-    assert!(message.contains("strictly after"), "{message}");
+    assert!(message.contains("end of time"), "{message}");
 }
 
 #[test]
 fn spans_after_an_open_span_load_merged_into_it() {
-    for spans in [json!([[0, null], [5, null]]), json!([[0, null], [10, 20]])] {
+    for spans in [
+        json!([[0, null], [5, null]]),
+        json!([[5, null], [0, null]]),
+        json!([[0, null], [10, 20]]),
+    ] {
         let timeline: TimeIntervalSequence = load(&json!({
             "format": 2, "attribute": {"name": "up"}, "spans": spans
         }))
         .unwrap();
         assert_eq!(bounds(&timeline), [(0, i64::MAX)]);
-        assert!(timeline[0].is_open());
+        assert_eq!(timeline.open_start(), Some(0));
     }
 }
 
 #[test]
-fn an_open_interval_event_round_trips_with_a_null_end() {
-    let open = TimeIntervalEvent::open(4, String::from("x")).unwrap();
+fn a_derived_tail_to_the_end_of_time_is_saved_as_a_number() {
+    let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+    let not_up = up.complement();
+    assert_eq!(bounds(&not_up), [(i64::MIN, 0), (10, i64::MAX)]);
 
     assert_eq!(
-        serde_json::to_value(&open).unwrap(),
-        json!({"start": 4, "end": null, "value": "x"})
+        serde_json::to_value(&not_up).unwrap()["spans"],
+        json!([[i64::MIN, 0], [10, i64::MAX]])
     );
-    assert_eq!(round_trip(&open), open);
+    let loaded = round_trip(&not_up);
+    assert_eq!(loaded, not_up);
+    assert!(!loaded.is_open());
 }
 
 #[test]
-fn an_open_span_cut_by_its_extent_is_saved_closed() {
-    let mut up = TimeIntervalSequence::new("up");
-    up.insert(TimeIntervalEvent::open_span(20).unwrap())
-        .unwrap();
-    let cut = up.slice(..50);
+fn an_interval_event_writes_its_end_as_a_number() {
+    let to_the_end = TimeIntervalEvent::new(4, i64::MAX, String::from("x")).unwrap();
 
     assert_eq!(
-        serde_json::to_value(&cut).unwrap()["spans"],
-        json!([[20, 50]])
+        serde_json::to_value(&to_the_end).unwrap(),
+        json!({"start": 4, "end": i64::MAX, "value": "x"})
     );
-    assert_eq!(round_trip(&cut), cut);
+    assert_eq!(round_trip(&to_the_end), to_the_end);
+    assert!(serde_json::from_value::<TimeIntervalEvent<String>>(
+        json!({"start": 4, "end": null, "value": "x"})
+    )
+    .is_err());
 }
 
 #[test]

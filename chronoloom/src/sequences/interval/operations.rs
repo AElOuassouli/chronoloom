@@ -239,7 +239,7 @@ pub(crate) fn intersection_spans(
 
         // Whichever ends first cannot reach anything still to come, so it is
         // safe to drop. That is the entire trick.
-        if mine.end_or_max() < theirs.end_or_max() {
+        if mine.end() < theirs.end() {
             i += 1;
         } else {
             j += 1;
@@ -268,8 +268,8 @@ pub(crate) fn difference_spans(
     while let Some(mine) = first.get(i) {
         match second.get(j) {
             // Nothing of `second` reaches into what is left of this span.
-            Some(theirs) if theirs.start() < mine.end_or_max() => {
-                if theirs.end_or_max() <= cursor {
+            Some(theirs) if theirs.start() < mine.end() => {
+                if theirs.end() <= cursor {
                     // Already behind the cursor, so it covers nothing new.
                     j += 1;
                     continue;
@@ -278,11 +278,11 @@ pub(crate) fn difference_spans(
                 if cursor < theirs.start() {
                     spans.push(TimeIntervalEvent::raw(cursor, theirs.start()));
                 }
-                // The guard above established `theirs.end_or_max() > cursor`, so
+                // The guard above established `theirs.end() > cursor`, so
                 // this only ever moves the cursor forward.
-                cursor = theirs.end_or_max();
+                cursor = theirs.end();
 
-                if cursor >= mine.end_or_max() {
+                if cursor >= mine.end() {
                     // This span is fully accounted for, but `theirs` may
                     // still reach into the next one.
                     i += 1;
@@ -291,8 +291,8 @@ pub(crate) fn difference_spans(
                 }
             }
             _ => {
-                if cursor < mine.end_or_max() {
-                    spans.push(TimeIntervalEvent::raw(cursor, mine.end_or_max()));
+                if cursor < mine.end() {
+                    spans.push(TimeIntervalEvent::raw(cursor, mine.end()));
                 }
                 i += 1;
             }

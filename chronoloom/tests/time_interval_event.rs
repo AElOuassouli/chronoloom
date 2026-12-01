@@ -6,7 +6,7 @@ fn new_exposes_bounds_and_value() {
     let interval = TimeIntervalEvent::new(3, 9, 'x').expect("3 < 9");
 
     assert_eq!(interval.start(), 3);
-    assert_eq!(interval.end(), Some(9));
+    assert_eq!(interval.end(), 9);
     assert_eq!(interval.bounds(), (3, 9));
     assert_eq!(*interval.value(), 'x');
 }
@@ -298,88 +298,26 @@ fn error_is_a_standard_error() {
 }
 
 #[test]
-fn open_builds_a_span_without_an_end() {
-    let ongoing = TimeIntervalEvent::open(60, "cool-down").expect("60 < MAX");
-
-    assert_eq!(ongoing.start(), 60);
-    assert_eq!(ongoing.end(), None);
-    assert!(ongoing.is_open());
-    assert_eq!(ongoing.end_or_max(), i64::MAX);
-    assert_eq!(ongoing.bounds(), (60, i64::MAX));
-    assert_eq!(*ongoing.value(), "cool-down");
-}
-
-#[test]
-fn open_span_builds_a_valueless_open_span() {
-    let ongoing = TimeIntervalEvent::open_span(-5).expect("-5 < MAX");
-
-    assert!(ongoing.is_open());
-    assert_eq!(ongoing.into_parts(), (-5, i64::MAX, ()));
-}
-
-#[test]
-fn a_span_ending_at_the_end_of_time_is_open() {
+fn a_span_ending_at_the_end_of_time_is_an_ordinary_closed_span() {
     let made = TimeIntervalEvent::new(3, i64::MAX, 'x').expect("3 < MAX");
 
-    assert!(made.is_open());
-    assert_eq!(made.end(), None);
-    assert_eq!(made, TimeIntervalEvent::open(3, 'x').expect("3 < MAX"));
+    assert_eq!(made.end(), i64::MAX);
+    assert_eq!(made.bounds(), (3, i64::MAX));
+    assert_eq!(made.into_parts(), (3, i64::MAX, 'x'));
 }
 
 #[test]
-fn a_closed_span_has_an_end_and_is_not_open() {
-    let closed = TimeIntervalEvent::span(3, i64::MAX - 1).expect("3 < MAX - 1");
-
-    assert!(!closed.is_open());
-    assert_eq!(closed.end(), Some(i64::MAX - 1));
-    assert_eq!(closed.end_or_max(), i64::MAX - 1);
+fn the_duration_of_a_span_to_the_end_of_time_saturates() {
+    assert_eq!(span(i64::MAX - 10, i64::MAX).duration(), 10);
+    assert_eq!(span(-1, i64::MAX).duration(), i64::MAX);
 }
 
 #[test]
-fn an_open_span_cannot_start_at_the_end_of_time() {
-    assert_eq!(
-        TimeIntervalEvent::open_span(i64::MAX),
-        Err(IntervalError::EndNotAfterStart {
-            start: i64::MAX,
-            end: i64::MAX,
-        })
-    );
-    assert!(TimeIntervalEvent::open_span(i64::MAX - 1).is_ok());
-}
+fn a_span_to_the_end_of_time_intersects_and_merges_as_any_other() {
+    let to_the_end = span(10, i64::MAX);
 
-#[test]
-fn the_duration_of_an_open_span_saturates() {
-    assert_eq!(
-        TimeIntervalEvent::open_span(i64::MAX - 10)
-            .expect("below MAX")
-            .duration(),
-        10
-    );
-    assert_eq!(
-        TimeIntervalEvent::open_span(-1)
-            .expect("-1 < MAX")
-            .duration(),
-        i64::MAX
-    );
-}
-
-#[test]
-fn map_keeps_a_span_open() {
-    let mapped = TimeIntervalEvent::open(0, 3_i32)
-        .expect("0 < MAX")
-        .map(|value| value * 2);
-
-    assert!(mapped.is_open());
-    assert_eq!(*mapped.value(), 6);
-}
-
-#[test]
-fn an_open_span_intersects_and_merges_as_reaching_the_end_of_time() {
-    let ongoing = TimeIntervalEvent::open_span(10).expect("10 < MAX");
-
-    assert_eq!(ongoing.intersection(&span(0, 20)), Some(span(10, 20)));
-    assert_eq!(span(0, 10).merged(&ongoing), Some(span(0, i64::MAX)));
-    assert!(span(0, 10).merged(&ongoing).expect("touching").is_open());
+    assert_eq!(to_the_end.intersection(&span(0, 20)), Some(span(10, 20)));
+    assert_eq!(span(0, 10).merged(&to_the_end), Some(span(0, i64::MAX)));
 }
 
 #[test]

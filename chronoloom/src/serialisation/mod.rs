@@ -109,9 +109,10 @@
 //! # Shapes
 //!
 //! - An [`Extent`] and the spans of a timeline are lists of `[start, end]`
-//!   pairs. The end of an open span of a timeline is written `null`, and read
-//!   back as open, as is an end of `i64::MAX`; an extent writes its bounds as
-//!   numbers. An interval event writes an open `end` as `null` too. Names are
+//!   pairs. The open last span of a timeline is written with the end `null`,
+//!   from its start, and read back as open, covering the observed instants
+//!   from its start on; every other end is a number, an end of `i64::MAX`
+//!   included, which is a closed span to the end of time. Names are
 //!   lower case with underscores, and an enum is a string when it holds
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
@@ -175,8 +176,6 @@
 //! | 2 | the system's `mode`, `"batch"` or `"live"`; processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
 //!
 //! A format 1 document is refused, as any number this version does not know.
-//! An open span written with the end `i64::MAX`, as versions older than open
-//! spans wrote it, is still read back as open.
 //!
 //! [`Extent`]: crate::Extent
 //! [`Pattern`]: crate::Pattern
@@ -201,7 +200,6 @@ mod schema;
 mod sequences;
 mod stream_system;
 
-pub(crate) use extent::timeline_spans;
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
 

@@ -45,9 +45,9 @@ fn valueless_span_is_exactly_start_then_end() {
 }
 
 #[test]
-fn an_open_span_is_its_start_then_the_end_of_time() {
-    let open = TimeIntervalEvent::open_span(3).unwrap();
-    let valued = TimeIntervalEvent::open(7, 2.5_f64).unwrap();
+fn a_span_to_the_end_of_time_is_its_start_then_the_end_of_time() {
+    let open = TimeIntervalEvent::span(3, i64::MAX).unwrap();
+    let valued = TimeIntervalEvent::new(7, i64::MAX, 2.5_f64).unwrap();
 
     assert_eq!(size_of::<TimeIntervalEvent<f64>>(), 24);
 

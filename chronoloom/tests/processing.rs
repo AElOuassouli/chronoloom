@@ -306,13 +306,13 @@ fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
 }
 
 #[test]
-fn a_span_left_open_over_an_unbounded_run_is_an_open_span() {
+fn a_span_left_open_over_an_unbounded_run_is_closed_at_the_end_of_time() {
     let system = system_with(words("motion", &[(4, "start")]));
     let active = motion_between().evaluate_over(&system).unwrap();
 
     assert_eq!(active.len(), 1);
-    assert_eq!(active[0].end(), None);
-    assert!(active[0].is_open());
+    assert_eq!(active[0].end(), i64::MAX);
+    assert!(!active.is_open());
 }
 
 #[test]

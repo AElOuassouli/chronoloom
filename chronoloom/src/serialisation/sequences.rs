@@ -8,7 +8,7 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 
-use super::{timeline_spans, Document, Format};
+use super::{Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
 #[derive(Deserialize)]
@@ -68,8 +68,8 @@ pub(super) struct IntervalsBody {
     transformation: (Timestamp, Timestamp),
     #[serde(default)]
     observed: Extent,
-    #[serde(with = "timeline_spans")]
-    spans: Vec<TimeIntervalEvent<()>>,
+    /// `[start, end]` pairs, the end `null` for the open span.
+    spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
 /// A timeline borrowed for writing.
@@ -78,8 +78,7 @@ pub(super) struct IntervalsBodyRef<'a> {
     attribute: &'a Attribute,
     transformation: (Timestamp, Timestamp),
     observed: &'a Extent,
-    #[serde(with = "timeline_spans")]
-    spans: &'a [TimeIntervalEvent<()>],
+    spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
 impl<'a> IntervalsBodyRef<'a> {
@@ -88,32 +87,70 @@ impl<'a> IntervalsBodyRef<'a> {
             attribute: timeline.attribute(),
             transformation: timeline.transformation(),
             observed: timeline.observed(),
-            spans: timeline.as_slice(),
+            spans: written_spans(timeline),
         }
     }
 }
 
+/// The spans of `timeline` as they are written: the closed ones with their
+/// ends, then the open span, if any, from its start with the end `null` in
+/// place of its stored parts, which loading rebuilds from the extent.
+fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Timestamp>)> {
+    let open_start = timeline.open_start();
+    let mut spans: Vec<(Timestamp, Option<Timestamp>)> = timeline
+        .iter()
+        .take_while(|span| open_start.is_none_or(|start| span.start() < start))
+        .map(|span| (span.start(), Some(span.end())))
+        .collect();
+    if let Some(start) = open_start {
+        spans.push((start, None));
+    }
+    spans
+}
+
 impl IntervalsBody {
     /// The timeline, with its spans normalized and checked against the extent.
+    ///
+    /// A span with the end `null` is the open span; with several, the earliest
+    /// is, and the spans after it are absorbed into it.
     pub(super) fn build(self) -> Result<TimeIntervalSequence, String> {
-        let spans = normalize(self.spans);
+        let mut open_start: Option<Timestamp> = None;
+        let mut closed = Vec::with_capacity(self.spans.len());
+        for (start, end) in self.spans {
+            match end {
+                Some(end) => closed
+                    .push(TimeIntervalEvent::span(start, end).map_err(|error| error.to_string())?),
+                None if start == Timestamp::MAX => {
+                    return Err(format!(
+                        "the open span cannot start at ({start}), the end of time"
+                    ));
+                }
+                None => open_start = Some(open_start.map_or(start, |open| open.min(start))),
+            }
+        }
+
+        let spans = normalize(closed);
         if let Some(span) = spans
             .iter()
-            .find(|span| !self.observed.covers(span.start(), span.end_or_max()))
+            .find(|span| !self.observed.covers(span.start(), span.end()))
         {
             return Err(format!(
                 "the span [{}, {}) lies outside the extent the sequence was observed over",
                 span.start(),
-                span.end_or_max()
+                span.end()
             ));
         }
 
-        Ok(TimeIntervalSequence::from_parts(
+        let mut timeline = TimeIntervalSequence::from_parts(
             self.attribute,
             self.transformation,
             spans,
             self.observed,
-        ))
+        );
+        if let Some(start) = open_start {
+            timeline.reopen(start);
+        }
+        Ok(timeline)
     }
 }
 

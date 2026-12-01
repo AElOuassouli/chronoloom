@@ -129,7 +129,9 @@ impl TimeIntervalSequence {
     /// documentation][duration] for why that distinction matters. Unsigned
     /// because a total is a magnitude, and wide enough for every sequence
     /// that can be built: disjoint spans inside `i64` cannot total more than
-    /// `i64::MAX - i64::MIN`, which is exactly [`u64::MAX`].
+    /// `i64::MAX - i64::MIN`, which is exactly [`u64::MAX`]. An open span
+    /// counts up to the end of the observed extent, where what is known of it
+    /// stops.
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
@@ -223,7 +225,7 @@ impl TimeIntervalSequence {
 
         self.spans
             .get(candidate)
-            .filter(|span| span.end_or_max() > timestamp)
+            .filter(|span| span.end() > timestamp)
     }
 
     /// Whether the state was active at `timestamp`.
@@ -235,6 +237,21 @@ impl TimeIntervalSequence {
     #[must_use]
     pub fn contains(&self, timestamp: Timestamp) -> bool {
         self.at(timestamp).is_some()
+    }
+
+    /// The start of the open last span, `None` when every span is closed.
+    ///
+    /// A span merged into the open one from before moves this start back to
+    /// its own.
+    #[must_use]
+    pub const fn open_start(&self) -> Option<Timestamp> {
+        self.open_start
+    }
+
+    /// Whether the last span is open: started and not ended yet.
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.open_start.is_some()
     }
 
     /// The instants this timeline was observed over.
@@ -251,22 +268,26 @@ impl TimeIntervalSequence {
     }
 
     /// This timeline observed over `extent` instead: the extent is set and the
-    /// spans are cut to it.
+    /// spans are cut to it. An open span stays open, and covers the observed
+    /// instants from its start on.
     #[must_use]
     pub fn with_observed(mut self, extent: Extent) -> Self {
         self.observed = extent;
         self.clip();
+        self.settle_open_span();
         self
     }
 
     /// Narrow the extent to its overlap with `extent`, cutting the spans to it.
+    /// An open span stays open.
     pub fn observe(&mut self, extent: &Extent) {
         self.observed.narrow(extent);
         self.clip();
     }
 
     /// The instants observed and not active, as a timeline of the opposite
-    /// state `¬A`, observed over the same extent.
+    /// state `¬A`, observed over the same extent. The result is closed, even
+    /// where it reaches [`Timestamp::MAX`].
     #[must_use]
     pub fn complement(&self) -> Self {
         let spans = difference_spans(self.observed.as_slice(), &self.spans);
@@ -279,14 +300,17 @@ impl TimeIntervalSequence {
         )
     }
 
-    /// Cut the spans to the extent, restoring the total.
+    /// Cut the spans to the extent, restoring the total. An open span stays
+    /// open.
     fn clip(&mut self) {
         let spans = intersection_spans(&self.spans, self.observed.as_slice());
+        let open_start = self.open_start;
         *self = Self::from_parts(
             self.attribute.clone(),
             self.transformation,
             spans,
             std::mem::take(&mut self.observed),
         );
+        self.open_start = open_start;
     }
 }

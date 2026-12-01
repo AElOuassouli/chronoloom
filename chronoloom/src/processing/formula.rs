@@ -75,11 +75,13 @@ pub enum OpenEnd {
 /// empty `And` is active everywhere while an empty `Or` is active nowhere, both
 /// observed everywhere. One difference: a `Shift` never fails. A bound at
 /// either end of the timestamp range stands for "without end" and stays put,
-/// as an extent's does, and any other bound saturates. An open span on the
-/// default extent reaches the end of time, so a formula shifting it must not
-/// overflow. The leaves are defined here.
+/// as an extent's does, and any other bound saturates. A span on the default
+/// extent may reach the end of time, so a formula shifting it must not
+/// overflow. Every result is closed, even where it reaches the end of time:
+/// only a start makes a span open. The leaves are defined here.
 ///
-/// - **`State`** is the stream's timeline, extent included.
+/// - **`State`** is the stream's timeline, extent included, closed: an open
+///   span is read as what is stored of it.
 /// - **`Between`** reads two patterns, which may name one stream or two. The
 ///   formula is observed over the instants both streams are, and it is
 ///   evaluated on each run of that extent by itself, starting inactive. Points

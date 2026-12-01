@@ -31,9 +31,10 @@ use crate::store::{ErasedPoints, PointValue, StreamId};
 /// `starts [0], ends [20], spans [(5, 8)]` the span at 5 comes while the span
 /// from 0 is open.
 ///
-/// Starts and ends give the same spans as the whole spans, but a start opens a
-/// span that grows the timeline's observed extent to the end of time, and the
-/// end that closes it does not narrow the extent back.
+/// A start and the end that closes it give the timeline the whole span gives,
+/// extent included. A start with no end yet leaves the span open: known active
+/// over the observed instants from the start on, and unknown after the
+/// timeline's extent, which the start grows only by its own instant.
 ///
 /// ```
 /// use chronoloom::{TimeIntervalEvent, TimePointEvent};

@@ -30,7 +30,9 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 ///
 /// Normalization means a sequence records *which instants are covered*, not
 /// which spans were inserted. Two timelines of the same state are equal exactly
-/// when they cover the same instants, however they were built, and [`len`]
+/// when they cover the same instants over the same extent, and are open from
+/// the same start or both closed, however they were built ([`covers_same`]
+/// asks about the coverage alone), and [`len`]
 /// counts the spans that remain after merging rather than the number inserted.
 ///
 /// ```
@@ -52,34 +54,50 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 ///
 /// # An open last span
 ///
-/// The state may still be active: the last span of a timeline may be
-/// [open](TimeIntervalEvent#open-spans), started and not ended yet. It is the
-/// only one that can be, since it covers every instant from its start on.
-/// [`insert`] refuses a second open span, and any span starting at or after
-/// the open one's start; a span starting before it merges into it as usual.
-/// [`from_spans`], [`extend`] and loading a saved timeline normalise instead of
-/// refusing: their open spans, and every span after one, merge into a single
-/// open last span.
-/// Every operation reads the open span as reaching [`Timestamp::MAX`], so
-/// merging, the set operations and [`complement`] keep it open when nothing
-/// cuts it, and [`slice`] or a narrower [`observed`] extent cut it into a
-/// closed span at their end.
+/// The state may still be active: [`start_at`] opens a span that has started
+/// and not ended yet, whose end is *unknown*, the "until changed" of temporal
+/// databases. Openness belongs to the timeline, not to a span: a
+/// [`TimeIntervalEvent`] always has both bounds, and one that ends at
+/// [`Timestamp::MAX`] is an ordinary span covered until the end of time.
+///
+/// The open span is known only where the timeline was [`observed`]: it covers
+/// every observed instant from its start on, and the instants after the extent
+/// stay unknown. So its stored part ends where the extent does, and growing the
+/// extent with [`with_observed`] or an [`insert`] extends it; narrowing the
+/// extent with [`observe`] or [`slice`] cuts it, and it stays open. [`end_at`]
+/// closes it at the instant given, even one past the extent, which grows the
+/// extent to that end: starting at `s` then ending at `e` gives the timeline
+/// inserting `[s, e)` gives. [`active_duration`] counts the open span up to
+/// the extent's end.
+///
+/// Only the last span may be open. [`insert`] refuses a span starting at or
+/// after the open one's start; a span starting before it merges into it as
+/// usual. Every other way of building a timeline, the operations included,
+/// gives a closed one, and a closed span reaching [`Timestamp::MAX`] is not
+/// open.
 ///
 /// ```
 /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-/// use chronoloom::sequences::TimeIntervalSequence;
+/// use chronoloom::sequences::{Extent, TimeIntervalSequence};
 ///
-/// let mut up = TimeIntervalSequence::new("up");
-/// up.insert(TimeIntervalEvent::open_span(10)?)?;
-/// assert_eq!(up.last().and_then(TimeIntervalEvent::end), None);
+/// let mut up = TimeIntervalSequence::new("up")
+///     .with_observed(Extent::from_spans(vec![TimeIntervalEvent::span(0, 100)?]));
+/// up.start_at(10)?;
+///
+/// // Known active up to the extent's end, unknown after it.
+/// assert!(up.is_open());
+/// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 100)));
+/// assert!(!up.is_observed(150));
 ///
 /// assert_eq!(
 ///     up.insert(TimeIntervalEvent::span(20, 30)?),
 ///     Err(IntervalError::AfterOpenSpan { open: 10, start: 20 }),
 /// );
 ///
-/// // Cut at 50, the open span is closed there.
-/// assert_eq!(up.slice(..50)[0].end(), Some(50));
+/// // Ending past the extent closes the span there and grows the extent.
+/// up.end_at(120)?;
+/// assert!(!up.is_open());
+/// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 120)));
 /// # Ok::<(), IntervalError>(())
 /// ```
 ///
@@ -179,11 +197,13 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// will not rebuild it from the original.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
+/// [`end_at`]: TimeIntervalSequence::end_at
+/// [`observe`]: TimeIntervalSequence::observe
+/// [`start_at`]: TimeIntervalSequence::start_at
+/// [`with_observed`]: TimeIntervalSequence::with_observed
 /// [`attribute`]: TimeIntervalSequence::attribute
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
-/// [`extend`]: Extend::extend
-/// [`from_spans`]: TimeIntervalSequence::from_spans
 /// [`insert`]: TimeIntervalSequence::insert
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
@@ -194,7 +214,7 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 #[derive(Debug, Clone)]
 pub struct TimeIntervalSequence {
     /// Normalized: sorted by start, pairwise disjoint, and never touching — so
-    /// `spans[i].end_or_max() < spans[i + 1].start()` strictly, for every adjacent
+    /// `spans[i].end() < spans[i + 1].start()` strictly, for every adjacent
     /// pair. Every method restores this before returning.
     spans: Vec<TimeIntervalEvent<()>>,
     /// Total ticks covered by `spans`. Disjointness makes this their plain sum,
@@ -211,6 +231,11 @@ pub struct TimeIntervalSequence {
     /// The instants this was observed over. `spans` always lies inside it:
     /// whatever sets the extent clips the spans, and inserting past it grows it.
     observed: Extent,
+    /// The start of the open last span, `None` when every span is closed. The
+    /// spans from it on are exactly the observed instants from it on, and it is
+    /// the start of the span holding it, when one does: a span touching it
+    /// from before has merged into it.
+    open_start: Option<Timestamp>,
 }
 
 impl TimeIntervalSequence {
@@ -223,6 +248,7 @@ impl TimeIntervalSequence {
             attribute: Attribute::name(attribute),
             transformation: (0, 0),
             observed: Extent::everything(),
+            open_start: None,
         }
     }
 
@@ -241,7 +267,8 @@ impl TimeIntervalSequence {
         )
     }
 
-    /// Wrap spans that are already in canonical form, under a description.
+    /// Wrap spans that are already in canonical form, under a description, as
+    /// a closed timeline.
     ///
     /// Crate-private and unchecked: the caller must have produced them sorted,
     /// disjoint, and non-touching. Every use here either folds through
@@ -268,6 +295,7 @@ impl TimeIntervalSequence {
             attribute,
             transformation,
             observed,
+            open_start: None,
         }
     }
 }

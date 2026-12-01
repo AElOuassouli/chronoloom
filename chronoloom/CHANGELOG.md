@@ -16,21 +16,26 @@
   `StreamSystem`: the data and extent inside the range, with labels and the
   processor a derived stream came from kept. A reversed range gives an empty,
   unobserved result.
-- Open spans: a span is a start and an optional end. `TimeIntervalEvent::open`
-  and `open_span` build one, `is_open` asks, and `end()` now returns
-  `Option<Timestamp>`, `None` while the span is open; `end_or_max` reads the
-  stored bound. The layout is unchanged: an open span is stored with the end
-  `i64::MAX`, so a span made with that end is open. Only the last span of a
-  `TimeIntervalSequence` may be open: `insert` now returns a `Result` and
-  refuses a second open span, or a span starting at or after the open one's
-  start, with `IntervalError::AfterOpenSpan`.
+- Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
+  started and not ended yet, its end unknown. Openness is held by the timeline
+  (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
+  both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
+  open span covers the observed instants from its start on and is unknown
+  after the extent's end, so its stored part stops there, `active_duration`
+  counts it up to there, and growing the extent extends it while narrowing it
+  (`observe`, `slice`) keeps it open. `insert` now returns a `Result` and
+  refuses a span starting at or after the open span's start with
+  `IntervalError::AfterOpenSpan`. Derived timelines (the operations,
+  `transform`, `complement` and every formula) are closed, even where they
+  reach `i64::MAX`.
 - Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
   a new last span, refused while a span is open
   (`IntervalError::AfterOpenSpan`) or before the end of the last span
   (`IntervalError::StartBeforeLastEnd`), and `end_at(t)` closes it, refused
-  when none is open (`IntervalError::NoOpenSpan`) or not after its start. An
-  open span grows the observed extent to the end of time, and closing it does
-  not narrow the extent back.
+  when none is open (`IntervalError::NoOpenSpan`) or not after its start;
+  `end_at(i64::MAX)` closes it too. A start grows the observed extent by its
+  own instant only, and an end grows it to the closed span, so a start then an
+  end give the timeline, extent included, that inserting the whole span gives.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
@@ -124,7 +129,9 @@
     refused (a point at `i64::MAX` excepted), and a processor must pass
     `Processor::check`. Point streams of a system and the patterns of a
     processor are tagged with one of `f64`, `i64`, `bool` and `text`; any other
-    tag is an error naming the stream id. An open span's end is written `null`.
+    tag is an error naming the stream id. The open span of a timeline is written
+    from its start with the end `null`; a closed span to `i64::MAX` writes its
+    end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.

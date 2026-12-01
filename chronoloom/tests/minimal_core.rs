@@ -275,33 +275,37 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
 
         let door = system.intervals("door").unwrap();
         assert_eq!(bounds(door), [(0, 10), (20, i64::MAX)]);
-        assert!(door[1].is_open());
-        // A reader follows the open span: its copy is open too, and its
-        // complement ends where the open span starts.
-        assert_eq!(system.intervals("copy"), Some(door));
+        assert_eq!(door.open_start(), Some(20));
+        // A reader follows the open span: its copy covers the same instants,
+        // closed, since only a start makes a span open, and its complement
+        // ends where the open span starts.
+        let copy = system.intervals("copy").unwrap();
+        assert!(copy.covers_same(door) && !copy.is_open());
         let closed = system.intervals("closed").unwrap();
         assert_eq!(bounds(closed), [(i64::MIN, 0), (10, 20)]);
-        assert!(closed.iter().all(|piece| !piece.is_open()));
+        assert!(!closed.is_open());
 
-        // Cut inside the open span, it closes at the cut, derived streams too.
+        // Cut inside the open span, it is cut at the cut and stays open.
         let inside = system.slice(..30);
-        assert_eq!(
-            bounds(inside.intervals("door").unwrap()),
-            [(0, 10), (20, 30)]
-        );
-        assert_eq!(inside.intervals("copy"), inside.intervals("door"));
+        let door_inside = inside.intervals("door").unwrap();
+        assert_eq!(bounds(door_inside), [(0, 10), (20, 30)]);
+        assert!(door_inside.is_open());
+        assert!(inside.intervals("copy").unwrap().covers_same(door_inside));
         assert_eq!(inside.mode(), mode);
         // Cut after its start, it stays open.
         let after = system.slice(30..);
         let open = after.intervals("door").unwrap();
         assert_eq!(bounds(open), [(30, i64::MAX)]);
-        assert!(open[0].is_open());
-        assert_eq!(after.intervals("copy"), Some(open));
+        assert_eq!(open.open_start(), Some(20));
+        assert!(after.intervals("copy").unwrap().covers_same(open));
         assert!(after.intervals("closed").unwrap().is_empty());
-        // Cut before it starts, it is gone, and nothing is open.
+        // Cut before it starts, nothing of it is stored.
         let before = system.slice(..15);
         assert_eq!(bounds(before.intervals("door").unwrap()), [(0, 10)]);
-        assert_eq!(before.intervals("copy"), before.intervals("door"));
+        assert!(before
+            .intervals("copy")
+            .unwrap()
+            .covers_same(before.intervals("door").unwrap()));
         assert_eq!(
             bounds(before.intervals("closed").unwrap()),
             [(i64::MIN, 0), (10, 15)]
@@ -310,8 +314,8 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         let from_start = system.slice(20..);
         let whole = from_start.intervals("door").unwrap();
         assert_eq!(bounds(whole), [(20, i64::MAX)]);
-        assert!(whole[0].is_open());
-        assert_eq!(from_start.intervals("copy"), Some(whole));
+        assert!(whole.is_open());
+        assert!(from_start.intervals("copy").unwrap().covers_same(whole));
         assert!(from_start.intervals("closed").unwrap().is_empty());
 
         // Saved with a null end, loaded open, and its readers evaluated again.
@@ -328,14 +332,14 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         );
         let loaded = round_trip(&system);
         assert_eq!(loaded, system);
-        assert!(loaded.intervals("copy").unwrap()[1].is_open());
-        // A slice cut inside the open span saves it closed, and loads closed.
+        assert!(loaded.intervals("door").unwrap().is_open());
+        // A slice cut inside the open span saves it open, and loads open.
         let loaded_inside = round_trip(&inside);
         assert_eq!(loaded_inside.get("door"), inside.get("door"));
-        assert!(!loaded_inside.intervals("door").unwrap()[1].is_open());
+        assert!(loaded_inside.intervals("door").unwrap().is_open());
 
         // Observed up to 40, the open span stops at the end of the extent,
-        // and so does its copy.
+        // and so does its copy; past it, the complement is unknown.
         let mut observed = system.clone();
         let report = observed
             .observe(&Extent::from_spans(vec![span(0, 40)]))
@@ -345,9 +349,24 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
             bounds(observed.intervals("door").unwrap()),
             [(0, 10), (20, 40)]
         );
-        assert_eq!(observed.intervals("copy"), observed.intervals("door"));
+        assert!(observed.intervals("door").unwrap().is_open());
+        assert!(observed
+            .intervals("copy")
+            .unwrap()
+            .covers_same(observed.intervals("door").unwrap()));
         assert_eq!(bounds(observed.intervals("closed").unwrap()), [(10, 20)]);
+        assert!(!observed.intervals("closed").unwrap().is_observed(45));
         assert_eq!(round_trip(&observed), observed);
+        // An end past the extent is accepted, and grows the extent to it.
+        let mut late_end = Update::new();
+        late_end.ends("door", [50]);
+        observed.update(late_end).unwrap();
+        assert_eq!(
+            bounds(observed.intervals("door").unwrap()),
+            [(0, 10), (20, 50)]
+        );
+        assert_eq!(bounds(observed.intervals("closed").unwrap()), [(10, 20)]);
+        assert!(!observed.intervals("closed").unwrap().is_observed(50));
 
         // An end closes the open span, and its readers follow.
         let mut end = Update::new();
@@ -402,7 +421,7 @@ fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(
                     let start = system
                         .intervals(state)
                         .and_then(|timeline| timeline.last())
-                        .map_or(at, TimeIntervalEvent::end_or_max)
+                        .map_or(at, TimeIntervalEvent::end)
                         .min(i64::MAX - 4);
                     update
                         .starts(state, [start])
@@ -532,7 +551,7 @@ fn every_refusal_leaves_the_system_as_it_was() {
             let after = system
                 .intervals(state)
                 .and_then(|timeline| timeline.last())
-                .map_or(0, TimeIntervalEvent::end_or_max);
+                .map_or(0, TimeIntervalEvent::end);
             if after < i64::MAX {
                 let mut update = Update::new();
                 update.starts(state, [after + random.between(0, 4)]);

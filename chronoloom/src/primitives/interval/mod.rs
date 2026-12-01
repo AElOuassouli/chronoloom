@@ -14,28 +14,10 @@ pub use self::errors::IntervalError;
 /// non-empty: [`new`] rejects anything where `end` is not strictly after
 /// `start`.
 ///
-/// # Open spans
-///
-/// A span is a start and an *optional* end: an ongoing span, made with
-/// [`open`] or [`open_span`], has no end yet, and [`end`] returns `None`.
-/// An open span covers every instant from its start on, so it is stored with
-/// the end [`Timestamp::MAX`], which already meant "until the end of time":
-/// `new(start, i64::MAX, value)` is an open span too. [`end_or_max`] reads
-/// that stored bound, which is what the interval algebra computes with, and so
-/// do [`bounds`] and [`into_parts`]. [`duration`] of an open span saturates
-/// like any other.
-///
-/// ```
-/// use chronoloom::primitives::TimeIntervalEvent;
-///
-/// let ongoing = TimeIntervalEvent::open(60, "cool-down")?;
-///
-/// assert!(ongoing.is_open());
-/// assert_eq!(ongoing.end(), None);
-/// assert_eq!(ongoing.end_or_max(), i64::MAX);
-/// assert_eq!(TimeIntervalEvent::new(60, i64::MAX, "cool-down")?, ongoing);
-/// # Ok::<(), chronoloom::primitives::IntervalError>(())
-/// ```
+/// A span always has both bounds. A span that reaches [`Timestamp::MAX`] is
+/// an ordinary closed span, covered until the end of time; a state that has
+/// started and not ended yet is not a span on its own but the open last span of
+/// a [`TimeIntervalSequence`], which holds the openness.
 ///
 /// The payload is generic and unconstrained, so an interval can carry a label,
 /// a measurement, a collection, or nothing at all — see [`span`] for the
@@ -47,7 +29,7 @@ pub use self::errors::IntervalError;
 /// let phase = TimeIntervalEvent::new(0, 60, "warm-up")?;
 ///
 /// assert_eq!(phase.start(), 0);
-/// assert_eq!(phase.end(), Some(60));
+/// assert_eq!(phase.end(), 60);
 /// assert_eq!(phase.value(), &"warm-up");
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
@@ -74,18 +56,11 @@ pub use self::errors::IntervalError;
 /// The layout is `#[repr(C)]` and part of the public API: `start`, then `end`,
 /// then the value, with C's alignment and padding. A valueless span is
 /// therefore exactly two timestamps, and a slice of spans can be read in place
-/// as an `n × 2` array of them by code that is not Rust. An open span is no
-/// different there: its `end` field holds [`Timestamp::MAX`].
+/// as an `n × 2` array of them by code that is not Rust.
 ///
-/// [`bounds`]: TimeIntervalEvent::bounds
-/// [`duration`]: TimeIntervalEvent::duration
-/// [`end`]: TimeIntervalEvent::end
-/// [`end_or_max`]: TimeIntervalEvent::end_or_max
-/// [`into_parts`]: TimeIntervalEvent::into_parts
 /// [`new`]: TimeIntervalEvent::new
-/// [`open`]: TimeIntervalEvent::open
-/// [`open_span`]: TimeIntervalEvent::open_span
 /// [`span`]: TimeIntervalEvent::span
+/// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)]
 pub struct TimeIntervalEvent<T> {
@@ -125,50 +100,19 @@ impl<T> TimeIntervalEvent<T> {
         }
     }
 
-    /// Attach `value` to the open span starting at `start`, which has no end
-    /// yet.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`IntervalError::EndNotAfterStart`] when `start` is
-    /// [`Timestamp::MAX`], the one instant an open span cannot start at.
-    pub fn open(start: Timestamp, value: T) -> Result<Self, IntervalError> {
-        Self::new(start, Timestamp::MAX, value)
-    }
-
     /// The first instant covered by the span.
     #[must_use]
     pub const fn start(&self) -> Timestamp {
         self.start
     }
 
-    /// The first instant *past* the span, which the span does not cover, or
-    /// `None` while the span is open.
+    /// The first instant *past* the span, which the span does not cover.
     #[must_use]
-    pub const fn end(&self) -> Option<Timestamp> {
-        if self.is_open() {
-            None
-        } else {
-            Some(self.end)
-        }
-    }
-
-    /// Whether the span has no end yet: it covers every instant from its start
-    /// on.
-    #[must_use]
-    pub const fn is_open(&self) -> bool {
-        self.end == Timestamp::MAX
-    }
-
-    /// The stored end bound: the end of a closed span, [`Timestamp::MAX`] for
-    /// an open one.
-    #[must_use]
-    pub const fn end_or_max(&self) -> Timestamp {
+    pub const fn end(&self) -> Timestamp {
         self.end
     }
 
-    /// The span as a `(start, end)` pair, the end of an open span being
-    /// [`Timestamp::MAX`].
+    /// The span as a `(start, end)` pair.
     #[must_use]
     pub const fn bounds(&self) -> (Timestamp, Timestamp) {
         (self.start, self.end)
@@ -178,8 +122,7 @@ impl<T> TimeIntervalEvent<T> {
     ///
     /// Always strictly positive, since an interval cannot be empty. The
     /// subtraction saturates, so a span covering nearly the whole `i64` range
-    /// reports [`i64::MAX`] rather than overflowing. An open span is measured
-    /// up to [`Timestamp::MAX`], with the same saturation.
+    /// reports [`i64::MAX`] rather than overflowing.
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
@@ -208,8 +151,7 @@ impl<T> TimeIntervalEvent<T> {
         self.value
     }
 
-    /// Consume the interval and return its bounds and value, the end of an
-    /// open span being [`Timestamp::MAX`].
+    /// Consume the interval and return its bounds and value.
     #[must_use]
     pub fn into_parts(self) -> (Timestamp, Timestamp, T) {
         (self.start, self.end, self.value)
@@ -241,20 +183,6 @@ impl TimeIntervalEvent<()> {
     /// [`new`]: TimeIntervalEvent::new
     pub fn span(start: Timestamp, end: Timestamp) -> Result<Self, IntervalError> {
         Self::new(start, end, ())
-    }
-
-    /// Build a bare open span starting at `start`, which carries no value.
-    ///
-    /// A shorthand for `TimeIntervalEvent::open(start, ())`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`IntervalError::EndNotAfterStart`] when `start` is
-    /// [`Timestamp::MAX`], just like [`open`].
-    ///
-    /// [`open`]: TimeIntervalEvent::open
-    pub fn open_span(start: Timestamp) -> Result<Self, IntervalError> {
-        Self::open(start, ())
     }
 
     /// Build a span whose bounds are already known to be valid.

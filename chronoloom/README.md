@@ -127,53 +127,56 @@ assert!(uptime.contains(12));
 
 Because the timeline is normalized, `len` counts the spans left after merging —
 not the number inserted — and two timelines of the same state are equal exactly
-when they cover the same instants, however they were built. `covers_same` asks
+when they cover the same instants over the same observed extent, and are open
+from the same start or both closed, however they were built. `covers_same` asks
 about the coverage alone, for timelines that describe themselves differently.
-
-The last span of a timeline may be open: it has started and not ended yet, so
-its `end()` is `None`, and nothing can be inserted after it.
-
-```rust
-use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
-
-let mut uptime = TimeIntervalSequence::new("uptime");
-uptime.insert(TimeIntervalEvent::span(0, 5).unwrap()).unwrap();
-uptime.insert(TimeIntervalEvent::open_span(20).unwrap()).unwrap();
-
-assert_eq!(uptime[1].end(), None);
-assert!(uptime.contains(1_000_000));
-
-// Nothing can start once the last span is open.
-assert!(uptime.insert(TimeIntervalEvent::span(30, 40).unwrap()).is_err());
-```
 
 A timeline can also be fed as things happen: `start_at(t)` opens a new last
 span at `t`, and `end_at(t)` closes it. A start is refused while a span is open
 or before the end of the last span, and an end is refused when no span is open
 or when it is not after the start, so starts and ends arrive in time order. A
-start at the end of the last span re-opens it, as touching spans merge. Once
-closed, the spans are those that inserting whole spans gives. The extent may
-differ: an open span grows the observed extent (see What was observed) to the
-end of time, and the end that closes it does not narrow it back.
+start at the end of the last span re-opens it, as touching spans merge.
+
+The open span is *ongoing*: it has started and its end is not known yet.
+Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
+`TimeIntervalEvent` always has both bounds, and one ending at `i64::MAX` is an
+ordinary span covered until the end of time. The open span is known only where
+the timeline was observed (see What was observed): it covers the observed
+instants from its start on, so its stored part stops at the end of the extent,
+and after it the state is unknown. Nothing can be inserted after its start.
+Closing it with `end_at`, even past the extent, gives the timeline that
+inserting the whole span gives, extent included. Every other timeline, the
+result of an operation included, is closed.
 
 ```rust
-use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
 
-let mut uptime = TimeIntervalSequence::new("uptime");
+let span = |start, end| TimeIntervalEvent::span(start, end).unwrap();
+let observed = Extent::from_spans(vec![span(0, 100)]);
+
+let mut uptime = TimeIntervalSequence::new("uptime").with_observed(observed.clone());
 uptime.start_at(0).unwrap();
 uptime.end_at(5).unwrap();
 uptime.start_at(20).unwrap();
-assert_eq!(uptime[1].end(), None);
 
-// The same spans as the whole spans, once the open one ends.
-uptime.end_at(30).unwrap();
-assert_eq!(uptime, TimeIntervalSequence::from_spans("uptime", vec![
-    TimeIntervalEvent::span(0, 5).unwrap(),
-    TimeIntervalEvent::span(20, 30).unwrap(),
-]));
+// Open, known active up to the end of what was observed, unknown after it.
+assert!(uptime.is_open());
+assert_eq!(uptime[1].bounds(), (20, 100));
+assert_eq!(uptime.active_duration(), 85);
+assert!(!uptime.is_observed(150));
+
+// Nothing can start once the last span is open.
+assert!(uptime.insert(span(30, 40)).is_err());
+
+// The same timeline as the whole spans, once the open one ends.
+uptime.end_at(130).unwrap();
+let mut whole = TimeIntervalSequence::new("uptime").with_observed(observed);
+whole.insert(span(0, 5)).unwrap();
+whole.insert(span(20, 130)).unwrap();
+assert_eq!(uptime, whole);
 
 // An end with no span open is refused.
-assert!(uptime.end_at(40).is_err());
+assert!(uptime.end_at(140).is_err());
 ```
 
 Two timelines combine with the usual set algebra. Both operands are borrowed and
@@ -473,7 +476,8 @@ timeline whole spans or the starts and ends of its spans as they happen
 (`Update::starts`, `Update::ends`). A timeline's spans, starts and ends in one
 update are recorded in time order, an end before a start at one instant, and an
 update a timeline refuses records nothing. The processors follow, even while the
-last span is open.
+last span is open; a derived stream is closed, covering what is stored of the
+open span.
 
 ```rust
 use chronoloom::{Formula, Processor, StreamSystem, TimeIntervalSequence, Update};
@@ -793,6 +797,8 @@ What is open:
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
+- Only a start makes a span open: the operations and the processors read an
+  open span as what is stored of it, and their results are closed.
 
 ## Python
 

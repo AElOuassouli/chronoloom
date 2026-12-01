@@ -2,6 +2,18 @@
 
 ## Added
 
+- Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
+  a new last span, refused while a span is open
+  (`IntervalError::AfterOpenSpan`) or before the end of the last span
+  (`IntervalError::StartBeforeLastEnd`), and `end_at(t)` closes it, refused
+  when none is open (`IntervalError::NoOpenSpan`) or not after its start.
+  An open span grows the observed extent to the end of time, and closing it
+  does not narrow the extent back.
+  `Update::starts(key, instants)` and `Update::ends(key, instants)` sit next to
+  `spans`: a timeline's spans, starts and ends in one update are recorded in
+  time order, an end before a start at one instant, and a refusal
+  (`RecordError::Timeline`) records nothing.
+
 - Open spans: a span is a start and an optional end. `TimeIntervalEvent::open`
   and `open_span` build one, `is_open` asks, and `end()` now returns
   `Option<Timestamp>`, `None` while the span is open; `end_or_max` reads the
@@ -53,8 +65,7 @@
   held for `ticks` ticks, as a `Shift` rather than a variant, and panics unless
   `ticks` is at least one. `Formula::conjunctive_normal_form` rewrites a formula
   as an `And` of `Or`s of literals denoting the same timeline. `Events`
-  (`Edges`, `Matching`) are the formulas whose result is points, with `Edge`
-  (`Start`, `End`).
+  (`Matching`) are the formulas whose result is points.
 - `Processor`, one recipe: `Processor::new(output, recipe)` files a `Recipe`
   under the key of the one output it produces, evaluated by a `StreamSystem`.
   A `Recipe` is `Timeline` or `Points`, read with
@@ -71,7 +82,7 @@
   positive). `Events::changes(key)` is the points of a member of any value type
   with each repeat dropped, keeping the first sample of each run of the extent.
 - Declared inputs and full validation. `Input` says what a `Processor` expects
-  of the member under a key (a timeline, points of a value type, or edges), declared with `Processor::with_input` and read with
+  of the member under a key (a timeline, or points of a value type), declared with `Processor::with_input` and read with
   `inputs()`; a processor without declarations behaves as before.
   `Processor::validate` lists every problem without a system, in a stable order,
   with `ProcessError::{InOutput, InputIsOutput}`,
@@ -85,7 +96,7 @@
   spans and extents are normalized, a span that ends before it starts is
   refused, events are sorted, data outside the extent is refused (a point at
   `i64::MAX` excepted), and a processor must pass `Processor::check`. The point members of a system and the patterns of a processor are
-  tagged with one of `f64`, `i64`, `bool`, `text` and `edge`; any other
+  tagged with one of `f64`, `i64`, `bool` and `text`; any other
   type is an error naming the key. The processor document has an `inputs` array,
   left out when empty. `make lint` and `make test` also run with
   `--all-features`, and `make lint` asserts that the default build has no
@@ -123,11 +134,15 @@
   (also at the crate root), and `Batch` is no longer at the crate root.
   `Update::points` and `Update::spans` take a key.
 - The `attribute` field of every `RecordError` variant, replaced by `key`.
-- `PointValue` for any value type but `bool`, `i64`, `f64` and `String` (and,
-  for now, `Edge`): the trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
+- `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
   `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.
+- `Edge` and `Events::Edges`, with `Input::Edges` and the `edge` tag of the
+  documents and of the JSON Schema: a timeline says where its spans start and
+  end, and is fed by starts and ends (`start_at`, `end_at`, `Update::starts`,
+  `Update::ends`). `Between` still reads starts and ends from point streams of
+  any basic type.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

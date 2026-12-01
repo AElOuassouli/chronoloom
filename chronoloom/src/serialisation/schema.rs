@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
-use crate::processing::{Condition, Edge, Input, Pattern, Recipe};
+use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::Processor;
 use crate::store::Key;
 
@@ -33,7 +33,6 @@ impl JsonSchema for Pattern {
             typed("i64", generator.subschema_for::<Condition<i64>>()),
             typed("bool", generator.subschema_for::<Condition<bool>>()),
             typed("text", generator.subschema_for::<Condition<String>>()),
-            typed("edge", generator.subschema_for::<Condition<Edge>>()),
         ];
 
         json_schema!({
@@ -42,7 +41,7 @@ impl JsonSchema for Pattern {
             "type": "object",
             "properties": {
                 "key": key,
-                "type": {"enum": ["f64", "i64", "bool", "text", "edge"]},
+                "type": {"enum": ["f64", "i64", "bool", "text"]},
                 "condition": true
             },
             "required": ["key", "type", "condition"],

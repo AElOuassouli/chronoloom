@@ -8,7 +8,7 @@ recording held whole.
 What it holds today: two event shapes and two sequence types, one for points
 and one for timelines; the instants a sequence was observed over, so that
 "inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
-timelines and timelines into edges; a `StreamSystem` that files sequences under
+timelines and timelines into new ones; a `StreamSystem` that files sequences under
 keys as one dataset and runs processors over it, its point sequences carrying
 `bool`, `i64`, `f64` or `String` values. Behind features, systems and processors save and load, and a
 processor has a JSON Schema.
@@ -145,6 +145,35 @@ assert!(uptime.contains(1_000_000));
 
 // Nothing can start once the last span is open.
 assert!(uptime.insert(TimeIntervalEvent::span(30, 40).unwrap()).is_err());
+```
+
+A timeline can also be fed as things happen: `start_at(t)` opens a new last
+span at `t`, and `end_at(t)` closes it. A start is refused while a span is open
+or before the end of the last span, and an end is refused when no span is open
+or when it is not after the start, so starts and ends arrive in time order. A
+start at the end of the last span re-opens it, as touching spans merge. The
+spans are those of the whole spans, but an open span grows the observed extent
+(see What was observed) to the end of time, and the end that closes it does not
+narrow it back, so over a narrower extent the two timelines differ there.
+
+```rust
+use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+
+let mut uptime = TimeIntervalSequence::new("uptime");
+uptime.start_at(0).unwrap();
+uptime.end_at(5).unwrap();
+uptime.start_at(20).unwrap();
+assert_eq!(uptime[1].end(), None);
+
+// The same spans as the whole spans, once the open one ends.
+uptime.end_at(30).unwrap();
+assert_eq!(uptime, TimeIntervalSequence::from_spans("uptime", vec![
+    TimeIntervalEvent::span(0, 5).unwrap(),
+    TimeIntervalEvent::span(20, 30).unwrap(),
+]));
+
+// An end with no span open is refused.
+assert!(uptime.end_at(40).is_err());
 ```
 
 Two timelines combine with the usual set algebra. Both operands are borrowed and
@@ -364,7 +393,7 @@ what `complement`, `intersection`, `union` and `transform` mean, three-valued
 extents included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
-that denotes the same timeline, and `Events::Edges` and `Events::Matching` are
+that denotes the same timeline, and `Events::Matching` and `Events::changes` are
 the outputs that are points rather than a timeline.
 
 ```rust
@@ -423,6 +452,36 @@ assert!(rewriting.check().is_err());
 assert!(StreamSystem::new().add_processor(rewriting).is_err());
 ```
 
+A stream that a processor reads is fed through an `Update`: points, and for a
+timeline whole spans or the starts and ends of its spans as they happen
+(`Update::starts`, `Update::ends`). A timeline's spans, starts and ends in one
+update are recorded in time order, an end before a start at one instant, and an
+update a timeline refuses records nothing. The processors follow, even while the
+last span is open.
+
+```rust
+use chronoloom::{Formula, Processor, StreamSystem, TimeIntervalSequence, Update};
+
+let mut room = StreamSystem::new();
+room.insert_stream("door", TimeIntervalSequence::new("door")).unwrap();
+room.add_processor(Processor::new("closed", !Formula::state("door"))).unwrap();
+
+let mut opened = Update::new();
+opened.starts("door", [10]);
+room.update(opened).unwrap();
+assert_eq!(room.intervals("closed").unwrap()[0].bounds(), (i64::MIN, 10));
+
+let mut shut = Update::new();
+shut.ends("door", [25]);
+room.update(shut).unwrap();
+assert_eq!(room.intervals("closed").unwrap()[1].start(), 25);
+
+// No span is open any more, so another end is refused.
+let mut again = Update::new();
+again.ends("door", [30]);
+assert!(room.update(again).is_err());
+```
+
 ### Step values
 
 A value that holds until it changes (an occupancy, a counter) is not a third
@@ -465,8 +524,8 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 ### Declared inputs
 
 A processor may say what it expects of the members it reads, with
-`Processor::with_input(key, Input)`: a timeline, points of a value type, or
-edges. `Processor::validate` then lists every problem without
+`Processor::with_input(key, Input)`: a timeline, or points of a value type.
+`Processor::validate` then lists every problem without
 a system, in a stable order (the cycle first, then the reads of the formula),
 and a `StreamSystem`, in either mode, refuses a stream that contradicts a
 declaration. A processor with no declarations behaves as before.
@@ -571,8 +630,8 @@ date as data arrives. Each `Processor` has the inputs it
 reads, which are the keys its formula reads (`with_input` declares what one must
 be), and the one output it produces.
 
-Derived streams are read-only and always current. An `Update`, a set of points
-and spans by stream key recorded all or nothing, evaluates again the processors
+Derived streams are read-only and always current. An `Update`, a set of points,
+spans, starts and ends by stream key recorded all or nothing, evaluates again the processors
 that read what it changed, directly or through the output of a processor that
 changed, and no others; the `Report` it returns names the derived streams that changed and
 the outputs evaluated again. A processor reads only what the system already
@@ -669,7 +728,7 @@ and a processor must pass
 says what was wrong and names the stream's key.
 
 The point members of a system and the patterns of a processor are tagged with
-their value type, `"f64"`, `"i64"`, `"bool"`, `"text"` or `"edge"`: a closed
+their value type, `"f64"`, `"i64"`, `"bool"` or `"text"`: a closed
 set, the value types a system accepts, so loading a document with another tag
 is an error naming the key. The version history and the shapes are in the `serialisation` module
 documentation.

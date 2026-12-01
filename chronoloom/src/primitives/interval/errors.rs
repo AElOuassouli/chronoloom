@@ -5,7 +5,7 @@ use core::fmt;
 use crate::primitives::Timestamp;
 
 /// Why a [`TimeIntervalEvent`] could not be built, a bound could not be
-/// moved, or a span could not be inserted into a timeline.
+/// moved, or a span, a start or an end could not be added to a timeline.
 ///
 /// [`TimeIntervalEvent`]: super::TimeIntervalEvent
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,14 +39,37 @@ pub enum IntervalError {
     /// the new span is open too or starts at or after the open span's start.
     ///
     /// Only the last span of a timeline may be open, so nothing can follow it.
-    /// Raised by [`TimeIntervalSequence::insert`].
+    /// Raised by [`TimeIntervalSequence::insert`], and by
+    /// [`TimeIntervalSequence::start_at`] whatever the start, since a span is
+    /// already open.
     ///
     /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
+    /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
     AfterOpenSpan {
         /// The start of the timeline's open span.
         open: Timestamp,
         /// The start of the refused span.
         start: Timestamp,
+    },
+
+    /// A start came before the end of the timeline's last span: starts arrive
+    /// in time order. Raised by [`TimeIntervalSequence::start_at`].
+    ///
+    /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
+    StartBeforeLastEnd {
+        /// The end of the timeline's last span.
+        end: Timestamp,
+        /// The refused start.
+        start: Timestamp,
+    },
+
+    /// An end came while no span of the timeline was open. Raised by
+    /// [`TimeIntervalSequence::end_at`].
+    ///
+    /// [`TimeIntervalSequence::end_at`]: crate::sequences::TimeIntervalSequence::end_at
+    NoOpenSpan {
+        /// The refused end.
+        end: Timestamp,
     },
 }
 
@@ -65,6 +88,11 @@ impl fmt::Display for IntervalError {
                 f,
                 "the span starting at ({start}) cannot follow the open span starting at ({open})"
             ),
+            Self::StartBeforeLastEnd { end, start } => write!(
+                f,
+                "the start ({start}) comes before the end ({end}) of the last span"
+            ),
+            Self::NoOpenSpan { end } => write!(f, "no span is open to end at ({end})"),
         }
     }
 }

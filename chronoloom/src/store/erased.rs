@@ -17,8 +17,7 @@ use crate::sequences::TimePointSequence;
 /// so a processor, a saved document and a binding always know what they read.
 /// The trait is sealed: it is implemented for those types only, and cannot be
 /// implemented outside the crate. A [`TimePointSequence`] on its own may carry
-/// any value type; only joining a system asks for a `PointValue`. (The
-/// [`Edge`] values of [`Events::Edges`] are a point value too, for now.)
+/// any value type; only joining a system asks for a `PointValue`.
 ///
 /// ```
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
@@ -53,8 +52,6 @@ use crate::sequences::TimePointSequence;
 /// ]));
 /// ```
 ///
-/// [`Edge`]: crate::processing::Edge
-/// [`Events::Edges`]: crate::processing::Events::Edges
 /// [`StreamSystem`]: crate::StreamSystem
 pub trait PointValue:
     sealed::Sealed + Clone + fmt::Debug + PartialEq + Send + Sync + 'static
@@ -70,14 +67,12 @@ mod sealed {
     impl Sealed for i64 {}
     impl Sealed for f64 {}
     impl Sealed for String {}
-    impl Sealed for crate::processing::Edge {}
 }
 
 impl PointValue for bool {}
 impl PointValue for i64 {}
 impl PointValue for f64 {}
 impl PointValue for String {}
-impl PointValue for crate::processing::Edge {}
 
 /// The operations a system needs from a point sequence without knowing its
 /// value type. Private: [`AnyPointSequence`] is the public face.

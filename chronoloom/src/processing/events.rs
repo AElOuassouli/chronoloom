@@ -5,18 +5,10 @@ use core::fmt;
 use crate::store::Key;
 
 use super::condition::Pattern;
-use super::formula::Formula;
 
 /// What a point output is: formulas whose result is a point sequence rather
 /// than a timeline.
 ///
-/// - `Edges(formula)` reads a state as events: a `TimePointSequence<Edge>`
-///   with an [`Edge::Start`] at the first instant of each span and an
-///   [`Edge::End`] at the first instant after it, in the extent of the
-///   formula. The end of a span that reaches the end of its extent sits on that
-///   exclusive end, outside the extent, and is kept: the edge is the boundary,
-///   not an observation of the instant. Reading the result back with
-///   `Between(Edge = Start, Edge = End)` rebuilds the state.
 /// - `Matching(pattern)` is the points of the pattern's member whose value
 ///   matches, values kept and extent unchanged, so a filter over any value
 ///   type is available without a conversion.
@@ -32,17 +24,14 @@ use super::formula::Formula;
 ///   the points and extent are the member's own.
 ///
 /// The label of the sequence an `Events` evaluates to is the formula written
-/// out: `edges(up)`, `matching(door = "open")`, `changes(count)`.
+/// out: `matching(door = "open")`, `changes(count)`.
 ///
-/// [`Edge::End`]: super::Edge::End
-/// [`Edge::Start`]: super::Edge::Start
+/// [`Formula::While`]: super::Formula::While
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Events {
-    /// The starts and ends of the spans of a state.
-    Edges(Formula),
     /// The points of a member whose value matches.
     Matching(Pattern),
     /// The points of a member, each kept only if its value differs from the
@@ -63,7 +52,6 @@ impl Events {
     /// Every key the events read, with repeats.
     pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a Key>) {
         match self {
-            Self::Edges(formula) => formula.read_keys(keys),
             Self::Matching(pattern) => keys.push(&pattern.key),
             Self::Changes { key } => keys.push(key),
         }
@@ -73,7 +61,6 @@ impl Events {
 impl fmt::Display for Events {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Edges(formula) => write!(f, "edges({formula})"),
             Self::Matching(pattern) => write!(f, "matching({pattern})"),
             Self::Changes { key } => write!(f, "changes({key})"),
         }

@@ -6,7 +6,6 @@
 mod and;
 mod between;
 mod changes;
-mod edges;
 mod matching;
 mod not;
 mod occurs;

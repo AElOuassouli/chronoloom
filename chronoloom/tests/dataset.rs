@@ -7,7 +7,7 @@
 
 use chronoloom::stream_system::UpdateError;
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
+    Condition, Extent, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -47,7 +47,7 @@ fn timestamps<T>(sequence: &TimePointSequence<T>) -> Vec<i64> {
     sequence.iter().map(|event| event.timestamp()).collect()
 }
 
-/// Edge events: motion starts and ends are stated outright.
+/// Motion starts and ends are stated outright.
 fn motion_points() -> TimePointSequence<String> {
     TimePointSequence::from_events(
         "motion events",
@@ -136,13 +136,7 @@ fn building() -> StreamSystem {
 
 #[test]
 fn motion_edges_become_a_timeline_observed_like_the_events() {
-    let mut system = building();
-    system
-        .add_processor(Processor::new(
-            "edges",
-            Events::Edges(Formula::state(MOTION_ACTIVE)),
-        ))
-        .unwrap();
+    let system = building();
     let active = system.intervals(MOTION_ACTIVE).unwrap();
 
     assert_eq!(bounds(active), [(100, 250), (400, 460)]);
@@ -156,11 +150,6 @@ fn motion_edges_become_a_timeline_observed_like_the_events() {
     assert_eq!(
         active.label(),
         format!("between({MOTION} = \"motion_start\", {MOTION} = \"motion_end\")")
-    );
-    // And the edges of the state hand the events back.
-    assert_eq!(
-        timestamps(system.points::<Edge>("edges").unwrap()),
-        [100, 250, 400, 460]
     );
 }
 

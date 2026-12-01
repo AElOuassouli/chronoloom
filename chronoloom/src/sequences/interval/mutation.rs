@@ -1,7 +1,7 @@
 //! Changing a timeline, each method restoring the normalized invariant
 //! and the covered total before it returns.
 
-use crate::primitives::{IntervalError, TimeIntervalEvent};
+use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 use super::normalization::{span_ticks, OVERFLOW, UNDERFLOW};
 use super::TimeIntervalSequence;
@@ -105,6 +105,91 @@ impl TimeIntervalSequence {
             .expect(OVERFLOW);
 
         self.spans.splice(absorb_from..absorb_to, [merged]);
+        Ok(())
+    }
+
+    /// Open a new last span at `at`: the state became active then, and its end
+    /// is not known yet.
+    ///
+    /// A start at the end of the last span re-opens that span, since the two
+    /// would touch. Ending it later with [`end_at`] gives the same spans as
+    /// inserting the whole span, but not always the same [`observed`] extent:
+    /// the open span grows the extent to [`Timestamp::MAX`], as inserting it
+    /// would, and closing it does not narrow the extent back.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is changed when it returns one of these:
+    ///
+    /// - [`IntervalError::AfterOpenSpan`] when a span is already open;
+    /// - [`IntervalError::StartBeforeLastEnd`] when `at` is before the end of
+    ///   the last span, since starts and ends arrive in time order;
+    /// - [`IntervalError::EndNotAfterStart`] when `at` is [`Timestamp::MAX`],
+    ///   the one instant an open span cannot start at.
+    ///
+    /// ```
+    /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
+    /// use chronoloom::sequences::TimeIntervalSequence;
+    ///
+    /// let mut up = TimeIntervalSequence::new("up");
+    /// up.start_at(10)?;
+    /// assert_eq!(up.start_at(12), Err(IntervalError::AfterOpenSpan { open: 10, start: 12 }));
+    ///
+    /// up.end_at(20)?;
+    /// assert_eq!(up, TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(10, 20)?]));
+    /// assert_eq!(up.start_at(15), Err(IntervalError::StartBeforeLastEnd { end: 20, start: 15 }));
+    /// # Ok::<(), IntervalError>(())
+    /// ```
+    ///
+    /// [`end_at`]: TimeIntervalSequence::end_at
+    /// [`observed`]: TimeIntervalSequence::observed
+    pub fn start_at(&mut self, at: Timestamp) -> Result<(), IntervalError> {
+        if let Some(last) = self.spans.last() {
+            if last.is_open() {
+                return Err(IntervalError::AfterOpenSpan {
+                    open: last.start(),
+                    start: at,
+                });
+            }
+            if at < last.end_or_max() {
+                return Err(IntervalError::StartBeforeLastEnd {
+                    end: last.end_or_max(),
+                    start: at,
+                });
+            }
+        }
+
+        self.insert(TimeIntervalEvent::open_span(at)?)
+    }
+
+    /// Close the open last span at `at`, the first instant the state is no
+    /// longer active.
+    ///
+    /// Ending at [`Timestamp::MAX`] leaves the span open, since an open span
+    /// already reaches that instant. The [`observed`] extent is left as it is:
+    /// whatever the open span grew it by stays observed.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is changed when it returns one of these:
+    ///
+    /// - [`IntervalError::NoOpenSpan`] when no span is open;
+    /// - [`IntervalError::EndNotAfterStart`] when `at` is not after the start
+    ///   of the open span: a span lasts at least one tick.
+    ///
+    /// [`observed`]: TimeIntervalSequence::observed
+    pub fn end_at(&mut self, at: Timestamp) -> Result<(), IntervalError> {
+        let Some(open) = self.spans.last().filter(|last| last.is_open()) else {
+            return Err(IntervalError::NoOpenSpan { end: at });
+        };
+        let closed = TimeIntervalEvent::span(open.start(), at)?;
+
+        self.remove(self.spans.len() - 1);
+        self.active_duration = self
+            .active_duration
+            .checked_add(span_ticks(&closed))
+            .expect(OVERFLOW);
+        self.spans.push(closed);
         Ok(())
     }
 

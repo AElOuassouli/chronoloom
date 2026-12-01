@@ -80,7 +80,7 @@
 //! and the next, while a value stays within bounds, held for a duration after
 //! an event, or wherever other states are. A [`Processor`] is one recipe: the
 //! inputs it reads, a formula over them, and the one output it produces; it is
-//! how point sequences become timelines and timelines become [`Edge`] events.
+//! how point sequences become timelines, and timelines become new ones.
 //! A [`StreamSystem`] runs them over the data it holds.
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
 //! and [`Processor::validate`] lists every problem without a system.
@@ -167,7 +167,7 @@ pub mod stream_system;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
 pub use processing::{
-    Condition, Edge, Events, Formula, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
+    Condition, Events, Formula, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
 };
 pub use processor::Processor;
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};

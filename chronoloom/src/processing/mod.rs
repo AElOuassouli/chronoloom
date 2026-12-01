@@ -6,14 +6,13 @@
 //! It is a tree whose leaves read a [`StreamSystem`] through [`Pattern`]s
 //! (a key and a [`Condition`] on the points' values) and whose inner nodes are
 //! the set algebra of [`TimeIntervalSequence`]. [`Events`] are the formulas
-//! whose result is points, such as the [`Edge`]s of a state. A
+//! whose result is points, such as the points of a member that match. A
 //! [`Processor`](crate::processor::Processor) is one recipe built on one.
 //!
 //! [`StreamSystem`]: crate::StreamSystem
 //! [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 
 mod condition;
-mod edge;
 mod errors;
 mod events;
 mod formula;
@@ -25,7 +24,6 @@ mod serialisation;
 mod validate;
 
 pub use condition::{Condition, Pattern};
-pub use edge::Edge;
 pub use errors::ProcessError;
 pub use events::Events;
 pub use formula::{Formula, OpenEnd};

@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::processing::Edge;
 use crate::processor::Processor;
 use crate::store::{Key, Sequence};
 use crate::stream_system::StreamSystem;
@@ -15,7 +14,7 @@ use super::processor::{ProcessorBody, ProcessorBodyRef};
 use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};
 use super::{stream_error, Document, Format};
 
-pub(super) const SUPPORTED: &str = "f64, i64, bool, String and Edge";
+pub(super) const SUPPORTED: &str = "f64, i64, bool and String";
 
 /// A sequence tagged with its value type, or `intervals` for a timeline.
 #[derive(Serialize)]
@@ -25,7 +24,6 @@ pub(super) enum SequenceRef<'a> {
     I64(PointsBodyRef<'a, i64>),
     Bool(PointsBodyRef<'a, bool>),
     Text(PointsBodyRef<'a, String>),
-    Edge(PointsBodyRef<'a, Edge>),
     Intervals(IntervalsBodyRef<'a>),
 }
 
@@ -55,11 +53,6 @@ impl<'a> SequenceRef<'a> {
                 sequence
                     .as_time_point::<String>()
                     .map(|typed| Self::Text(PointsBodyRef::new(typed)))
-            })
-            .or_else(|| {
-                sequence
-                    .as_time_point::<Edge>()
-                    .map(|typed| Self::Edge(PointsBodyRef::new(typed)))
             })
             .ok_or_else(|| {
                 stream_error(
@@ -129,7 +122,6 @@ pub(super) enum SequenceBody {
     I64(PointsBody<i64>),
     Bool(PointsBody<bool>),
     Text(PointsBody<String>),
-    Edge(PointsBody<Edge>),
     Intervals(IntervalsBody),
     #[serde(other)]
     Unsupported,
@@ -143,7 +135,6 @@ impl SequenceBody {
             Self::I64(body) => body.build()?.into(),
             Self::Bool(body) => body.build()?.into(),
             Self::Text(body) => body.build()?.into(),
-            Self::Edge(body) => body.build()?.into(),
             Self::Intervals(body) => body.build()?.into(),
             Self::Unsupported => return Ok(None),
         }))

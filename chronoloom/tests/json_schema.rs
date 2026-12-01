@@ -71,7 +71,6 @@ fn written(processor: &Processor) -> Json {
 fn the_schema_accepts_a_document_with_declared_inputs() {
     let presence = Processor::new("presence", Formula::state("timeline"))
         .with_input("timeline", Input::Timeline)
-        .with_input("edges", Input::Edges)
         .with_input("log", Input::Points(Kind::Text));
     let busy = Processor::new(
         "busy",
@@ -97,7 +96,6 @@ fn the_schema_accepts_a_pattern_of_every_value_type() {
         Pattern::new("a", Condition::Equals(1_i64)),
         Pattern::new("a", Condition::Equals(true)),
         Pattern::new("a", Condition::Equals(String::from("text"))),
-        Pattern::new("a", Condition::Equals(chronoloom::Edge::Start)),
     ];
     for pattern in patterns {
         let processor = Processor::new("b", Formula::occurs(pattern));
@@ -131,6 +129,10 @@ fn the_schema_refuses_what_a_reader_refuses() {
         output(json!({"state": {"nonsense": 1}})),
         pattern(json!({"type": "char"})),
         pattern(json!({"type": "value"})),
+        pattern(json!({"type": "edge", "condition": {"equals": "start"}})),
+        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": "edges"}],
+               "formula": {"state": {"state": "b"}}}),
+        json!({"format": 1, "output": "a", "formula": {"events": {"edges": {"state": "b"}}}}),
         pattern(json!({"condition": {"equals": "one"}})),
         pattern(json!({"condition": {"sideways": 1}})),
         pattern(json!({"key": 7})),

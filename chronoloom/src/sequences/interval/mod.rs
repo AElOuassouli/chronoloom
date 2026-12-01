@@ -7,12 +7,15 @@ use crate::sequences::extent::Extent;
 use self::normalization::{normalize, span_ticks, OVERFLOW};
 
 mod accessors;
+mod input;
 mod mutation;
 pub(crate) mod normalization;
 pub(crate) mod operations;
 mod slice;
 mod traits;
 mod transform;
+
+pub(crate) use self::input::{sort_inputs, TimelineInput};
 
 /// The spans during which one state was active, in canonical form.
 ///

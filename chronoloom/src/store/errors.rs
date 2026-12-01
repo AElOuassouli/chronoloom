@@ -2,6 +2,8 @@
 
 use core::fmt;
 
+use crate::primitives::IntervalError;
+
 /// Why events could not be recorded into a [`StreamSystem`].
 ///
 /// Recording never creates a sequence: a sensor is declared with [`insert_stream`]
@@ -19,7 +21,8 @@ pub enum RecordError {
         key: String,
     },
 
-    /// Points were recorded into a timeline, or spans into a point sequence.
+    /// Points were recorded into a timeline, or spans, starts or ends into a
+    /// point sequence.
     ShapeMismatch {
         /// The sequence that holds the other shape.
         key: String,
@@ -34,6 +37,19 @@ pub enum RecordError {
         expected: &'static str,
         /// The value type the recorded points carried.
         found: &'static str,
+    },
+
+    /// A timeline refused the spans, starts or ends recorded into it, as
+    /// [`TimeIntervalSequence::insert`], [`start_at`] or [`end_at`] would.
+    ///
+    /// [`end_at`]: crate::sequences::TimeIntervalSequence::end_at
+    /// [`start_at`]: crate::sequences::TimeIntervalSequence::start_at
+    /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
+    Timeline {
+        /// The timeline the spans, starts or ends were meant for.
+        key: String,
+        /// Why the timeline refused them, naming the instant.
+        error: IntervalError,
     },
 }
 
@@ -53,8 +69,16 @@ impl fmt::Display for RecordError {
                 f,
                 "the sequence for `{key}` holds `{expected}` values, not `{found}`"
             ),
+            Self::Timeline { key, error } => write!(f, "the timeline for `{key}` refused: {error}"),
         }
     }
 }
 
-impl std::error::Error for RecordError {}
+impl std::error::Error for RecordError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Timeline { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}

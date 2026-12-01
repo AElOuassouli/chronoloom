@@ -1,6 +1,7 @@
 //! Changing a system: which sequences it holds, and recording events into
 //! them as they arrive.
 
+use crate::sequences::interval::{sort_inputs, TimelineInput};
 use crate::sequences::Extent;
 
 use super::{Key, Member, RecordError, Sequence, Store};
@@ -74,34 +75,64 @@ impl Store {
     ///
     /// Every push in the update is checked against its sequence before anything
     /// is recorded, so an update that fails leaves the system exactly as it was.
-    /// Each push then goes in through its sequence's `Extend`, which reorders
-    /// only when the arrivals broke the time order — so an update of in-order
-    /// events costs no sorting, and is cheaper than recording them one by one.
+    /// Each push of points then goes in through its sequence's `Extend`, which
+    /// reorders only when the arrivals broke the time order — so an update of
+    /// in-order events costs no sorting, and is cheaper than recording them one
+    /// by one. The spans, starts and ends for one timeline, from every push to
+    /// its key, are added together in time order (see [`Update`]).
     ///
     /// # Errors
     ///
-    /// The first push, in push order, that [`record_point`] or [`record_span`] would have refused,
-    /// with the same error.
-    ///
-    /// [`record_point`]: Store::record_point
-    /// [`record_span`]: Store::record_span
+    /// The first push, in push order, whose key is unknown or holds the other
+    /// shape or value type, then the first timeline, in the order of its first
+    /// push, that refuses its spans, starts or ends
+    /// ([`RecordError::Timeline`]).
     pub fn record_update(&mut self, update: Update) -> Result<(), RecordError> {
         for (key, pending) in &update.chunks {
             self.check(key.as_str(), pending)?;
         }
 
+        let mut points = Vec::new();
+        let mut timelines: Vec<(Key, Vec<TimelineInput>)> = Vec::new();
         for (key, pending) in update.chunks {
-            match (
-                self.member_mut(key.as_str()).expect("checked above"),
-                pending,
-            ) {
-                (Sequence::TimePoint(points), Pending::Points(events)) => {
-                    events.record_into(points.as_erased_mut());
+            match pending {
+                Pending::Points(events) => points.push((key, events)),
+                Pending::Timeline(inputs) => {
+                    match timelines.iter_mut().find(|(known, _)| *known == key) {
+                        Some((_, gathered)) => gathered.extend(inputs),
+                        None => timelines.push((key, inputs)),
+                    }
                 }
-                (Sequence::TimeInterval(timeline), Pending::Spans(spans)) => timeline.extend(spans),
-                _ => unreachable!("every push was checked against its sequence above"),
             }
+        }
 
+        for (key, inputs) in &mut timelines {
+            sort_inputs(inputs);
+            self.intervals(key.as_str())
+                .expect("every push was checked against its sequence above")
+                .check_inputs(inputs)
+                .map_err(|error| RecordError::Timeline {
+                    key: key.as_str().to_owned(),
+                    error,
+                })?;
+        }
+
+        for (key, events) in points {
+            let Sequence::TimePoint(sequence) =
+                self.member_mut(key.as_str()).expect("checked above")
+            else {
+                unreachable!("every push was checked against its sequence above");
+            };
+            events.record_into(sequence.as_erased_mut());
+            self.forget_derivation(key.as_str());
+        }
+        for (key, inputs) in timelines {
+            let Sequence::TimeInterval(timeline) =
+                self.member_mut(key.as_str()).expect("checked above")
+            else {
+                unreachable!("every push was checked against its sequence above");
+            };
+            timeline.add_inputs(inputs);
             self.forget_derivation(key.as_str());
         }
 
@@ -124,7 +155,7 @@ impl Store {
                     })
                 }
             }
-            (Sequence::TimeInterval(_), Pending::Spans(_)) => Ok(()),
+            (Sequence::TimeInterval(_), Pending::Timeline(_)) => Ok(()),
             _ => Err(shape_mismatch(key)),
         }
     }

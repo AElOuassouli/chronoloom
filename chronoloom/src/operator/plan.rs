@@ -7,7 +7,6 @@ use crate::store::{AnyPointSequence, Sequence, Store};
 use super::and::And;
 use super::between::Between;
 use super::changes::Changes;
-use super::edges::Edges;
 use super::matching::Matching;
 use super::not::Not;
 use super::occurs::Occurs;
@@ -45,7 +44,6 @@ pub(super) enum Node {
 /// The root of a plan whose result is points.
 #[derive(Debug, Clone)]
 enum PointsNode {
-    Edges(Edges),
     Matching(Matching),
     Changes(Changes),
 }
@@ -97,7 +95,6 @@ impl PointsPlan {
     pub(crate) fn compile(events: &Events) -> Self {
         let label = events.to_string();
         let root = match events {
-            Events::Edges(formula) => PointsNode::Edges(Edges::new(Node::compile(formula), label)),
             Events::Matching(pattern) => {
                 PointsNode::Matching(Matching::new(pattern.clone(), label))
             }
@@ -116,7 +113,6 @@ impl PointsPlan {
 impl PointsNode {
     fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
         match self {
-            Self::Edges(operator) => operator.batch(inputs),
             Self::Matching(operator) => operator.batch(inputs),
             Self::Changes(operator) => operator.batch(inputs),
         }

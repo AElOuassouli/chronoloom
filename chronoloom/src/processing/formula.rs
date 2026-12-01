@@ -61,7 +61,7 @@ pub enum OpenEnd {
 /// | `Shift { formula, alpha, beta }` | `formula` with every span `[s, e)` moved to `[s + alpha, e + beta)` | `f[alpha, beta]` |
 ///
 /// A threshold (`count > 5`) is `While`, a range ("between this and that") is
-/// `While` with [`Condition::Within`], and an edge stream is `Between`.
+/// `While` with [`Condition::Within`], and a stream of starts and ends is `Between`.
 /// Holding an event for `h` ticks is `Shift { Occurs(p), 0, h - 1 }`, which
 /// needs no variant of its own: [`hold`](Formula::hold) builds it, and holds
 /// that overlap or touch merge into one span like any other timeline.

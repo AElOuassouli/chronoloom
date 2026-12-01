@@ -662,193 +662,8 @@
         }
       ]
     },
-    "Condition5": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "equals": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not_equals": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "not_equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "less"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less_or_equal": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "less_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "greater"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater_or_equal": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "greater_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "within": {
-              "properties": {
-                "high": {
-                  "$ref": "#/$defs/Edge"
-                },
-                "low": {
-                  "$ref": "#/$defs/Edge"
-                }
-              },
-              "required": [
-                "low",
-                "high"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "within"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "in": {
-              "items": {
-                "$ref": "#/$defs/Edge"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "in"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "and": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "and"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "or": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "or"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not": {
-              "$ref": "#/$defs/Condition5"
-            }
-          },
-          "required": [
-            "not"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Edge": {
-      "oneOf": [
-        {
-          "const": "start",
-          "type": "string"
-        },
-        {
-          "const": "end",
-          "type": "string"
-        }
-      ]
-    },
     "Events": {
       "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "edges": {
-              "$ref": "#/$defs/Formula"
-            }
-          },
-          "required": [
-            "edges"
-          ],
-          "type": "object"
-        },
         {
           "additionalProperties": false,
           "properties": {
@@ -1056,10 +871,6 @@
             "points"
           ],
           "type": "object"
-        },
-        {
-          "const": "edges",
-          "type": "string"
         }
       ]
     },
@@ -1139,16 +950,6 @@
               "const": "text"
             }
           }
-        },
-        {
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition5"
-            },
-            "type": {
-              "const": "edge"
-            }
-          }
         }
       ],
       "properties": {
@@ -1161,8 +962,7 @@
             "f64",
             "i64",
             "bool",
-            "text",
-            "edge"
+            "text"
           ]
         }
       },

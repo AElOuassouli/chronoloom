@@ -8,14 +8,14 @@ mod common;
 mod update;
 
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, OpenEnd, Pattern, ProcessError, Processor, Recipe,
+    Condition, Events, Extent, Formula, OpenEnd, Pattern, ProcessError, Processor, Recipe,
     StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use update::Evaluate;
 
 use common::{
-    bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, extent, for_each_seed, property_cases, span, Random, DOMAIN_END, DOMAIN_START,
 };
 
 /// First and one past the last instant the per-instant oracles look at: the
@@ -712,7 +712,7 @@ fn an_error_inside_any_node_surfaces_unchanged() {
 }
 
 #[test]
-fn a_recipe_evaluates_like_its_formula_or_events_and_keeps_the_label() {
+fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
     let system = two_states();
     let formula = Formula::state("a").and(!Formula::state("b"));
     let direct = formula.evaluate_over(&system).unwrap();
@@ -724,13 +724,6 @@ fn a_recipe_evaluates_like_its_formula_or_events_and_keeps_the_label() {
     assert_eq!(timeline.observed(), direct.observed());
     assert_eq!(timeline.label(), formula.to_string());
 
-    let events = Events::Edges(Formula::state("a"));
-    assert_eq!(
-        Recipe::Points(events.clone())
-            .evaluate_over(&system)
-            .unwrap(),
-        events.evaluate_over(&system).unwrap()
-    );
     assert_eq!(
         Recipe::Timeline(Formula::state("nope"))
             .evaluate_over(&system)
@@ -752,7 +745,6 @@ fn every_points_recipe_evaluates_like_its_events() {
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
     for events in [
-        Events::Edges(Formula::state("up")),
         Events::Matching(word("door", "open")),
         Events::changes("door"),
     ] {
@@ -763,62 +755,6 @@ fn every_points_recipe_evaluates_like_its_events() {
 }
 
 // Events
-
-#[test]
-fn edges_are_a_start_and_an_end_for_each_span() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "up",
-            timeline("up", &[(5, 10), (20, 50)]).with_observed(window(0, 50)),
-        )
-        .unwrap();
-    let edges = Events::Edges(Formula::state("up"))
-        .evaluate_over(&system)
-        .unwrap();
-    let points = edges.as_time_point::<Edge>().unwrap();
-
-    let listed: Vec<(i64, Edge)> = points
-        .iter()
-        .map(|event| (event.timestamp(), *event.value()))
-        .collect();
-    assert_eq!(
-        listed,
-        [
-            (5, Edge::Start),
-            (10, Edge::End),
-            (20, Edge::Start),
-            (50, Edge::End)
-        ]
-    );
-    assert_eq!(points.label(), "edges(up)");
-    assert_eq!(points.observed(), &window(0, 50));
-}
-
-#[test]
-fn the_edges_of_an_open_span_end_at_the_end_of_time() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "up",
-            TimeIntervalSequence::from_spans(
-                "up",
-                vec![chronoloom::TimeIntervalEvent::open_span(10).unwrap()],
-            ),
-        )
-        .unwrap();
-    let edges = Events::Edges(Formula::state("up"))
-        .evaluate_over(&system)
-        .unwrap();
-
-    let listed: Vec<(i64, Edge)> = edges
-        .as_time_point::<Edge>()
-        .unwrap()
-        .iter()
-        .map(|event| (event.timestamp(), *event.value()))
-        .collect();
-    assert_eq!(listed, [(10, Edge::Start), (i64::MAX, Edge::End)]);
-}
 
 #[test]
 fn matching_keeps_the_points_and_their_values() {
@@ -849,7 +785,7 @@ fn matching_keeps_the_points_and_their_values() {
 }
 
 #[test]
-fn matching_and_edges_report_what_cannot_be_read() {
+fn matching_and_between_report_what_cannot_be_read() {
     let mut system = system_with(words("motion", &[(10, "start")]));
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
@@ -865,12 +801,6 @@ fn matching_and_edges_report_what_cannot_be_read() {
         Events::Matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
         Err(ProcessError::NotPoints { key: "up".into() })
     );
-    assert_eq!(
-        Events::Edges(Formula::state("nothing")).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: "nothing".into()
-        })
-    );
     // Both patterns of a between are read, whichever fails.
     for (start, end) in [("nothing", "motion"), ("motion", "nothing")] {
         let formula = Formula::between(word(start, "start"), word(end, "stop"));
@@ -881,46 +811,6 @@ fn matching_and_edges_report_what_cannot_be_read() {
             })
         );
     }
-}
-
-#[test]
-fn edges_of_an_empty_timeline_are_no_points_and_keep_the_extent() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("up", timeline("up", &[]).with_observed(window(0, 30)))
-        .unwrap();
-    let edges = Events::Edges(Formula::state("up"))
-        .evaluate_over(&system)
-        .unwrap();
-    let points = edges.as_time_point::<Edge>().unwrap();
-
-    assert_eq!(points.iter().count(), 0);
-    assert_eq!(points.observed(), &window(0, 30));
-}
-
-#[test]
-fn edges_read_back_by_between_rebuild_the_state() {
-    for_each_seed(property_cases(), |random, _| {
-        let up =
-            TimeIntervalSequence::from_spans("up", spans(random, 10)).with_observed(extent(random));
-        let mut system = StreamSystem::new();
-        system.insert_stream("up", up.clone()).unwrap();
-
-        apply(
-            &mut system,
-            &[Processor::new("edges", Events::Edges(Formula::state("up")))],
-        )
-        .unwrap();
-        let rebuilt = Formula::between(
-            Pattern::new("edges", Condition::Equals(Edge::Start)),
-            Pattern::new("edges", Condition::Equals(Edge::End)),
-        )
-        .evaluate_over(&system)
-        .unwrap();
-
-        assert!(rebuilt.covers_same(&up));
-        assert_eq!(rebuilt.observed(), up.observed());
-    });
 }
 
 #[test]
@@ -1064,7 +954,7 @@ fn each_processor_files_its_output_under_its_key() {
 
     let processor = vec![
         Processor::new("active", motion_between()),
-        Processor::new("changes", Events::Edges(Formula::state("up"))),
+        Processor::new("changes", Events::changes("motion")),
     ];
     assert_eq!(processor[0].output().as_str(), "active");
     assert_eq!(processor[0].recipe(), &Recipe::Timeline(motion_between()));
@@ -1075,7 +965,7 @@ fn each_processor_files_its_output_under_its_key() {
         .map(|key| key.as_str())
         .eq(["active", "changes"]));
     assert_eq!(bounds(derived.intervals("active").unwrap()), [(10, 25)]);
-    assert!(derived.points::<Edge>("changes").is_some());
+    assert!(derived.points::<String>("changes").is_some());
 }
 
 #[test]
@@ -1486,22 +1376,19 @@ fn between_matches_its_definition_at_every_instant() {
 
 #[test]
 fn point_outputs_can_read_point_outputs() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5), (8, 9)]))
-        .unwrap();
+    let system = system_with(words(
+        "motion",
+        &[(0, "open"), (2, "open"), (5, "close"), (8, "open")],
+    ));
 
     let processor = vec![
-        Processor::new("edges", Events::Edges(Formula::state("up"))),
-        Processor::new(
-            "starts",
-            Events::Matching(Pattern::new("edges", Condition::Equals(Edge::Start))),
-        ),
+        Processor::new("changes", Events::changes("motion")),
+        Processor::new("opened", Events::Matching(word("changes", "open"))),
     ];
     let derived = update::run(&system, &processor).unwrap();
 
-    assert_eq!(derived.points::<Edge>("starts").unwrap().len(), 2);
-    assert_eq!(derived.points::<Edge>("edges").unwrap().len(), 4);
+    assert_eq!(derived.points::<String>("opened").unwrap().len(), 2);
+    assert_eq!(derived.points::<String>("changes").unwrap().len(), 3);
 }
 
 #[test]

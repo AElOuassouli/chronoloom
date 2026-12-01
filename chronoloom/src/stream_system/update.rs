@@ -3,18 +3,37 @@
 use core::any;
 use core::fmt;
 
-use crate::primitives::{TimeIntervalEvent, TimePointEvent};
+use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
+use crate::sequences::interval::TimelineInput;
 use crate::sequences::TimePointSequence;
 
 use crate::store::{ErasedPoints, Key, PointValue};
 
-/// Points and spans to record into the streams of a [`StreamSystem`], by key,
-/// all or nothing.
+/// Points, and spans, starts and ends of spans, to record into the streams of a
+/// [`StreamSystem`], by key, all or nothing.
 ///
 /// An update maps keys to the events that arrived for them, such as one tick
 /// of a sensor system. Each push gives its key and carries events of one value
 /// type, so `f64` readings and `String` log lines can travel in the same
 /// update.
+///
+/// A timeline takes whole spans, or the starts and ends of its spans as they
+/// happen: a start opens a span, which stays open until an end closes it. The
+/// spans, starts and ends of one update for one timeline are recorded in time
+/// order, whatever the order they were pushed in: by instant (a span by its
+/// start), and at one instant an end first, then a span, then a start, so
+/// `end 10, start 10` re-opens the span. After putting them in time order, they
+/// are refused, and the whole update with them, as
+/// [`TimeIntervalSequence::insert`], [`start_at`] and [`end_at`] would refuse
+/// them, so the refusal names the first instant in time order that fails,
+/// which may not be the first one pushed. A span that falls between a start and
+/// the end that closes it is refused, since it would follow an open span: with
+/// `starts [0], ends [20], spans [(5, 8)]` the span at 5 comes while the span
+/// from 0 is open.
+///
+/// Starts and ends give the same spans as the whole spans, but a start opens a
+/// span that grows the timeline's observed extent to the end of time, and the
+/// end that closes it does not narrow the extent back.
 ///
 /// ```
 /// use chronoloom::{TimeIntervalEvent, TimePointEvent};
@@ -24,9 +43,11 @@ use crate::store::{ErasedPoints, Key, PointValue};
 /// update
 ///     .points("temperature", [TimePointEvent::new(10, 21.5_f64), TimePointEvent::new(11, 21.7)])
 ///     .points("log", [TimePointEvent::new(10, String::from("boot"))])
-///     .spans("up", [TimeIntervalEvent::span(0, 10)?]);
+///     .spans("up", [TimeIntervalEvent::span(0, 10)?])
+///     .starts("door", [20])
+///     .ends("door", [25]);
 ///
-/// assert_eq!(update.len(), 4);
+/// assert_eq!(update.len(), 6);
 /// # Ok::<(), chronoloom::IntervalError>(())
 /// ```
 ///
@@ -36,6 +57,9 @@ use crate::store::{ErasedPoints, Key, PointValue};
 /// both sets of events are recorded.
 ///
 /// [`StreamSystem`]: super::StreamSystem
+/// [`end_at`]: crate::sequences::TimeIntervalSequence::end_at
+/// [`start_at`]: crate::sequences::TimeIntervalSequence::start_at
+/// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
 #[derive(Debug, Default)]
 pub struct Update {
     /// In push order. Kept as pushed rather than grouped by key, so a second
@@ -72,19 +96,49 @@ impl Update {
         key: impl Into<Key>,
         spans: impl IntoIterator<Item = TimeIntervalEvent<()>>,
     ) -> &mut Self {
+        self.timeline(key, spans.into_iter().map(TimelineInput::Span))
+    }
+
+    /// Add starts for the timeline for `key`: each opens a span at its
+    /// instant.
+    pub fn starts(
+        &mut self,
+        key: impl Into<Key>,
+        instants: impl IntoIterator<Item = Timestamp>,
+    ) -> &mut Self {
+        self.timeline(key, instants.into_iter().map(TimelineInput::Start))
+    }
+
+    /// Add ends for the timeline for `key`: each closes the open span at its
+    /// instant.
+    pub fn ends(
+        &mut self,
+        key: impl Into<Key>,
+        instants: impl IntoIterator<Item = Timestamp>,
+    ) -> &mut Self {
+        self.timeline(key, instants.into_iter().map(TimelineInput::End))
+    }
+
+    fn timeline(
+        &mut self,
+        key: impl Into<Key>,
+        inputs: impl Iterator<Item = TimelineInput>,
+    ) -> &mut Self {
         self.chunks
-            .push((key.into(), Pending::Spans(spans.into_iter().collect())));
+            .push((key.into(), Pending::Timeline(inputs.collect())));
 
         self
     }
 
-    /// How many events and spans the update carries, across every key.
+    /// How many events, spans, starts and ends the update carries, across every
+    /// key.
     #[must_use]
     pub fn len(&self) -> usize {
         self.chunks.iter().map(|(_, pending)| pending.len()).sum()
     }
 
-    /// Whether the update carries nothing at all: no events and no spans.
+    /// Whether the update carries nothing at all: no events, spans, starts or
+    /// ends.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -95,14 +149,14 @@ impl Update {
 #[derive(Debug)]
 pub(crate) enum Pending {
     Points(Box<dyn ErasedEvents>),
-    Spans(Vec<TimeIntervalEvent<()>>),
+    Timeline(Vec<TimelineInput>),
 }
 
 impl Pending {
     fn len(&self) -> usize {
         match self {
             Self::Points(events) => events.len(),
-            Self::Spans(spans) => spans.len(),
+            Self::Timeline(inputs) => inputs.len(),
         }
     }
 }

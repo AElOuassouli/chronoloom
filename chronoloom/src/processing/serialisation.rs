@@ -7,7 +7,6 @@ use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 use crate::store::Key;
 
 use super::condition::{Condition, Pattern};
-use super::edge::Edge;
 
 /// The condition of a pattern, tagged with the type of the values it reads.
 #[derive(Serialize)]
@@ -17,7 +16,6 @@ enum ConditionRef<'a> {
     I64 { condition: &'a Condition<i64> },
     Bool { condition: &'a Condition<bool> },
     Text { condition: &'a Condition<String> },
-    Edge { condition: &'a Condition<Edge> },
 }
 
 #[derive(Serialize)]
@@ -48,15 +46,11 @@ impl Serialize for Pattern {
             .or_else(|| {
                 any.downcast_ref()
                     .map(|condition| ConditionRef::Text { condition })
-            })
-            .or_else(|| {
-                any.downcast_ref()
-                    .map(|condition| ConditionRef::Edge { condition })
             });
         let condition = condition.ok_or_else(|| {
             ser::Error::custom(format_args!(
                 "the pattern on `{}` reads `{}` values, which the format does not support: it \
-                 supports f64, i64, bool, String and Edge",
+                 supports f64, i64, bool and String",
                 self.key,
                 self.condition.value_type_name()
             ))
@@ -85,9 +79,6 @@ enum ConditionBody {
     Text {
         condition: Condition<String>,
     },
-    Edge {
-        condition: Condition<Edge>,
-    },
     #[serde(other)]
     Unsupported,
 }
@@ -111,10 +102,9 @@ impl<'de> Deserialize<'de> for Pattern {
             ConditionBody::I64 { condition } => Ok(Self::new(key, condition)),
             ConditionBody::Bool { condition } => Ok(Self::new(key, condition)),
             ConditionBody::Text { condition } => Ok(Self::new(key, condition)),
-            ConditionBody::Edge { condition } => Ok(Self::new(key, condition)),
             ConditionBody::Unsupported => Err(de::Error::custom(format_args!(
                 "the pattern on `{key}` reads an unsupported value type: the format supports \
-                 f64, i64, bool, text and edge"
+                 f64, i64, bool and text"
             ))),
         }
     }

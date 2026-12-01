@@ -9,13 +9,13 @@ mod streams;
 mod update;
 
 use chronoloom::processor::Processor;
-use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
+use chronoloom::stream_system::{RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Pattern, ProcessError, TimeIntervalSequence,
-    TimePointEvent, TimePointSequence,
+    Condition, Events, Extent, Formula, IntervalError, Pattern, ProcessError, TimeIntervalEvent,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
-use common::{bounds, for_each_seed, property_cases, span, Random};
+use common::{bounds, for_each_seed, property_cases, span, spans, Random};
 use streams::{processors, stream, Op, Stream, POINT_INPUTS, STATE_INPUTS, TEXT_INPUTS};
 
 /// A room: motion events, a door timeline, presence derived from motion, and
@@ -661,4 +661,321 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
     assert!(room.processors().is_empty());
     assert_eq!(room.get("motion").cloned(), recorded);
     assert_eq!(instants(&room, "motion"), [10, 12, 25]);
+}
+
+// Starts and ends
+
+/// A system holding one empty timeline, `up`.
+fn up_system() -> StreamSystem {
+    let mut system = StreamSystem::new();
+    system
+        .insert_stream("up", TimeIntervalSequence::new("up"))
+        .unwrap();
+    system
+}
+
+#[test]
+fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_cut() {
+    for_each_seed(property_cases(), |random, _| {
+        let whole = TimeIntervalSequence::from_spans("up", spans(random, 8));
+        let leave_open = !whole.is_empty() && random.chance(1, 2);
+        let mut expected = whole.clone();
+        if leave_open {
+            let last = expected.remove(expected.len() - 1);
+            expected
+                .insert(TimeIntervalEvent::open_span(last.start()).unwrap())
+                .unwrap();
+        }
+
+        // By spans, in one update.
+        let mut by_spans = up_system();
+        let mut update = Update::new();
+        update.spans("up", expected.iter().copied());
+        by_spans.update(update).unwrap();
+
+        // By starts and ends, cut into updates of a few spans each, every
+        // update pushing its ends before its starts.
+        let mut by_edges = up_system();
+        let mut sequence = TimeIntervalSequence::new("up");
+        let mut pieces = whole.iter().enumerate().peekable();
+        while pieces.peek().is_some() {
+            let (mut starts, mut ends) = (Vec::new(), Vec::new());
+            for (index, piece) in pieces.by_ref().take(1 + random.below(3) as usize) {
+                starts.push(piece.start());
+                sequence.start_at(piece.start()).unwrap();
+                if !(leave_open && index + 1 == whole.len()) {
+                    ends.push(piece.end_or_max());
+                    sequence.end_at(piece.end_or_max()).unwrap();
+                }
+            }
+            let mut update = Update::new();
+            update.ends("up", ends).starts("up", starts);
+            by_edges.update(update).unwrap();
+        }
+
+        assert_eq!(by_edges.intervals("up"), Some(&expected));
+        assert_eq!(by_spans.intervals("up"), Some(&expected));
+        assert_eq!(sequence, expected);
+    });
+}
+
+#[test]
+fn an_update_mixing_spans_starts_and_ends_records_them_in_time_order() {
+    let mut system = up_system();
+    let mut update = Update::new();
+    update
+        .starts("up", [50, 10])
+        .ends("up", [30, 10])
+        .spans("up", [span(35, 40)])
+        .starts("up", [0]);
+    assert_eq!(update.len(), 6);
+    system.update(update).unwrap();
+
+    // An end and a start at 10 re-open the span, so it runs from 0 to 30.
+    let up = system.intervals("up").unwrap();
+    assert_eq!(bounds(up), [(0, 30), (35, 40), (50, i64::MAX)]);
+    assert!(up[2].is_open());
+
+    // A later update ends the open span, and a span starting where it ends
+    // follows it.
+    let mut update = Update::new();
+    update.spans("up", [span(60, 70)]).ends("up", [60]);
+    system.update(update).unwrap();
+    assert_eq!(
+        bounds(system.intervals("up").unwrap()),
+        [(0, 30), (35, 40), (50, 70)]
+    );
+}
+
+#[test]
+fn a_refused_start_or_end_records_nothing() {
+    let mut system = up_system();
+    system
+        .insert_stream("count", TimePointSequence::<i64>::new("count"))
+        .unwrap();
+    let mut opened = Update::new();
+    opened.spans("up", [span(0, 5)]).starts("up", [10]);
+    system.update(opened).unwrap();
+    let before = system.clone();
+
+    let refused = |fill: &dyn Fn(&mut Update)| {
+        let mut system = before.clone();
+        let mut update = Update::new();
+        update.points("count", [TimePointEvent::new(1, 3_i64)]);
+        fill(&mut update);
+        let error = system.update(update).unwrap_err();
+        assert_eq!(system, before);
+        match error {
+            UpdateError::Record(RecordError::Timeline { key, error }) => {
+                assert_eq!(key, "up");
+                error
+            }
+            other => panic!("not a refusal of the timeline: {other:?}"),
+        }
+    };
+
+    assert_eq!(
+        refused(&|update| {
+            update.starts("up", [12]);
+        }),
+        IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 12
+        }
+    );
+    assert_eq!(
+        refused(&|update| {
+            update.ends("up", [10]);
+        }),
+        IntervalError::EndNotAfterStart { start: 10, end: 10 }
+    );
+    assert_eq!(
+        refused(&|update| {
+            update.ends("up", [20, 30]);
+        }),
+        IntervalError::NoOpenSpan { end: 30 }
+    );
+    assert_eq!(
+        refused(&|update| {
+            update
+                .starts("up", [28])
+                .ends("up", [20])
+                .spans("up", [span(25, 30)]);
+        }),
+        IntervalError::StartBeforeLastEnd { end: 30, start: 28 }
+    );
+    assert_eq!(
+        refused(&|update| {
+            update.spans("up", [span(12, 14)]);
+        }),
+        IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 12
+        }
+    );
+    // Inputs reaching back before the open span are checked in time order
+    // too: the end at 3 comes before the start of the open span.
+    assert_eq!(
+        refused(&|update| {
+            update
+                .ends("up", [20])
+                .spans("up", [span(1, 2)])
+                .ends("up", [3]);
+        }),
+        IntervalError::EndNotAfterStart { start: 10, end: 3 }
+    );
+}
+
+#[test]
+fn a_refused_start_or_end_names_the_timeline_and_the_instant() {
+    let error = RecordError::Timeline {
+        key: "up".to_owned(),
+        error: IntervalError::NoOpenSpan { end: 3 },
+    };
+    assert_eq!(
+        error.to_string(),
+        "the timeline for `up` refused: no span is open to end at (3)"
+    );
+    assert!(std::error::Error::source(&error).is_some());
+}
+
+#[test]
+fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
+    let mut room = room();
+    room.insert_stream("lamp", TimeIntervalSequence::new("lamp"))
+        .unwrap();
+    room.add_processor(Processor::new(
+        "lit door",
+        Formula::state("lamp").and(Formula::state("door")),
+    ))
+    .unwrap();
+
+    let mut on = Update::new();
+    on.starts("door", [60]).starts("lamp", [45]);
+    room.update(on).unwrap();
+    let occupied = room.intervals("occupied").unwrap();
+    assert_eq!(bounds(occupied), [(40, 50), (60, i64::MAX)]);
+    assert!(occupied[1].is_open());
+    assert_eq!(
+        bounds(room.intervals("lit door").unwrap()),
+        [(45, 50), (60, i64::MAX)]
+    );
+
+    let mut off = Update::new();
+    off.ends("door", [70]);
+    room.update(off).unwrap();
+    assert_eq!(
+        bounds(room.intervals("occupied").unwrap()),
+        [(40, 50), (60, 70)]
+    );
+    assert_eq!(
+        bounds(room.intervals("lit door").unwrap()),
+        [(45, 50), (60, 70)]
+    );
+}
+
+#[test]
+fn a_span_between_a_start_and_its_end_in_one_update_is_refused() {
+    let mut system = up_system();
+    let before = system.clone();
+
+    let mut update = Update::new();
+    update
+        .starts("up", [0])
+        .ends("up", [20])
+        .spans("up", [span(5, 8)]);
+    assert_eq!(
+        system.update(update),
+        Err(UpdateError::Record(RecordError::Timeline {
+            key: "up".into(),
+            error: IntervalError::AfterOpenSpan { open: 0, start: 5 },
+        }))
+    );
+    assert_eq!(system, before);
+}
+
+/// One input for a timeline, as the test pushes and replays it.
+#[derive(Debug, Clone, Copy)]
+enum Input {
+    Span(i64, i64),
+    Start(i64),
+    End(i64),
+}
+
+impl Input {
+    /// The time order recording applies: by instant, an end before a span
+    /// before a start at one instant.
+    fn order(self) -> (i64, u8) {
+        match self {
+            Self::End(at) => (at, 0),
+            Self::Span(start, _) => (start, 1),
+            Self::Start(at) => (at, 2),
+        }
+    }
+
+    fn apply(self, timeline: &mut TimeIntervalSequence) -> Result<(), IntervalError> {
+        match self {
+            Self::Span(start, end) => timeline.insert(span(start, end)),
+            Self::Start(at) => timeline.start_at(at),
+            Self::End(at) => timeline.end_at(at),
+        }
+    }
+}
+
+#[test]
+fn an_update_of_a_timeline_is_accepted_exactly_when_its_inputs_apply_in_time_order() {
+    for_each_seed(property_cases(), |random, _| {
+        let mut up = TimeIntervalSequence::from_spans("up", spans(random, 6))
+            .with_observed(common::extent(random));
+        if random.chance(1, 3) {
+            let after = up.last().map_or(0, |last| last.end_or_max());
+            up.start_at(after + random.between(0, 4)).unwrap();
+        }
+        let mut system = StreamSystem::new();
+        system.insert_stream("up", up.clone()).unwrap();
+        let before = system.clone();
+
+        let instant = |random: &mut Random| random.between(-2, 66);
+        let inputs: Vec<Input> = (0..random.below(6))
+            .map(|_| match random.below(3) {
+                0 => {
+                    let start = instant(random);
+                    Input::Span(start, start + random.between(1, 10))
+                }
+                1 => Input::Start(instant(random)),
+                _ => Input::End(instant(random)),
+            })
+            .collect();
+
+        let mut update = Update::new();
+        for input in &inputs {
+            match *input {
+                Input::Span(start, end) => update.spans("up", [span(start, end)]),
+                Input::Start(at) => update.starts("up", [at]),
+                Input::End(at) => update.ends("up", [at]),
+            };
+        }
+
+        let mut ordered = inputs.clone();
+        ordered.sort_by_key(|input| input.order());
+        let mut oracle = up;
+        let expected = ordered
+            .iter()
+            .try_for_each(|input| input.apply(&mut oracle));
+
+        match (system.update(update), expected) {
+            (Ok(_), Ok(())) => assert_eq!(system.intervals("up"), Some(&oracle)),
+            (Err(error), Err(first)) => {
+                assert_eq!(
+                    error,
+                    UpdateError::Record(RecordError::Timeline {
+                        key: "up".into(),
+                        error: first,
+                    })
+                );
+                assert_eq!(system, before);
+            }
+            (got, expected) => panic!("{inputs:?}: recorded {got:?}, expected {expected:?}"),
+        }
+    });
 }

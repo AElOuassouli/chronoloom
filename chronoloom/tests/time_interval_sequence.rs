@@ -1107,3 +1107,176 @@ fn a_narrower_extent_closes_an_open_span_at_its_end() {
     assert_eq!(bounds(&up), [(10, 50)]);
     assert_eq!(up[0].end(), Some(50));
 }
+
+// Starts and ends
+
+#[test]
+fn starts_and_ends_give_the_timeline_of_the_same_spans() {
+    let shapes: [&[(i64, i64)]; 4] = [
+        &[],
+        &[(0, 5)],
+        &[(0, 5), (5, 9), (20, 30)],
+        &[(-10, -2), (3, 4), (40, i64::MAX)],
+    ];
+    for shape in shapes {
+        let whole = from_spans(shape.iter().copied());
+
+        let mut fed = TimeIntervalSequence::new(ATTRIBUTE);
+        for &(start, end) in shape {
+            fed.start_at(start).unwrap();
+            if end != i64::MAX {
+                fed.end_at(end).unwrap();
+            }
+            assert_normalized(&fed);
+        }
+
+        assert_eq!(fed, whole, "{shape:?}");
+        assert_eq!(fed.active_duration(), whole.active_duration());
+    }
+}
+
+#[test]
+fn a_start_opens_a_last_span_and_an_end_closes_it() {
+    let mut up = from_spans([(0, 5)]);
+
+    up.start_at(10).unwrap();
+    assert_eq!(bounds(&up), [(0, 5), (10, i64::MAX)]);
+    assert!(up[1].is_open());
+
+    up.end_at(15).unwrap();
+    assert_eq!(bounds(&up), [(0, 5), (10, 15)]);
+    assert_eq!(up.active_duration(), 10);
+    assert_eq!(up, from_spans([(0, 5), (10, 15)]));
+}
+
+#[test]
+fn a_start_at_the_end_of_the_last_span_re_opens_it() {
+    let mut up = from_spans([(0, 5)]);
+
+    up.start_at(5).unwrap();
+    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+
+    up.end_at(9).unwrap();
+    assert_eq!(up, from_spans([(0, 9)]));
+    assert_eq!(up.active_duration(), 9);
+}
+
+#[test]
+fn a_start_while_a_span_is_open_is_refused() {
+    let mut up = from_spans([(0, 5)]);
+    up.start_at(10).unwrap();
+    let before = up.clone();
+
+    for at in [3, 10, 12] {
+        assert_eq!(
+            up.start_at(at),
+            Err(IntervalError::AfterOpenSpan {
+                open: 10,
+                start: at
+            })
+        );
+    }
+    assert_eq!(up, before);
+}
+
+#[test]
+fn a_start_before_the_end_of_the_last_span_is_refused() {
+    let mut up = from_spans([(0, 5), (10, 20)]);
+    let before = up.clone();
+
+    for at in [-3, 12, 19] {
+        assert_eq!(
+            up.start_at(at),
+            Err(IntervalError::StartBeforeLastEnd { end: 20, start: at })
+        );
+    }
+    assert_eq!(up, before);
+}
+
+#[test]
+fn a_start_at_the_last_instant_is_refused() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+
+    assert_eq!(
+        up.start_at(i64::MAX),
+        Err(IntervalError::EndNotAfterStart {
+            start: i64::MAX,
+            end: i64::MAX
+        })
+    );
+    assert!(up.is_empty());
+}
+
+#[test]
+fn an_end_with_no_span_open_is_refused() {
+    let mut empty = TimeIntervalSequence::new(ATTRIBUTE);
+    assert_eq!(empty.end_at(5), Err(IntervalError::NoOpenSpan { end: 5 }));
+    assert!(empty.is_empty());
+
+    let mut closed = from_spans([(0, 5)]);
+    assert_eq!(closed.end_at(8), Err(IntervalError::NoOpenSpan { end: 8 }));
+    assert_eq!(closed, from_spans([(0, 5)]));
+}
+
+#[test]
+fn an_end_not_after_the_start_of_the_open_span_is_refused() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.start_at(10).unwrap();
+    let before = up.clone();
+
+    for at in [10, 4] {
+        assert_eq!(
+            up.end_at(at),
+            Err(IntervalError::EndNotAfterStart { start: 10, end: at })
+        );
+    }
+    assert_eq!(up, before);
+
+    up.end_at(11).unwrap();
+    assert_eq!(bounds(&up), [(10, 11)]);
+}
+
+#[test]
+fn an_end_at_the_last_instant_leaves_the_span_open() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.start_at(10).unwrap();
+
+    up.end_at(i64::MAX).unwrap();
+    assert!(up[0].is_open());
+    assert_eq!(
+        up,
+        TimeIntervalSequence::from_spans(ATTRIBUTE, vec![open(10)])
+    );
+}
+
+#[test]
+fn the_refusals_of_starts_and_ends_name_the_instant() {
+    assert_eq!(
+        IntervalError::StartBeforeLastEnd { end: 20, start: 12 }.to_string(),
+        "the start (12) comes before the end (20) of the last span"
+    );
+    assert_eq!(
+        IntervalError::NoOpenSpan { end: 8 }.to_string(),
+        "no span is open to end at (8)"
+    );
+}
+
+#[test]
+fn starts_and_ends_give_the_same_spans_but_leave_the_open_span_observed() {
+    let window = || chronoloom::sequences::Extent::from_spans(vec![span(0, 100)]);
+    let mut fed = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window());
+    fed.start_at(10).unwrap();
+    fed.end_at(20).unwrap();
+
+    let mut inserted = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window());
+    inserted.insert(span(10, 20)).unwrap();
+
+    assert!(fed.covers_same(&inserted));
+    assert_eq!(inserted.observed(), &window());
+    // The open span grew the extent to the end of time, and the end left it.
+    assert_eq!(
+        fed.observed(),
+        &chronoloom::sequences::Extent::from_spans(vec![span(0, i64::MAX)])
+    );
+    assert_ne!(fed, inserted);
+}

@@ -14,7 +14,7 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{StreamSystem, Update};
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Sequence,
+    Condition, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Sequence,
     TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -324,20 +324,6 @@ fn full_system(random: &mut Random) -> StreamSystem {
         .insert_stream(
             "log",
             TimePointSequence::from_events("log", lines.collect()),
-        )
-        .unwrap();
-    let edges = (0..random.below(4)).map(|_| {
-        let edge = if random.chance(1, 2) {
-            Edge::Start
-        } else {
-            Edge::End
-        };
-        TimePointEvent::new(at(random), edge)
-    });
-    system
-        .insert_stream(
-            "edges",
-            TimePointSequence::from_events("edges", edges.collect()),
         )
         .unwrap();
     system
@@ -885,7 +871,6 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
         ));
     }
     processors.extend([
-        Processor::new("edges", chronoloom::Events::Edges(Formula::state("up"))),
         Processor::new(
             "matching",
             chronoloom::Events::Matching(patterns[0].clone()),
@@ -896,7 +881,7 @@ fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
     processors
 }
 
-fn every_pattern() -> [Pattern; 5] {
+fn every_pattern() -> [Pattern; 4] {
     [
         Pattern::new(
             "f",
@@ -908,7 +893,6 @@ fn every_pattern() -> [Pattern; 5] {
         Pattern::new("i", Condition::In(vec![1_i64, 2])),
         Pattern::new("b", Condition::Equals(true)),
         Pattern::new("t", Condition::NotEquals(String::from("off"))),
-        Pattern::new("e", Condition::Equals(Edge::End)),
     ]
 }
 
@@ -923,13 +907,7 @@ fn every_pattern_type_and_output_kind_round_trips() {
     let value_types: Vec<&str> = patterns.iter().map(Pattern::value_type_name).collect();
     assert_eq!(
         value_types,
-        [
-            "f64",
-            "i64",
-            "bool",
-            "alloc::string::String",
-            "chronoloom::processing::edge::Edge"
-        ]
+        ["f64", "i64", "bool", "alloc::string::String",]
     );
 }
 
@@ -1030,7 +1008,6 @@ fn with_inputs(processor: Processor) -> Processor {
     processor
         .with_input("timeline", Input::Timeline)
         .with_input("floats", Input::Points(Kind::Float))
-        .with_input("edges", Input::Edges)
         .with_input("log", Input::Points(Kind::Text))
 }
 
@@ -1042,7 +1019,6 @@ fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
     assert_eq!(
         document["inputs"],
         json!([
-            {"key": "edges", "input": "edges"},
             {"key": "floats", "input": {"points": "float"}},
             {"key": "log", "input": {"points": "text"}},
             {"key": "timeline", "input": "timeline"},
@@ -1061,7 +1037,7 @@ fn an_input_declared_twice_is_refused() {
         "format": 1,
         "inputs": [
             {"key": "a", "input": "timeline"},
-            {"key": "a", "input": "edges"},
+            {"key": "a", "input": {"points": "bool"}},
         ],
         "output": "o",
         "formula": {"state": {"state": "x"}},

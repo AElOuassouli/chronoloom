@@ -96,7 +96,6 @@
 //! | `"i64"` | `i64` |
 //! | `"bool"` | `bool` |
 //! | `"text"` | `String` |
-//! | `"edge"` | [`Edge`] |
 //!
 //! These are the [`PointValue`] types, so every point member of a system and
 //! every pattern of a processor has one of them. A document with another
@@ -175,7 +174,6 @@
 //! open spans, which wrote the same span with the end `i64::MAX`; this version
 //! reads both.
 //!
-//! [`Edge`]: crate::Edge
 //! [`Extent`]: crate::Extent
 //! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue

@@ -9,9 +9,7 @@
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
 use chronoloom::primitives::time_point::TimePointEvent;
 use chronoloom::primitives::Timestamp;
-use chronoloom::processing::{
-    Condition, Edge, Events, Formula, OpenEnd, Pattern, ProcessError, Recipe,
-};
+use chronoloom::processing::{Condition, Events, Formula, OpenEnd, Pattern, ProcessError, Recipe};
 use chronoloom::sequences::attribute::{Attribute, SetOperation};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
@@ -27,7 +25,7 @@ use chronoloom::{
     Timestamp as RootTimestamp,
 };
 use chronoloom::{
-    Condition as RootCondition, Edge as RootEdge, Events as RootEvents, Formula as RootFormula,
+    Condition as RootCondition, Events as RootEvents, Formula as RootFormula,
     OpenEnd as RootOpenEnd, Pattern as RootPattern, ProcessError as RootProcessError,
     Processor as RootProcessor, Recipe as RootRecipe, Report as RootReport,
     StreamSystem as RootStreamSystem, Update as RootUpdate, UpdateError as RootUpdateError,

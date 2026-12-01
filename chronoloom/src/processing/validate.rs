@@ -57,7 +57,6 @@ fn formula_reads<'a>(formula: &'a Formula, reads: &mut Vec<Read<'a>>) {
 
 fn events_reads<'a>(events: &'a Events, reads: &mut Vec<Read<'a>>) {
     match events {
-        Events::Edges(formula) => formula_reads(formula, reads),
         Events::Matching(pattern) => reads.push(pattern_read(pattern)),
         Events::Changes { key } => reads.push(Read::Points {
             key,

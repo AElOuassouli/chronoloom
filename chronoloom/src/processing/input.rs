@@ -5,22 +5,19 @@ use core::fmt;
 
 use crate::store::{Key, Sequence};
 
-use super::edge::Edge;
 use super::errors::ProcessError;
 use super::kind::Kind;
 
 /// What a [`Processor`] expects of the member it reads under a key: a
 /// timeline, or points of one value type.
 ///
-/// The value types are those of [`Kind`] (`bool`, `i64`, `f64` and `String`)
-/// and [`Edge`]. An
-/// `Input` is declared with [`Processor::with_input`]; the narrative of what a
+/// The value types are those of [`Kind`]: `bool`, `i64`, `f64` and `String`.
+/// An `Input` is declared with [`Processor::with_input`]; the narrative of what a
 /// declaration changes is on [`Processor`].
 ///
 /// - `Timeline` is a timeline.
 /// - `Points(kind)` is points of the type `kind` stands for, with no
 ///   requirement on their values.
-/// - `Edges` is points of [`Edge`]s.
 ///
 /// [`Processor`]: crate::processor::Processor
 /// [`Processor::with_input`]: crate::processor::Processor::with_input
@@ -33,8 +30,6 @@ pub enum Input {
     Timeline,
     /// Points of one value type.
     Points(Kind),
-    /// Points of [`Edge`]s.
-    Edges,
 }
 
 impl Input {
@@ -47,7 +42,6 @@ impl Input {
             Self::Points(Kind::Integer) => type_name::<i64>(),
             Self::Points(Kind::Float) => type_name::<f64>(),
             Self::Points(Kind::Text) => type_name::<String>(),
-            Self::Edges => type_name::<Edge>(),
         })
     }
 
@@ -80,7 +74,6 @@ impl fmt::Display for Input {
         match self {
             Self::Timeline => f.write_str("a timeline"),
             Self::Points(kind) => write!(f, "{kind} points"),
-            Self::Edges => f.write_str("edge points"),
         }
     }
 }

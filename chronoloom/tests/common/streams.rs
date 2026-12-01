@@ -4,9 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chronoloom::{
-    Condition, Edge, Events, Formula, OpenEnd, Pattern, Processor, TimeIntervalEvent,
-};
+use chronoloom::{Condition, Events, Formula, OpenEnd, Pattern, Processor, TimeIntervalEvent};
 
 use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
 
@@ -21,7 +19,6 @@ pub const TEXT_INPUTS: [&str; 1] = ["r"];
 struct Pools {
     states: Vec<String>,
     numbers: Vec<String>,
-    edges: Vec<String>,
     texts: Vec<String>,
 }
 
@@ -50,14 +47,6 @@ fn number_condition(random: &mut Random) -> Condition<i64> {
     }
 }
 
-fn edge_condition(random: &mut Random) -> Condition<Edge> {
-    match random.below(3) {
-        0 => Condition::Equals(Edge::Start),
-        1 => Condition::Equals(Edge::End),
-        _ => Condition::Any,
-    }
-}
-
 fn pick(random: &mut Random, keys: &[String]) -> String {
     keys[random.below(keys.len() as u64) as usize].clone()
 }
@@ -65,8 +54,6 @@ fn pick(random: &mut Random, keys: &[String]) -> String {
 fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
     if random.chance(1, 4) {
         Pattern::new(pick(random, &pools.texts), text_condition(random))
-    } else if !pools.edges.is_empty() && random.chance(1, 3) {
-        Pattern::new(pick(random, &pools.edges), edge_condition(random))
     } else {
         Pattern::new(pick(random, &pools.numbers), number_condition(random))
     }
@@ -120,7 +107,6 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
     let mut pools = Pools {
         states: STATE_INPUTS.map(String::from).to_vec(),
         numbers: POINT_INPUTS.map(String::from).to_vec(),
-        edges: Vec::new(),
         texts: TEXT_INPUTS.map(String::from).to_vec(),
     };
     let mut processors: Vec<Processor> = Vec::new();
@@ -128,7 +114,7 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
     for index in 0..random.between(1, 5) {
         let key = format!("x{index}");
         match random.below(5) {
-            0 => {
+            0 | 1 => {
                 processors.push(Processor::new(key.as_str(), formula(random, &pools, 3)));
                 pools.states.push(key);
             }
@@ -152,13 +138,6 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
                 let read = Pattern::new(pick(random, &pools.texts), text_condition(random));
                 processors.push(Processor::new(key.as_str(), Events::Matching(read)));
                 pools.texts.push(key);
-            }
-            1 => {
-                processors.push(Processor::new(
-                    key.as_str(),
-                    Events::Edges(formula(random, &pools, 3)),
-                ));
-                pools.edges.push(key);
             }
             _ => {
                 let read = Pattern::new(pick(random, &pools.numbers), number_condition(random));

@@ -19,7 +19,8 @@ impl TimeIntervalSequence {
     /// inclusive end of `i64::MAX` reaches as far as an unbounded one. A
     /// reversed or empty range holds no instant: the result is empty and
     /// observed nowhere, rather than a panic. An open span stays open, cut at
-    /// the range's end as the extent is. Sliced before the open span's start,
+    /// the range's end as the extent is, and at a gap the range splits it at
+    /// when the extent observed it in several runs. Sliced before the open span's start,
     /// the result is open and stores none of it, and a later
     /// [`end_at`](TimeIntervalSequence::end_at) adds `[start, end)` back.
     #[must_use]
@@ -35,7 +36,8 @@ impl TimeIntervalSequence {
             observed,
         );
         sliced.open = self.open;
-        sliced.fit_open_span();
+        sliced.forget_after_open_run();
+        sliced.clip();
         sliced
     }
 }

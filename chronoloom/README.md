@@ -260,16 +260,22 @@ The open span is *ongoing*: it has started and its end is not known yet.
 Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
 `TimeIntervalEvent` always has both bounds, and one ending at `i64::MAX` is an
 ordinary span covered until the end of time. The open span is known only where
-the timeline was observed: it covers the observed instants from its start on,
-so its stored part stops at the end of the extent, and after it the state is
-unknown. Growing the extent extends the open span, and narrowing it (`observe`,
-`slice`) keeps it open. While it is open, a span starting at or after the
-instant it was opened is refused, and what a span inserted across that instant
-covers stays covered when the open span ends earlier.
+the timeline was observed, and only up to a gap: it covers the run of the
+extent holding its start, from the start on, so its stored part stops at the
+end of that run, and after it the state is unknown. The runs after it are left
+out of the extent, since the span may have ended in the gap before them. The
+default extent, everything, is no claim about the future: a start cuts it at
+its own instant, so the open span is known there only. Narrowing the extent
+(`observe`, `slice`) keeps the open span open, covering only the first run past
+its start where the narrowing splits it. While it is open, a span starting at
+or after the instant it was opened is refused, and what a span inserted across
+that instant covers stays covered when the open span ends earlier.
 
-Closing it with `end_at`, even past the extent, gives the timeline that
-inserting the whole span gives, extent included. Two timelines are equal only
-when both are closed or both are open since the same instant.
+Closing it with `end_at`, even past the extent, covers what inserting the
+whole span covers, and grows the extent to the end: over one run of the extent,
+it gives the timeline inserting the whole span gives, extent included. Two
+timelines are equal only when both are closed or both are open since the same
+instant.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
@@ -434,9 +440,11 @@ assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
 assert!(!room.intervals("hot").unwrap().is_observed(-1));
 ```
 
-A start that no end follows in the last run of the extent gives an open span,
-known active up to the end of the extent with its end unknown; one left open in
-an earlier run stops at the end of that run. `Occurs` is
+A span runs from a start to the next end, across a gap in the extent too, and
+is known where the extent observed. A start that no end follows gives an open
+span, read as a start on a timeline is: known active up to the end of the run
+of the extent holding it, with the later runs unknown, and over the default
+extent known at the start only. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
@@ -540,7 +548,10 @@ assert_eq!(room.intervals("closed").unwrap()[0].bounds(), (i64::MIN, 10));
 let mut shut = Update::new();
 shut.ends("door", [25]);
 room.update(shut).unwrap();
-assert_eq!(room.intervals("closed").unwrap()[1].start(), 25);
+// Fed by a start and an end alone, the door is known up to the end only:
+// nothing says what came after it.
+assert_eq!(room.intervals("closed").unwrap().len(), 1);
+assert!(!room.intervals("closed").unwrap().is_observed(25));
 
 // No span is open any more, so another end is refused.
 let mut again = Update::new();

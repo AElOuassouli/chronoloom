@@ -283,20 +283,28 @@ impl TimeIntervalSequence {
     }
 
     /// This timeline observed over `extent` instead: the extent is set and the
-    /// spans are cut to it. An open span stays open, and covers the observed
-    /// instants from its start on.
+    /// spans are cut to it. An open span stays open, and covers the first run
+    /// of `extent` reaching past the instant it was opened, the run holding it
+    /// when it is observed; the runs after it are left out of the extent,
+    /// unknown. An open span cannot be observed to the end of time: the extent
+    /// of everything, `[i64::MIN, i64::MAX)` however it is built, is read as
+    /// the default, no claim about the future, and cut after the open instant.
     #[must_use]
     pub fn with_observed(mut self, extent: Extent) -> Self {
         self.observed = extent;
+        self.forget_after_open_run();
         self.clip();
         self.settle_open_span();
         self
     }
 
     /// Narrow the extent to its overlap with `extent`, cutting the spans to it.
-    /// An open span stays open.
+    /// An open span stays open; where the narrowing splits the run it covers,
+    /// the runs after the first one past its open instant are left out,
+    /// unknown.
     pub fn observe(&mut self, extent: &Extent) {
         self.observed.narrow(extent);
+        self.forget_after_open_run();
         self.clip();
     }
 
@@ -317,7 +325,7 @@ impl TimeIntervalSequence {
 
     /// Cut the spans to the extent, restoring the total. An open span stays
     /// open.
-    fn clip(&mut self) {
+    pub(super) fn clip(&mut self) {
         let spans = intersection_spans(&self.spans, self.observed.as_slice());
         let open = self.open;
         *self = Self::from_parts(

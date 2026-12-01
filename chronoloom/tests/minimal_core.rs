@@ -257,7 +257,11 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         let mut system = StreamSystem::batch();
         system.set_mode(mode);
         system
-            .insert_stream("door", TimeIntervalSequence::new("door"))
+            .insert_stream(
+                "door",
+                TimeIntervalSequence::new("door")
+                    .with_observed(Extent::from_spans(vec![span(i64::MIN, 100)])),
+            )
             .unwrap();
         system
             .add_processor(Processor::new("copy", "copy", Formula::state("door")))
@@ -270,7 +274,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         system.update(update).unwrap();
 
         let door = system.intervals("door").unwrap();
-        assert_eq!(bounds(door), [(0, 10), (20, i64::MAX)]);
+        assert_eq!(bounds(door), [(0, 10), (20, 100)]);
         assert_eq!(door.open_start(), Some(20));
         // A reader follows the open span: its copy is open from the same
         // instant, and its complement, closed, ends where the open span starts.
@@ -290,7 +294,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         // Cut after its start, it stays open.
         let after = system.slice(30..);
         let open = after.intervals("door").unwrap();
-        assert_eq!(bounds(open), [(30, i64::MAX)]);
+        assert_eq!(bounds(open), [(30, 100)]);
         assert_eq!(open.open_start(), Some(20));
         assert!(after.intervals("copy").unwrap().covers_same(open));
         assert!(after.intervals("closed").unwrap().is_empty());
@@ -308,7 +312,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         // Cut exactly where it starts, it is kept whole and open.
         let from_start = system.slice(20..);
         let whole = from_start.intervals("door").unwrap();
-        assert_eq!(bounds(whole), [(20, i64::MAX)]);
+        assert_eq!(bounds(whole), [(20, 100)]);
         assert!(whole.is_open());
         assert!(from_start.intervals("copy").unwrap().covers_same(whole));
         assert!(from_start.intervals("closed").unwrap().is_empty());
@@ -373,7 +377,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         );
         assert_eq!(
             bounds(system.intervals("closed").unwrap()),
-            [(i64::MIN, 0), (10, 20), (50, i64::MAX)]
+            [(i64::MIN, 0), (10, 20), (50, 100)]
         );
     }
 }

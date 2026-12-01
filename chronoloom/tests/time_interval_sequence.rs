@@ -952,17 +952,29 @@ fn open_over_a_window(start: i64) -> TimeIntervalSequence {
     up
 }
 
+/// The last instant an open span can be known at: the extent of everything is
+/// no claim about the future, so an open span is never known up to the end of
+/// time.
+const LAST: i64 = i64::MAX - 1;
+
+/// `timeline` opened at `start`, then observed up to [`LAST`]: known active
+/// up to there, which a start alone never claims.
+fn open_everywhere(mut timeline: TimeIntervalSequence, start: i64) -> TimeIntervalSequence {
+    timeline.start_at(start).unwrap();
+    timeline.with_observed(window(i64::MIN, LAST))
+}
+
 #[test]
 fn an_open_last_span_is_held_by_the_timeline_and_reaches_the_extent_end() {
-    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(-100, 100));
     up.insert(span(0, 5)).unwrap();
     up.start_at(10).unwrap();
     assert_normalized(&up);
 
     assert!(up.is_open());
     assert_eq!(up.open_start(), Some(10));
-    assert_eq!(bounds(&up), [(0, 5), (10, i64::MAX)]);
-    assert!(up.contains(i64::MAX - 1));
+    assert_eq!(bounds(&up), [(0, 5), (10, 100)]);
+    assert!(up.contains(99) && !up.contains(100));
     assert!(!up.contains(7));
 
     let up = open_over_a_window(10);
@@ -980,10 +992,62 @@ fn a_closed_span_to_the_end_of_time_is_not_open() {
     assert_eq!(to_the_end.open_start(), None);
     assert_eq!(inserted, to_the_end);
 
-    let mut started = TimeIntervalSequence::new(ATTRIBUTE);
-    started.start_at(10).unwrap();
-    assert!(started.covers_same(&to_the_end));
-    assert_ne!(started, to_the_end);
+    let started = open_over_a_window(10);
+    let to_the_window = to_the_end.clone().with_observed(window(0, 100));
+    assert!(started.covers_same(&to_the_window));
+    assert_ne!(started, to_the_window);
+}
+
+#[test]
+fn a_start_on_the_default_extent_is_unknown_after_its_instant() {
+    // The extent of everything is no claim about the future: the start cuts
+    // it at its own instant.
+    let mut up = from_spans([(0, 5)]);
+    up.start_at(10).unwrap();
+    assert!(up.is_open());
+    assert_eq!(bounds(&up), [(0, 5), (10, 11)]);
+    assert_eq!(up.observed(), &window(i64::MIN, 11));
+    assert_eq!(up.active_duration(), 6);
+
+    // The complement, and `Not`, is unknown past it rather than inactive.
+    let not_up = up.complement();
+    assert_eq!(bounds(&not_up), [(i64::MIN, 0), (5, 10)]);
+    assert!(!not_up.is_observed(11) && !not_up.contains(50));
+
+    // An end grows the extent to it, and no further.
+    up.end_at(30).unwrap();
+    assert_eq!(bounds(&up), [(0, 5), (10, 30)]);
+    assert_eq!(up.observed(), &window(i64::MIN, 30));
+    assert!(up.covers_same(&from_spans([(0, 5), (10, 30)]).with_observed(window(i64::MIN, 30))));
+}
+
+#[test]
+fn a_start_leaves_the_runs_of_the_extent_after_its_own_unknown() {
+    let gapped = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(gapped.clone());
+    up.start_at(10).unwrap();
+
+    // Known active to the end of its run; the span may have ended in the gap,
+    // so the run after it is unknown, not active.
+    assert_eq!(bounds(&up), [(10, 20)]);
+    assert_eq!(up.open_start(), Some(10));
+    assert_eq!(up.observed(), &window(0, 20));
+    assert!(!up.is_observed(40));
+    assert_eq!(bounds(&up.complement()), [(0, 10)]);
+
+    // Setting the extent after the start reads it the same way.
+    let mut later = TimeIntervalSequence::new(ATTRIBUTE);
+    later.start_at(10).unwrap();
+    assert_eq!(later.with_observed(gapped.clone()), up);
+
+    // A start outside every run knows only its own instant after it.
+    let mut outside = TimeIntervalSequence::new(ATTRIBUTE).with_observed(gapped);
+    outside.start_at(25).unwrap();
+    assert_eq!(bounds(&outside), [(25, 26)]);
+    assert_eq!(
+        outside.observed(),
+        &Extent::from_spans(vec![span(0, 20), span(25, 26)])
+    );
 }
 
 #[test]
@@ -1009,8 +1073,6 @@ fn a_start_then_an_end_equals_the_span_inserted_over_the_same_extent() {
         (window(0, 100), 10, 120),
         (window(0, 100), 150, 170),
         (Extent::nothing(), 3, 9),
-        (Extent::everything(), -5, 5),
-        (Extent::from_spans(vec![span(0, 20), span(40, 60)]), 10, 50),
     ];
     for (extent, start, end) in cases {
         let mut fed = TimeIntervalSequence::new(ATTRIBUTE).with_observed(extent.clone());
@@ -1023,6 +1085,31 @@ fn a_start_then_an_end_equals_the_span_inserted_over_the_same_extent() {
 
         assert_eq!(fed, inserted, "[{start}, {end})");
         assert!(!fed.is_open());
+    }
+
+    // Where the start left instants unknown, the end covers the same span
+    // and the extent stops at the end.
+    let cases = [
+        (Extent::everything(), -5, 5, window(i64::MIN, 5)),
+        (
+            Extent::from_spans(vec![span(0, 20), span(40, 60)]),
+            10,
+            15,
+            window(0, 20),
+        ),
+        (
+            Extent::from_spans(vec![span(0, 20), span(40, 60)]),
+            10,
+            50,
+            window(0, 50),
+        ),
+    ];
+    for (extent, start, end, observed) in cases {
+        let mut fed = TimeIntervalSequence::new(ATTRIBUTE).with_observed(extent);
+        fed.start_at(start).unwrap();
+        fed.end_at(end).unwrap();
+        assert_eq!(bounds(&fed), [(start, end)]);
+        assert_eq!(fed.observed(), &observed);
     }
 }
 
@@ -1049,7 +1136,7 @@ fn the_complement_of_an_open_span_is_unknown_past_the_extent() {
 
 #[test]
 fn observing_less_keeps_the_span_open_and_a_later_end_is_accepted() {
-    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(i64::MIN, 200));
     up.start_at(10).unwrap();
 
     up.observe(&window(i64::MIN, 100));
@@ -1073,8 +1160,10 @@ fn growing_the_extent_extends_the_open_span() {
     let mut up = open_over_a_window(10);
     up.insert(span(-20, -10)).unwrap();
     assert_eq!(bounds(&up), [(-20, -10), (10, 100)]);
+    // A run after the one holding the open instant is unknown.
     let mut up = up.with_observed(Extent::from_spans(vec![span(-20, 100), span(150, 160)]));
-    assert_eq!(bounds(&up), [(-20, -10), (10, 100), (150, 160)]);
+    assert_eq!(bounds(&up), [(-20, -10), (10, 100)]);
+    assert_eq!(up.observed(), &window(-20, 100));
     assert_eq!(up.open_start(), Some(10));
     up.end_at(155).unwrap();
     assert_eq!(bounds(&up), [(-20, -10), (10, 155)]);
@@ -1085,9 +1174,18 @@ fn the_active_duration_of_an_open_span_stops_at_the_extent_end() {
     let up = open_over_a_window(0);
     assert_eq!(up.active_duration(), 100);
 
-    let mut everywhere = TimeIntervalSequence::new(ATTRIBUTE);
-    everywhere.start_at(0).unwrap();
-    assert_eq!(everywhere.active_duration(), i64::MAX as u64);
+    // On the default extent, the instant of the start alone.
+    let mut started = TimeIntervalSequence::new(ATTRIBUTE);
+    started.start_at(0).unwrap();
+    assert_eq!(started.active_duration(), 1);
+
+    // Given the extent of everything back, still known at the start only.
+    let everything = started.with_observed(Extent::everything());
+    assert_eq!(everything.active_duration(), 1);
+    assert_eq!(everything.observed(), &window(i64::MIN, 1));
+
+    let mut everywhere = open_everywhere(TimeIntervalSequence::new(ATTRIBUTE), 0);
+    assert_eq!(everywhere.active_duration(), LAST as u64);
     everywhere.observe(&window(-50, 30));
     assert_eq!(everywhere.active_duration(), 30);
 }
@@ -1113,16 +1211,16 @@ fn a_span_starting_before_the_open_span_merges_into_it() {
     up.start_at(10).unwrap();
 
     up.insert(span(5, 20)).unwrap();
-    assert_eq!(bounds(&up), [(0, 2), (5, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 2), (5, 20)]);
     assert_eq!(up.open_start(), Some(5));
 
     up.insert(span(1, 5)).unwrap();
-    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 20)]);
     assert_eq!(up.open_start(), Some(0));
     assert_normalized(&up);
 
     up.end_at(30).unwrap();
-    assert_eq!(up, inserted([(0, 30)]));
+    assert_eq!(up, inserted([(0, 30)]).with_observed(window(i64::MIN, 30)));
 }
 
 #[test]
@@ -1137,7 +1235,7 @@ fn extend_absorbs_the_spans_after_the_open_start() {
 
 #[test]
 fn slicing_keeps_an_open_span_open_and_cut_at_the_range() {
-    let mut up = from_spans([(0, 5)]);
+    let mut up = from_spans([(0, 5)]).with_observed(window(-100, 100));
     up.start_at(10).unwrap();
 
     let before = up.slice(..50);
@@ -1145,20 +1243,19 @@ fn slicing_keeps_an_open_span_open_and_cut_at_the_range() {
     assert!(before.is_open());
 
     let after = up.slice(20..);
-    assert_eq!(bounds(&after), [(20, i64::MAX)]);
+    assert_eq!(bounds(&after), [(20, 100)]);
     assert_eq!(after.open_start(), Some(10));
 }
 
 #[test]
 fn set_operations_are_open_where_an_open_operand_keeps_them_ongoing() {
-    let mut open_up = TimeIntervalSequence::new(ATTRIBUTE);
-    open_up.start_at(10).unwrap();
+    let open_up = open_everywhere(TimeIntervalSequence::new(ATTRIBUTE), 10);
     // On the default extent, known inactive from 40 to the end of time.
     let closed = from_spans([(0, 20), (30, 40)]);
 
     // Open, keeping what `[0, 20)` covers after 10 when it ends.
     let union = open_up.union(&from_spans([(0, 20)]));
-    assert_eq!(bounds(&union), [(0, i64::MAX)]);
+    assert_eq!(bounds(&union), [(0, LAST)]);
     assert_eq!(union.open_start(), Some(0));
     let mut ended = union.clone();
     ended.end_at(15).unwrap();
@@ -1166,10 +1263,10 @@ fn set_operations_are_open_where_an_open_operand_keeps_them_ongoing() {
     // `[30, 40)` lies apart from the open instant: an end would cut it off,
     // so that union is closed.
     let union = open_up.union(&closed);
-    assert_eq!(bounds(&union), [(0, i64::MAX)]);
+    assert_eq!(bounds(&union), [(0, LAST)]);
     assert!(!union.is_open());
     let difference = open_up.difference(&closed);
-    assert_eq!(bounds(&difference), [(20, 30), (40, i64::MAX)]);
+    assert_eq!(bounds(&difference), [(20, 30), (40, LAST)]);
     assert_eq!(difference.open_start(), Some(40));
     let only_one = open_up.symmetric_difference(&closed);
     assert_eq!(only_one.open_start(), Some(40));
@@ -1179,7 +1276,7 @@ fn set_operations_are_open_where_an_open_operand_keeps_them_ongoing() {
     let bounded = from_spans([(0, 5)]).with_observed(Extent::from_spans(vec![span(0, 50)]));
     let forever = from_spans([(50, i64::MAX)]);
     let shifted = open_up.transform(5, 0).unwrap();
-    assert_eq!(bounds(&shifted), [(15, i64::MAX)]);
+    assert_eq!(bounds(&shifted), [(15, LAST)]);
     for derived in [
         shifted,
         open_up.intersection(&closed),
@@ -1233,12 +1330,13 @@ fn a_union_is_open_unless_an_operand_is_known_active_for_good() {
         timeline
     };
 
-    // Two open operands: from the earlier start, the gap between them kept.
-    let mut earlier = TimeIntervalSequence::new(ATTRIBUTE)
-        .with_observed(Extent::from_spans(vec![span(0, 20), span(40, 100)]));
-    earlier.start_at(10).unwrap();
+    // Two open operands: from the earlier start, the gap between them kept,
+    // where the earlier is unknown after its run.
+    let mut earlier = open_at(10);
+    earlier.observe(&Extent::from_spans(vec![span(0, 20), span(40, 100)]));
+    assert_eq!(bounds(&earlier), [(10, 20)]);
     let either = earlier.union(&open_at(50));
-    assert_eq!(bounds(&either), [(10, 20), (40, 100)]);
+    assert_eq!(bounds(&either), [(10, 20), (50, 100)]);
     assert_eq!(either.open_start(), Some(10));
     // It was opened at 10: an end before it is refused, and one past the
     // extent fills the gap.
@@ -1353,39 +1451,80 @@ fn removing_part_of_the_open_span_closes_it() {
 }
 
 #[test]
-fn removing_one_stored_part_of_the_open_span_leaves_the_rest_closed() {
-    let mut up = TimeIntervalSequence::new(ATTRIBUTE)
-        .with_observed(Extent::from_spans(vec![span(0, 20), span(40, 60)]));
-    up.start_at(10).unwrap();
-    assert_eq!(bounds(&up), [(10, 20), (40, 60)]);
-    assert_eq!(up.active_duration(), 30);
-
-    assert_eq!(up.remove(1).bounds(), (40, 60));
-    assert!(!up.is_open());
-    assert_eq!(bounds(&up), [(10, 20)]);
-    assert_eq!(up.active_duration(), 10);
-    assert_normalized(&up);
-}
-
-#[test]
 fn inserting_inside_the_extent_before_the_open_span_keeps_it_settled() {
-    let mut up = TimeIntervalSequence::new(ATTRIBUTE)
-        .with_observed(Extent::from_spans(vec![span(0, 20), span(40, 60)]));
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(0, 20));
     up.start_at(10).unwrap();
 
     // Inside the extent: the open start follows the merge.
     up.insert(span(5, 12)).unwrap();
-    assert_eq!(bounds(&up), [(5, 20), (40, 60)]);
+    assert_eq!(bounds(&up), [(5, 20)]);
     assert_eq!(up.open_start(), Some(5));
-    assert_eq!(up.active_duration(), 35);
+    assert_eq!(up.active_duration(), 15);
     assert_normalized(&up);
 
-    // Growing the extent into the gap: the open span covers what it grew by.
+    // Growing the extent: the open span covers what it grew by.
     up.insert(span(0, 30)).unwrap();
-    assert_eq!(bounds(&up), [(0, 30), (40, 60)]);
+    assert_eq!(bounds(&up), [(0, 30)]);
     assert_eq!(up.open_start(), Some(0));
-    assert_eq!(up.active_duration(), 50);
+    assert_eq!(up.active_duration(), 30);
     assert_normalized(&up);
+}
+
+#[test]
+fn narrowing_that_splits_the_open_run_leaves_the_runs_after_it_unknown() {
+    let gapped = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
+
+    let mut observed = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(0, 60));
+    observed.start_at(10).unwrap();
+    observed.observe(&gapped);
+    assert_eq!(bounds(&observed), [(10, 20)]);
+    assert!(observed.is_open());
+    assert_eq!(observed.active_duration(), 10);
+    assert_eq!(observed.observed(), &window(0, 20));
+    assert!(!observed.is_observed(40));
+
+    // Sliced, the same.
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(0, 60));
+    up.start_at(10).unwrap();
+    let mut split = up.clone();
+    split.observe(&gapped);
+    let sliced = split.slice(5..);
+    assert_eq!(bounds(&sliced), [(10, 20)]);
+    assert_eq!(sliced.observed(), &window(5, 20));
+
+    // Sliced after the open instant, the first run after it stays: the open
+    // span covered it.
+    let after = up.slice(25..);
+    assert_eq!(bounds(&after), [(25, 60)]);
+    assert_eq!(after.open_start(), Some(10));
+    // Setting the extent it has changes nothing.
+    assert_eq!(after.clone().with_observed(after.observed().clone()), after);
+    let mut after_split = up.slice(15..);
+    after_split.observe(&Extent::from_spans(vec![
+        span(15, 20),
+        span(30, 40),
+        span(50, 60),
+    ]));
+    assert_eq!(bounds(&after_split), [(15, 20)]);
+    let mut beyond = up.slice(25..);
+    beyond.observe(&Extent::from_spans(vec![span(30, 40), span(50, 60)]));
+    assert_eq!(bounds(&beyond), [(30, 40)]);
+    assert_eq!(beyond.observed(), &window(30, 40));
+}
+
+#[test]
+fn a_start_then_an_end_across_a_gap_set_first_covers_the_gap() {
+    // Pins `State` as it is: the start forgot the run after the gap, and the
+    // end, evidence of the whole span, covers the gap and the extent stops at
+    // it. `Between` over the same points knows that run, and differs; an open
+    // question.
+    let gapped = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(gapped);
+    up.start_at(10).unwrap();
+    up.end_at(40).unwrap();
+    assert_eq!(bounds(&up), [(10, 40)]);
+    assert_eq!(up.observed(), &window(0, 40));
+    assert!(!up.is_open());
 }
 
 #[test]
@@ -1410,13 +1549,14 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans() {
     for shape in shapes {
         let whole = from_spans(shape.iter().copied());
 
-        let mut fed = TimeIntervalSequence::new(ATTRIBUTE);
+        let mut fed = TimeIntervalSequence::new(ATTRIBUTE).with_observed(window(-100, 100));
         for &(start, end) in shape {
             fed.start_at(start).unwrap();
             fed.end_at(end).unwrap();
             assert_normalized(&fed);
         }
 
+        let whole = whole.with_observed(fed.observed().clone());
         assert_eq!(fed, whole, "{shape:?}");
         assert_eq!(fed.active_duration(), whole.active_duration());
     }
@@ -1424,27 +1564,30 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans() {
 
 #[test]
 fn a_start_opens_a_last_span_and_an_end_closes_it() {
-    let mut up = from_spans([(0, 5)]);
+    let mut up = from_spans([(0, 5)]).with_observed(window(-100, 100));
 
     up.start_at(10).unwrap();
-    assert_eq!(bounds(&up), [(0, 5), (10, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 5), (10, 100)]);
     assert!(up.is_open());
 
     up.end_at(15).unwrap();
     assert_eq!(bounds(&up), [(0, 5), (10, 15)]);
     assert_eq!(up.active_duration(), 10);
-    assert_eq!(up, from_spans([(0, 5), (10, 15)]));
+    assert_eq!(
+        up,
+        from_spans([(0, 5), (10, 15)]).with_observed(window(-100, 100))
+    );
 }
 
 #[test]
 fn a_start_at_the_end_of_the_last_span_re_opens_it() {
-    let mut up = from_spans([(0, 5)]);
+    let mut up = from_spans([(0, 5)]).with_observed(window(-100, 100));
 
     up.start_at(5).unwrap();
-    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 100)]);
 
     up.end_at(9).unwrap();
-    assert_eq!(up, from_spans([(0, 9)]));
+    assert_eq!(up, from_spans([(0, 9)]).with_observed(window(-100, 100)));
     assert_eq!(up.active_duration(), 9);
 }
 
@@ -1534,7 +1677,10 @@ fn an_end_before_the_instant_a_span_was_re_opened_is_refused() {
         assert_eq!(up, before);
     }
     up.end_at(25).unwrap();
-    assert_eq!(up, from_spans([(10, 25)]));
+    assert_eq!(
+        up,
+        from_spans([(10, 25)]).with_observed(window(i64::MIN, 25))
+    );
 
     // The same with the span inserted rather than built.
     let mut up = inserted([(0, 10)]);
@@ -1542,7 +1688,7 @@ fn an_end_before_the_instant_a_span_was_re_opened_is_refused() {
     let before = up.clone();
     assert_eq!(up.end_at(5), Err(IntervalError::NoOpenSpan { end: 5 }));
     assert_eq!(up, before);
-    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 11)]);
 }
 
 #[test]

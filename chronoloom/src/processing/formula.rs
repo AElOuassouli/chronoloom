@@ -53,21 +53,34 @@ use super::condition::Pattern;
 /// - **`State`** is the stream's timeline, extent included, open span
 ///   included.
 /// - **`Between`** reads two patterns, which may name one stream or two. The
-///   formula is observed over the instants both streams are, and it is
-///   evaluated on each run of that extent by itself, starting inactive. Points
-///   outside the extent are ignored. In the run, the points matching either
-///   pattern are walked in time order, ties in the order they were recorded,
-///   and when the streams differ the points of `start` come before those of
-///   `end` at one instant. A point is read once: while inactive, a match of
-///   `start` opens a span, and while active, a match of `end` closes it
-///   there. A start while active and an end while inactive do nothing, so the
-///   formula is total and a malformed stream is no error. A span that would
-///   be empty, closed at its own start, lasts the one tick `[s, s + 1)`, and a
-///   start at `i64::MAX`, which has no room for a tick, opens nothing. A span
-///   still open at the end of the last run is open, "ongoing": no end has
-///   been seen, so it is known active up to the end of the extent and its end
-///   is unknown. One still open at the end of an earlier run stops there,
-///   since the next run starts inactive.
+///   formula is observed over the instants both streams are, starting
+///   inactive, and points outside that extent are ignored. The points matching
+///   either pattern are walked in time order, ties in the order they were
+///   recorded, and when the streams differ the points of `start` come before
+///   those of `end` at one instant. A point is read once: while inactive, a
+///   match of `start` opens a span, and while active, a match of `end` closes
+///   it there. A start while active and an end while inactive do nothing, so
+///   the formula is total and a malformed stream is no error. A span that
+///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
+///   A span runs from its start to its end across a gap in the extent too, as
+///   ending an open timeline does, known where the extent observed. A span
+///   that no end closes is open, "ongoing", and read as a start on a timeline
+///   is (see [open spans][open]): known active over the run of the extent
+///   holding its start, and unknown after it, the later runs included, since
+///   it may have ended in a gap. Over the extent of everything, the default,
+///   it is known at its start only. So [`State`](Self::State) over a timeline
+///   fed by starts and ends on the default extent, then given a bounded
+///   extent with [`with_observed`](TimeIntervalSequence::with_observed), is
+///   `Between` over the points that fed it, observed over the same extent.
+///   Only then: a start forgets the runs of the extent after its own, so a
+///   timeline fed over an extent with gaps set first, or narrowed afterwards
+///   as a [`StreamSystem`](crate::StreamSystem) narrows its streams, differs
+///   from `Between` after a later input: an end in a later run makes it read
+///   the gap before the end as active and the runs after the end as unknown,
+///   where `Between` reads them unknown and inactive. On the default extent
+///   a timeline knows only what its inputs say, the gaps between a span and
+///   the next start included, while `Between` reads the points as observed
+///   everywhere.
 /// - **`While`** holds the last sample: at `t` it is active when the last
 ///   point of the stream at or before `t`, within the same run of its extent,
 ///   matches, and where several points share an instant the last recorded
@@ -104,7 +117,7 @@ use super::condition::Pattern;
 /// closed before that instant, although its inputs can. Closing it keeps what
 /// the closed spans of its inputs give from that instant on; where that is not
 /// one block from it, the result is closed, as an end would cut it off.
-/// `Between` is open when a start in the last run of its extent has no end,
+/// `Between` is open when a start has no end,
 /// `Shift` closes its result, and `While` and `Occurs`, which read points, are
 /// closed.
 ///
@@ -189,6 +202,7 @@ use super::condition::Pattern;
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`conjunctive_normal_form`]: Formula::conjunctive_normal_form
 /// [`intersection`]: TimeIntervalSequence::intersection
+/// [open]: TimeIntervalSequence#an-open-last-span
 /// [`transform`]: TimeIntervalSequence::transform
 /// [`union`]: TimeIntervalSequence::union
 #[derive(Debug, Clone, PartialEq)]

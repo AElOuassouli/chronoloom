@@ -12,9 +12,9 @@ use chronoloom::{
 };
 
 use common::{
-    assert_knows, bounds, extent, for_each_seed, instants, observed_instants, point_events,
-    property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge, Random, Truth,
-    DOMAIN_END, DOMAIN_START,
+    assert_knows, between_states, bounds, extent, for_each_seed, instants, observed_instants,
+    point_events, property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge, Random,
+    Truth, CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
 };
 
 /// Most spans an operand is built from.
@@ -513,44 +513,15 @@ fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
                 Pattern::new(POINT_KEYS[first], start_condition),
                 Pattern::new(POINT_KEYS[second], end_condition),
             );
-            let observed =
-                |instant: i64| opening.is_observed(instant) && closing.is_observed(instant);
-            let knowledge = Knowledge::from_states(|instant| {
-                if !observed(instant) {
-                    return Truth::Unknown;
-                }
-                let (mut open, mut opened_now) = (false, false);
-                for at in run_start(instant, &observed)..=instant {
-                    let reads: Vec<(bool, bool)> = if same_member {
-                        opening
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), ends(*event.value())))
-                            .collect()
-                    } else {
-                        opening
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), false))
-                            .chain(
-                                closing
-                                    .get(at)
-                                    .iter()
-                                    .map(|event| (false, ends(*event.value()))),
-                            )
-                            .collect()
-                    };
-                    for (opens, closes) in reads {
-                        if !open && opens {
-                            open = true;
-                            opened_now |= at == instant;
-                        } else if open && closes {
-                            open = false;
-                        }
-                    }
-                }
-                truth(Some(open || opened_now))
-            });
+            let oracle = between_states(
+                opening,
+                closing,
+                same_member,
+                &starts,
+                &ends,
+                CHECK_START..CHECK_END,
+            );
+            let knowledge = Knowledge::from_states(|instant| truth(oracle.state(instant)));
             (formula, knowledge)
         }
     }
@@ -670,6 +641,22 @@ fn the_conjunctive_normal_form_denotes_the_same_timeline() {
     });
 }
 
+/// What a timeline observed over `observed` knows after a start at `start`:
+/// the default extent, `everything`, is cut at the start, which is evidence of
+/// its own instant, and the runs after the one holding it are unknown.
+fn observed_after_a_start(observed: &InstantSet, everything: bool, start: i64) -> InstantSet {
+    let observed = if everything {
+        InstantSet::from_spans(&[span(CHECK_START, start + 1)])
+    } else {
+        observed.union(&InstantSet::from_spans(&[span(start, start + 1)]))
+    };
+    let mut run_end = start;
+    while observed.contains(run_end) {
+        run_end += 1;
+    }
+    observed.intersection(&InstantSet::from_spans(&[span(CHECK_START, run_end)]))
+}
+
 #[test]
 fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_extent() {
     for_each_seed(property_cases(), |random, _| {
@@ -678,38 +665,41 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         let pieces = spans_in_time_order(random, SPAN_COUNT);
         let leave_open = !pieces.is_empty() && random.chance(1, 2);
 
+        // What each start and end tells: a start, the instants up to the end
+        // of its run; an end, the span it closes, inserted whole.
         let mut fed = TimeIntervalSequence::new("a").with_observed(extent.clone());
-        let mut inserted = TimeIntervalSequence::new("a").with_observed(extent.clone());
+        let mut observed = observed_instants(&extent);
+        let mut everything = extent == Extent::everything();
+        let mut closed = Vec::new();
         for (index, &(start, end)) in pieces.iter().enumerate() {
             fed.start_at(start).unwrap();
+            observed = observed_after_a_start(&observed, everything, start);
+            everything = false;
             if leave_open && index + 1 == pieces.len() {
                 break;
             }
             fed.end_at(end).unwrap();
-            inserted.insert(span(start, end)).unwrap();
+            closed.push(span(start, end));
+            observed = observed.union(&InstantSet::from_spans(&[span(start, end)]));
         }
+        let ended = InstantSet::from_spans(&closed);
 
         if !leave_open {
             assert!(!fed.is_open());
+            assert_knows(&fed, &Knowledge::new(observed, &ended), "closed");
+            let mut inserted = TimeIntervalSequence::new("a").with_observed(fed.observed().clone());
+            inserted.extend(closed);
             assert_eq!(fed, inserted);
             return;
         }
 
-        // Open from `start`: active over the observed instants from it on, and
-        // unknown past the extent, which the start grew by its own instant.
+        // Open from `start`: active over the observed instants of its run from
+        // it on, and unknown after them.
         let (start, _) = pieces[pieces.len() - 1];
-        let closed: Vec<_> = pieces[..pieces.len() - 1]
-            .iter()
-            .map(|&(start, end)| span(start, end))
-            .collect();
-        let observed = observed_instants(&extent)
-            .union(&InstantSet::from_spans(&closed))
-            .union(&InstantSet::from_spans(&[span(start, start + 1)]));
-        let active = InstantSet::from_spans(&closed)
-            .union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
-        let knowledge = Knowledge::new(observed, &active);
+        let active = ended.union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
+        let knowledge = Knowledge::new(observed.clone(), &active);
         // A span it re-opened reads as one span with it.
-        let re_opened = inserted.last().filter(|last| last.end() == start);
+        let re_opened = closed.last().filter(|last| last.end() == start);
         assert_eq!(
             fed.open_start(),
             Some(re_opened.map_or(start, |last| last.start()))
@@ -728,11 +718,14 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         );
         assert_eq!(fed, before);
 
-        // Closing it, even past the extent, gives the span inserted whole.
+        // Closing it, even past the extent, records the span inserted whole.
         let end = start + random.between(1, 40);
         fed.end_at(end).unwrap();
-        inserted.insert(span(start, end)).unwrap();
-        assert_eq!(fed, inserted);
+        let whole = span(start, end.min(CHECK_END));
+        let observed = observed.union(&InstantSet::from_spans(&[whole]));
+        let active = ended.union(&InstantSet::from_spans(&[whole]));
+        assert!(!fed.is_open());
+        assert_knows(&fed, &Knowledge::new(observed, &active), "ended");
     });
 }
 

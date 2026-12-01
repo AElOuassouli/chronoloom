@@ -61,15 +61,22 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// [`TimeIntervalEvent`] always has both bounds, and one that ends at
 /// [`Timestamp::MAX`] is an ordinary span covered until the end of time.
 ///
-/// The open span is known only where the timeline was [`observed`]: it covers
-/// every observed instant from its start on, and the instants after the extent
-/// stay unknown. So its stored part ends where the extent does, and growing the
-/// extent with [`with_observed`] or an [`insert`] extends it; narrowing the
-/// extent with [`observe`] or [`slice`] cuts it, and it stays open. [`end_at`]
-/// closes it at the instant given, even one past the extent, which grows the
-/// extent to that end: starting at `s` then ending at `e` gives the timeline
-/// inserting `[s, e)` gives. [`active_duration`] counts the open span up to
-/// the extent's end.
+/// The open span is known only where the timeline was [`observed`], and
+/// only up to a gap: it covers the run of the extent holding the instant it
+/// was opened, from that instant on, and the instants after that run are
+/// unknown, since it may have ended in the gap. A start leaves the later runs
+/// out of the extent, and so do [`with_observed`] and loading a saved
+/// timeline. The extent of everything, the default, is no claim about the
+/// future: a start, or [`with_observed`] on an open timeline, cuts it at the
+/// open instant, so the open span is known there only. Its stored part ends
+/// where that run does, and growing the run with an [`insert`] extends it;
+/// narrowing the extent with [`observe`] or [`slice`] cuts it, and it stays
+/// open, covering only the first run of the extent reaching past its open
+/// instant when the narrowing splits it. [`end_at`] closes it at the instant given,
+/// even one past the extent, which grows the extent to that end: starting at
+/// `s` then ending at `e` covers what inserting `[s, e)` covers, with the
+/// same extent when the start left nothing unknown. [`active_duration`]
+/// counts the open span up to the end of its run.
 ///
 /// Only the last span may be open. [`insert`] refuses a span starting at or
 /// after the instant the open span was opened; a span starting before it

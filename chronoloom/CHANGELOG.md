@@ -26,16 +26,16 @@
   and an end at or before that start is refused, on the sequence as in one or
   several updates, so the span recorded before is never cut. A start grows the
   observed extent by its own instant only and an end grows it to the closed
-  span, so a start then an end give the timeline, extent included, that
-  inserting the whole span gives.
+  span, so a start then an end cover what inserting the whole span covers, and
+  over one run of the extent give the same timeline, extent included.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
-  open span covers the observed instants from its start on and is unknown
-  after the extent's end, so its stored part stops there, `active_duration`
-  counts it up to there, and growing the extent extends it while narrowing it
-  (`observe`, `slice`) keeps it open. `insert` now returns a `Result` and
+  open span covers the run of the extent holding its start, from the start on,
+  and is unknown after it, so its stored part stops there, `active_duration`
+  counts it up to there, and narrowing the extent (`observe`, `slice`) keeps it
+  open. `insert` now returns a `Result` and
   refuses a span starting at or after the instant the open span was opened
   with `IntervalError::AfterOpenSpan`; what a span inserted across that
   instant covers stays covered when the open span ends earlier.
@@ -51,8 +51,7 @@
   `transform` and a closed span reaching `i64::MAX` are closed. The formulas
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
   operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
-  gives an open span for a start that no end follows in the last run of its
-  extent.
+  gives an open span for a start that no end follows.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
@@ -154,6 +153,31 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
+
+## Fixed
+
+- An open span no longer claims what was not observed. On the default extent,
+  everything, `start_at(t)` cuts the extent at `t`, so the open span is known
+  at `t` only: `active_duration` is finite, and `complement` and `Not` are
+  unknown after `t` rather than inactive. Over an extent with gaps, the open
+  span covers the run holding its start, and the runs after it are left out of
+  the extent, unknown, since the span may have ended in a gap; `with_observed`
+  reads an open timeline the same way. `Between` reads its points alike: a span
+  left open in an earlier run is open, with the runs after it unknown, rather
+  than closed with them inactive; an end in a later run closes the span from
+  its start, across the gap; and over the default extent a span left open is
+  known at its start only. `State` over a timeline fed by starts and ends on
+  the default extent, then given a bounded extent with `with_observed`, is
+  `Between` over the points that fed it over that extent. Fed over an extent
+  with gaps set first, or narrowed afterwards as a `StreamSystem` does, the
+  two differ after an end in a later run: the timeline reads the gap before
+  the end as active and the runs after the end as unknown, where `Between`
+  reads them unknown and inactive. `observe`,
+  `slice` and loading an open timeline cut the runs after the open span's own
+  in the same way, and `with_observed(Extent::everything())` on an open
+  timeline is cut at its open instant, as a start is: an open span cannot be
+  observed to the end of time, since an explicit `[i64::MIN, i64::MAX)` is the
+  default extent.
 
 ## Removed
 

@@ -2,6 +2,8 @@
 //! against literal expectations and, for the three leaves that read points,
 //! against definitions stated one instant at a time over random inputs.
 
+#[path = "common/between.rs"]
+mod between;
 #[path = "common/random.rs"]
 mod common;
 #[path = "common/update.rs"]
@@ -12,6 +14,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
+use between::between_states;
 use update::Evaluate;
 
 use common::{
@@ -279,20 +282,22 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
         .insert_stream("signal", numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
         .unwrap();
 
-    // Opens at 1, closes at 4, opens at 6, and stays open.
-    assert_eq!(
-        bounds(&both.evaluate_over(&system).unwrap()),
-        [(1, 4), (6, i64::MAX)]
-    );
+    // Opens at 1, closes at 4, opens at 6, and stays open, known at 6 only
+    // over the default extent.
+    let active = both.evaluate_over(&system).unwrap();
+    assert_eq!(bounds(&active), [(1, 4), (6, 7)]);
+    assert_eq!(active.open_start(), Some(6));
 }
 
 #[test]
 fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
     let open = [(4, "start")];
 
-    let forever = system_with(words("motion", &open));
-    let active = motion_between().evaluate_over(&forever).unwrap();
-    assert_eq!(bounds(&active), [(4, i64::MAX)]);
+    // The default extent is no claim about the future: known at the start.
+    let default = system_with(words("motion", &open));
+    let active = motion_between().evaluate_over(&default).unwrap();
+    assert_eq!(bounds(&active), [(4, 5)]);
+    assert_eq!(extent_bounds(active.observed()), [(i64::MIN, 5)]);
 
     let bounded = system_with(words("motion", &open).with_observed(window(0, 30)));
     let active = motion_between().evaluate_over(&bounded).unwrap();
@@ -303,11 +308,16 @@ fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
 
 #[test]
 fn a_start_with_no_end_is_an_open_span() {
-    // Over the default extent, open and stored to the end of time.
+    // Over the default extent, open and known at its start only, as a start
+    // on a timeline is.
     let system = system_with(words("motion", &[(4, "start")]));
     let active = motion_between().evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&active), [(4, i64::MAX)]);
+    assert_eq!(bounds(&active), [(4, 5)]);
     assert_eq!(active.open_start(), Some(4));
+    let mut started = TimeIntervalSequence::new("motion");
+    started.start_at(4).unwrap();
+    assert!(active.covers_same(&started));
+    assert_eq!(active.observed(), started.observed());
 
     // Over a bounded extent, known up to its end and unknown after.
     let bounded = system_with(
@@ -333,17 +343,38 @@ fn a_start_with_no_end_is_an_open_span() {
 }
 
 #[test]
-fn a_span_left_open_in_an_earlier_run_is_closed_and_one_in_the_last_run_open() {
+fn a_span_left_open_in_an_earlier_run_is_open_and_the_runs_after_it_unknown() {
     let seen = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
     let earlier = system_with(words("motion", &[(10, "start")]).with_observed(seen.clone()));
     let active = motion_between().evaluate_over(&earlier).unwrap();
     assert_eq!(bounds(&active), [(10, 20)]);
-    assert!(!active.is_open());
+    assert_eq!(active.open_start(), Some(10));
+    // It may have ended in the gap: neither active nor inactive after it.
+    assert_eq!(extent_bounds(active.observed()), [(0, 20)]);
+    assert!(!active.is_observed(40));
 
-    let last = system_with(words("motion", &[(10, "start"), (35, "start")]).with_observed(seen));
+    // As a start on a timeline over the same extent.
+    let mut started = TimeIntervalSequence::new("motion").with_observed(seen.clone());
+    started.start_at(10).unwrap();
+    assert!(active.covers_same(&started));
+    assert_eq!(active.observed(), started.observed());
+    assert_eq!(active.open_start(), started.open_start());
+
+    // A start in a later run finds the span still open, so it is read as
+    // the timeline would refuse it: the span stays open since 10.
+    let restarted =
+        system_with(words("motion", &[(10, "start"), (35, "start")]).with_observed(seen.clone()));
+    let active = motion_between().evaluate_over(&restarted).unwrap();
+    assert_eq!(bounds(&active), [(10, 20)]);
+    assert_eq!(active.open_start(), Some(10));
+
+    // Closed in a later run, a span opened there again is open in that run.
+    let last = system_with(
+        words("motion", &[(10, "start"), (35, "end"), (40, "start")]).with_observed(seen),
+    );
     let active = motion_between().evaluate_over(&last).unwrap();
-    assert_eq!(bounds(&active), [(10, 20), (35, 60)]);
-    assert_eq!(active.open_start(), Some(35));
+    assert_eq!(bounds(&active), [(10, 20), (30, 35), (40, 60)]);
+    assert_eq!(active.open_start(), Some(40));
 
     // An end at the instant of the start lasts one tick, closed.
     let tick =
@@ -412,10 +443,11 @@ fn between_reads_each_run_of_the_extent_by_itself() {
     );
     let active = motion_between().evaluate_over(&system).unwrap();
 
-    // Opened in the first run and left open at its end; the end at 40 finds
-    // nothing open in the second run.
-    assert_eq!(bounds(&active), [(10, 20), (45, 50)]);
+    // Opened in the first run and closed by the end at 40 in the second: the
+    // end is evidence of the span it closes, known where the extent observed.
+    assert_eq!(bounds(&active), [(10, 20), (30, 40), (45, 50)]);
     assert_eq!(active.observed(), &seen);
+    assert!(!active.is_open());
 }
 
 #[test]
@@ -681,9 +713,9 @@ fn evaluation_names_what_went_wrong() {
 
 #[test]
 fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
-    // On the default extent an open span lasts for good, so it reaches the end
-    // of time; shifting it must neither fail nor move that end.
-    let system = system_with(words("motion", &[(10, "start")]));
+    // Over an extent to the end of time an open span reaches it; shifting it
+    // must neither fail nor move that end.
+    let system = system_with(words("motion", &[(10, "start")]).with_observed(window(0, i64::MAX)));
     let widened = motion_between()
         .shift(-2, 5)
         .evaluate_over(&system)
@@ -1356,6 +1388,60 @@ fn while_within_refuses_a_timeout_that_is_not_positive() {
 }
 
 #[test]
+fn not_of_a_state_started_on_the_default_extent_is_unknown_after_the_start() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.start_at(10).unwrap();
+    let mut system = StreamSystem::batch();
+    system.insert_stream("up", up).unwrap();
+
+    let not_up = (!Formula::state("up")).evaluate_over(&system).unwrap();
+    assert_eq!(bounds(&not_up), [(i64::MIN, 10)]);
+    assert!(not_up.is_observed(10) && !not_up.contains(10));
+    for after in [11, 50, i64::MAX - 1] {
+        assert!(!not_up.is_observed(after) && !not_up.contains(after));
+    }
+    assert!(!not_up.is_open());
+}
+
+#[test]
+fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
+    for_each_seed(property_cases(), |random, _| {
+        // An extent with gaps, the case where the two could part.
+        let extent = extent(random);
+        if extent == Extent::everything() {
+            return;
+        }
+        // Starts and ends taking turns at observed instants, in time order,
+        // the last start sometimes left open.
+        let inputs: Vec<(i64, &str)> = (DOMAIN_START..DOMAIN_END)
+            .filter(|&instant| extent.contains(instant) && random.chance(1, 6))
+            .enumerate()
+            .map(|(index, instant)| (instant, if index % 2 == 0 { "start" } else { "end" }))
+            .collect();
+
+        // The timeline fed by them, then observed over the extent.
+        let mut fed = TimeIntervalSequence::new("fed");
+        for &(instant, word) in &inputs {
+            if word == "start" {
+                fed.start_at(instant).unwrap();
+            } else {
+                fed.end_at(instant).unwrap();
+            }
+        }
+        let mut system = system_with(words("motion", &inputs).with_observed(extent.clone()));
+        system
+            .insert_stream("fed", fed.with_observed(extent))
+            .unwrap();
+
+        let state = Formula::state("fed").evaluate_over(&system).unwrap();
+        let between = motion_between().evaluate_over(&system).unwrap();
+        assert_eq!(bounds(&state), bounds(&between), "{inputs:?}");
+        assert_eq!(state.observed(), between.observed(), "{inputs:?}");
+        assert_eq!(state.open_start(), between.open_start(), "{inputs:?}");
+    });
+}
+
+#[test]
 fn between_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let first = random_numbers(random);
@@ -1376,66 +1462,23 @@ fn between_matches_its_definition_at_every_instant() {
         );
         let active = formula.evaluate_over(&system).unwrap();
 
-        let observed = |instant: i64| first.is_observed(instant) && closing.is_observed(instant);
-
-        // Whether a span is open after the points at `instant`, and whether one
-        // was opened there, by the state machine run from the start of the run.
-        let machine = |instant: i64| {
-            observed(instant).then(|| {
-                let from = run_start(instant, &observed);
-                let mut open = false;
-                let mut opened_now = false;
-                for at in from..=instant {
-                    // Points of `start` come first, then those of `end`; one
-                    // member's points keep their order, read once each.
-                    let reads: Vec<(bool, bool)> = if same_member {
-                        first
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), ends(*event.value())))
-                            .collect()
-                    } else {
-                        first
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), false))
-                            .chain(
-                                second
-                                    .get(at)
-                                    .iter()
-                                    .map(|event| (false, ends(*event.value()))),
-                            )
-                            .collect()
-                    };
-                    for (opens, closes) in reads {
-                        if !open && opens {
-                            open = true;
-                            opened_now |= at == instant;
-                        } else if open && closes {
-                            open = false;
-                        }
-                    }
-                }
-                (open, opened_now)
-            })
-        };
+        let oracle = between_states(&first, closing, same_member, &starts, &ends, CHECK);
         for instant in CHECK {
-            let expected = machine(instant).map(|(open, opened_now)| open || opened_now);
-            assert_eq!(state(&active, instant), expected, "instant {instant}");
+            assert_eq!(
+                state(&active, instant),
+                oracle.state(instant),
+                "instant {instant}"
+            );
         }
 
-        // Open exactly when a span is open at the end of the last run, after
-        // every point, which all lie inside the checked range.
-        let last_run = active.observed().as_slice().last().map(|run| run.bounds());
-        let ongoing = last_run.is_some_and(|(start, end)| {
-            let probe = (end - 1).min(CHECK.end - 1);
-            probe >= start.max(CHECK.start) && machine(probe).is_some_and(|(open, _)| open)
-        });
-        assert_eq!(active.is_open(), ongoing);
-        if ongoing {
+        // Open exactly when a span is open after every point, its last span
+        // ending where the extent does.
+        assert_eq!(active.open_start().is_some(), oracle.ongoing.is_some());
+        if oracle.ongoing.is_some() {
+            let last_run = active.observed().as_slice().last().map(|run| run.bounds());
             assert!(active
                 .last()
-                .is_some_and(|last| last.end() == last_run.unwrap().1));
+                .is_some_and(|last| Some(last.end()) == last_run.map(|run| run.1)));
         }
     });
 }

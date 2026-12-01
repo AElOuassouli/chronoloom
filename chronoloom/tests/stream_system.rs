@@ -840,10 +840,20 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
 // Starts and ends
 
 /// A system holding one empty timeline, `up`.
+/// What the `up` timeline of [`up_system`] is observed over: one run holding
+/// every input, so that a start is known up to its end, and starting then
+/// ending gives the extent inserting the span gives.
+fn up_extent() -> Extent {
+    Extent::from_spans(vec![span(i64::MIN, 100)])
+}
+
 fn up_system() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream("up", TimeIntervalSequence::new("up"))
+        .insert_stream(
+            "up",
+            TimeIntervalSequence::new("up").with_observed(up_extent()),
+        )
         .unwrap();
     system
 }
@@ -888,7 +898,8 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
             .map(|&(start, end)| span(start, end))
             .collect();
 
-        let mut expected = TimeIntervalSequence::from_spans("up", recorded.clone());
+        let mut expected =
+            TimeIntervalSequence::from_spans("up", recorded.clone()).with_observed(up_extent());
         if let Some(start) = open {
             expected.start_at(start).unwrap();
         }
@@ -922,7 +933,7 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
             update
         };
         let mut by_edges = up_system();
-        let mut sequence = TimeIntervalSequence::new("up");
+        let mut sequence = TimeIntervalSequence::new("up").with_observed(up_extent());
         let mut rest = inputs.as_slice();
         while !rest.is_empty() {
             let cut = 1 + random.below(rest.len() as u64) as usize;
@@ -978,7 +989,7 @@ fn a_span_reaching_across_a_start_is_accepted_only_after_the_start() {
     let mut update = Update::new();
     update.spans("up", [span(5, 15)]);
     cut.update(update).unwrap();
-    assert_eq!(bounds(cut.intervals("up").unwrap()), [(5, i64::MAX)]);
+    assert_eq!(bounds(cut.intervals("up").unwrap()), [(5, 100)]);
 
     let mut whole = up_system();
     let mut update = Update::new();
@@ -1046,7 +1057,7 @@ fn an_update_mixing_spans_starts_and_ends_records_them_in_time_order() {
 
     // An end and a start at 10 re-open the span, so it runs from 0 to 30.
     let up = system.intervals("up").unwrap();
-    assert_eq!(bounds(up), [(0, 30), (35, 40), (50, i64::MAX)]);
+    assert_eq!(bounds(up), [(0, 30), (35, 40), (50, 100)]);
     assert_eq!(up.open_start(), Some(50));
 
     // A later update ends the open span, and a span starting where it ends
@@ -1155,9 +1166,14 @@ fn a_refused_start_or_end_names_the_timeline_and_the_instant() {
 
 #[test]
 fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
+    // Observed over one run, a start is known up to its end.
     let mut room = room();
-    room.insert_stream("lamp", TimeIntervalSequence::new("lamp"))
-        .unwrap();
+    room.observe(&up_extent()).unwrap();
+    room.insert_stream(
+        "lamp",
+        TimeIntervalSequence::new("lamp").with_observed(up_extent()),
+    )
+    .unwrap();
     room.add_processor(Processor::new(
         "lit door",
         "lit door",
@@ -1169,12 +1185,12 @@ fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
     on.starts("door", [60]).starts("lamp", [45]);
     room.update(on).unwrap();
     let occupied = room.intervals("occupied").unwrap();
-    assert_eq!(bounds(occupied), [(40, 50), (60, i64::MAX)]);
+    assert_eq!(bounds(occupied), [(40, 50), (60, 100)]);
     // Ongoing while `door` is: open from its start.
     assert!(room.intervals("door").unwrap().is_open());
     assert_eq!(occupied.open_start(), Some(60));
     let lit_door = room.intervals("lit door").unwrap();
-    assert_eq!(bounds(lit_door), [(45, 50), (60, i64::MAX)]);
+    assert_eq!(bounds(lit_door), [(45, 50), (60, 100)]);
     // Both open, so ongoing from the later start.
     assert_eq!(lit_door.open_start(), Some(60));
 
@@ -1421,25 +1437,15 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
 }
 
 #[test]
-fn an_end_in_a_later_update_closes_an_open_span_stored_in_several_parts() {
-    let gapped = Extent::from_spans(vec![span(0, 20), span(40, 60)]);
-    let mut system = StreamSystem::batch();
-    system
-        .insert_stream(
-            "up",
-            TimeIntervalSequence::new("up").with_observed(gapped.clone()),
-        )
-        .unwrap();
-    let mut direct = TimeIntervalSequence::new("up").with_observed(gapped);
+fn an_end_in_a_later_update_is_checked_on_a_copy_of_the_open_span() {
+    let mut system = up_system();
+    let mut direct = TimeIntervalSequence::new("up").with_observed(up_extent());
 
     let mut start = Update::new();
     start.starts("up", [10]);
     system.update(start).unwrap();
     direct.start_at(10).unwrap();
-    assert_eq!(
-        bounds(system.intervals("up").unwrap()),
-        [(10, 20), (40, 60)]
-    );
+    assert_eq!(bounds(system.intervals("up").unwrap()), [(10, 100)]);
     assert_eq!(system.intervals("up"), Some(&direct));
 
     let mut early = Update::new();
@@ -1448,7 +1454,7 @@ fn an_end_in_a_later_update_closes_an_open_span_stored_in_several_parts() {
     direct.insert(span(2, 4)).unwrap();
 
     // An end alone is checked on a copy of the spans ending at or after 50:
-    // only the part [40, 60), with the open start 10 copied onto it.
+    // only the open span, with its open start 10 copied onto it.
     let mut end = Update::new();
     end.ends("up", [50]);
     system.update(end).unwrap();

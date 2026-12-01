@@ -106,8 +106,9 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 10], [20, null]]));
-    // The extent is not a timeline: its unbounded side stays a number.
-    assert_eq!(document["observed"], json!([[i64::MIN, i64::MAX]]));
+    // The start cut the default extent at its instant. The extent is not a
+    // timeline: its unbounded side stays a number.
+    assert_eq!(document["observed"], json!([[i64::MIN, 21]]));
 
     let loaded = round_trip(&up);
     assert_eq!(loaded, up);
@@ -120,7 +121,8 @@ fn an_open_span_over_a_narrower_extent_is_written_from_its_start_and_round_trips
         .with_observed(Extent::from_spans(vec![span(0, 30), span(40, 60)]));
     up.insert(span(0, 5)).unwrap();
     up.start_at(10).unwrap();
-    assert_eq!(bounds(&up), [(0, 5), (10, 30), (40, 60)]);
+    // The run after the one holding the start is unknown.
+    assert_eq!(bounds(&up), [(0, 5), (10, 30)]);
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 5], [10, null]]));
@@ -140,7 +142,7 @@ fn a_re_opened_span_is_written_from_the_instant_it_was_opened_and_round_trips() 
     let mut up = TimeIntervalSequence::new("up");
     up.insert(span(0, 10)).unwrap();
     up.start_at(10).unwrap();
-    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+    assert_eq!(bounds(&up), [(0, 11)]);
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 10], [10, null]]));
@@ -244,14 +246,16 @@ fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     }))
     .unwrap();
     assert_eq!(open.open_start(), Some(8));
-    assert_eq!(bounds(&open), [(0, 5), (8, i64::MAX)]);
+    // Over the default extent, known at its start only, as after a start.
+    assert_eq!(bounds(&open), [(0, 5), (8, 9)]);
+    assert!(!open.is_observed(9));
 
     let closed: TimeIntervalSequence = load(&json!({
         "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, i64::MAX]]
     }))
     .unwrap();
     assert!(!closed.is_open());
-    assert!(closed.covers_same(&open));
+    assert_eq!(bounds(&closed), [(0, 5), (8, i64::MAX)]);
 
     let message = refusal::<TimeIntervalSequence>(&json!({
         "format": 2, "attribute": {"name": "up"}, "spans": [[i64::MAX, null]]
@@ -267,12 +271,30 @@ fn spans_after_an_open_span_load_merged_into_it() {
         json!([[0, null], [10, 20]]),
     ] {
         let timeline: TimeIntervalSequence = load(&json!({
-            "format": 2, "attribute": {"name": "up"}, "spans": spans
+            "format": 2, "attribute": {"name": "up"}, "spans": spans,
+            "observed": [[-100, 100]]
         }))
         .unwrap();
-        assert_eq!(bounds(&timeline), [(0, i64::MAX)]);
+        assert_eq!(bounds(&timeline), [(0, 100)]);
         assert_eq!(timeline.open_start(), Some(0));
     }
+}
+
+#[test]
+fn an_open_span_loads_unknown_after_the_run_holding_its_start() {
+    let timeline: TimeIntervalSequence = load(&json!({
+        "format": 2, "attribute": {"name": "up"}, "spans": [[10, null], [35, 40]],
+        "observed": [[0, 20], [30, 60]]
+    }))
+    .unwrap();
+
+    // The later run is unknown, as after a start: the span may have ended in
+    // the gap.
+    assert_eq!(bounds(&timeline), [(10, 20)]);
+    assert_eq!(timeline.open_start(), Some(10));
+    assert_eq!(timeline.observed(), &Extent::from_spans(vec![span(0, 20)]));
+    assert!(!timeline.is_observed(40));
+    assert_eq!(round_trip(&timeline), timeline);
 }
 
 #[test]

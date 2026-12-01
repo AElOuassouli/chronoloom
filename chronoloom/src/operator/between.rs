@@ -1,4 +1,4 @@
-//! `Between`: a state machine over the points of both patterns, run by run.
+//! `Between`: a state machine over the observed points of both patterns.
 
 use std::collections::BTreeMap;
 
@@ -6,6 +6,7 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
+use crate::sequences::interval::operations::intersection_spans;
 use crate::sequences::{Extent, TimeIntervalSequence};
 use crate::store::{Sequence, StreamId};
 
@@ -65,32 +66,17 @@ impl Between {
                 (steps, observed)
             };
 
-        let runs = observed.as_slice();
+        // A span runs from a start to the next end, both observed, across a
+        // gap in the extent too: an end is evidence of the span it closes, as
+        // ending an open span is. It is known only where the extent observed.
         let mut spans = Vec::new();
-        let mut run = 0;
         let mut opened: Option<Timestamp> = None;
-        // A span still open at the end of the last run is ongoing; one open at
-        // the end of an earlier run stops there, since the next starts inactive.
-        let mut ongoing = None;
-
         for (timestamp, opens, closes) in steps {
-            // Leaving a run abandons its state, closing a span left open.
-            while run < runs.len() && runs[run].end() <= timestamp {
-                if let Some(from) = opened.take() {
-                    spans.push(TimeIntervalEvent::raw(from, runs[run].end()));
-                    if run + 1 == runs.len() {
-                        ongoing = Some(from);
-                    }
-                }
-                run += 1;
-            }
-            let Some(current) = runs.get(run) else { break };
-            if timestamp < current.start() {
+            if !observed.contains(timestamp) {
                 continue;
             }
-
             match opened {
-                // `timestamp` is inside the run, so below `i64::MAX`.
+                // `timestamp` is observed, so below `i64::MAX`.
                 None if opens => opened = Some(timestamp),
                 Some(from) if closes => {
                     spans.push(TimeIntervalEvent::raw(from, timestamp.max(from + 1)));
@@ -99,20 +85,38 @@ impl Between {
                 _ => {}
             }
         }
-        if let (Some(from), Some(current)) = (opened, runs.get(run)) {
-            spans.push(TimeIntervalEvent::raw(from, current.end()));
-            if run + 1 == runs.len() {
-                ongoing = Some(from);
-            }
+
+        // A span left open is known over the observed run holding its start,
+        // and the runs after it are unknown: it may have ended in the gap
+        // before them. Over the extent of everything, the default, the
+        // instants after the start are unknown, as after `start_at`.
+        let mut observed = observed;
+        if let Some(from) = opened {
+            let run_end = observed
+                .as_slice()
+                .iter()
+                .find(|run| run.start() <= from && from < run.end())
+                .map_or(from + 1, TimeIntervalEvent::end);
+            let cut = if observed == Extent::everything() {
+                from + 1
+            } else {
+                run_end
+            };
+            observed.narrow(&Extent::from_normalized(vec![TimeIntervalEvent::raw(
+                Timestamp::MIN,
+                cut,
+            )]));
+            spans.push(TimeIntervalEvent::raw(from, cut));
         }
+        let spans = intersection_spans(&normalize(spans), observed.as_slice());
 
         let timeline = TimeIntervalSequence::from_parts(
             Attribute::name(format!("between({start}, {end})")),
             (0, 0),
-            normalize(spans),
+            spans,
             observed,
         );
-        Ok(match ongoing {
+        Ok(match opened {
             Some(from) => timeline.opened_at(from),
             None => timeline,
         })

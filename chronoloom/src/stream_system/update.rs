@@ -31,10 +31,12 @@ use crate::store::{ErasedPoints, PointValue, StreamId};
 /// `starts [0], ends [20], spans [(5, 8)]` the span at 5 comes while the span
 /// from 0 is open.
 ///
-/// A start and the end that closes it give the timeline the whole span gives,
-/// extent included. A start with no end yet leaves the span open: known active
-/// over the observed instants from the start on, and unknown after the
-/// timeline's extent, which the start grows only by its own instant.
+/// A start and the end that closes it give the spans the whole span gives. A
+/// start with no end yet leaves the span open: known active over the run of
+/// the timeline's extent holding the start, from it on, and unknown after it,
+/// the later runs included; the start grows the extent only by its own
+/// instant, and over the default extent of everything it is known at that
+/// instant only (see [open spans][open]).
 ///
 /// ```
 /// use chronoloom::{TimeIntervalEvent, TimePointEvent};
@@ -61,6 +63,7 @@ use crate::store::{ErasedPoints, PointValue, StreamId};
 /// [`end_at`]: crate::sequences::TimeIntervalSequence::end_at
 /// [`start_at`]: crate::sequences::TimeIntervalSequence::start_at
 /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
+/// [open]: crate::sequences::TimeIntervalSequence#an-open-last-span
 #[derive(Debug, Default)]
 pub struct Update {
     /// In push order. Kept as pushed rather than grouped by stream, so a second

@@ -1,4 +1,4 @@
-//! One member of a system: either shape of sequence.
+//! One stream of a system: either shape of sequence.
 
 use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
@@ -10,7 +10,7 @@ use super::erased::{AnyPointSequence, PointValue};
 ///
 /// Anything that converts into one can be inserted into a stream system directly, so
 /// this is mostly met when reading one back: matching on it says which
-/// shape a member is.
+/// shape a stream is.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;

@@ -250,14 +250,14 @@ fn matching_with<T: PointValue>(
     )
 }
 
-/// Which points a formula reads: those of the member under `key` whose value
+/// Which points a formula reads: those of the stream under `key` whose value
 /// satisfies a [`Condition`].
 ///
-/// The condition is over the value type of the member it reads, and each
-/// pattern is typed by its own member: a formula may read `f64` samples
+/// The condition is over the value type of the stream it reads, and each
+/// pattern is typed by its own stream: a formula may read `f64` samples
 /// through one pattern and `String` events through another. The value type is
 /// erased inside the pattern, the way [`AnyPointSequence`] erases a point
-/// sequence's, and checked against the member when the formula is evaluated,
+/// sequence's, and checked against the stream when the formula is evaluated,
 /// where a mismatch is [`ProcessError::ValueTypeMismatch`], never a silent
 /// "no match". A pattern keeps `Debug`, `Clone` and `PartialEq` (patterns over
 /// different value types are never equal), and [`Display`] writes the
@@ -280,7 +280,7 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    /// The points of the member under `key` whose value satisfies `condition`.
+    /// The points of the stream under `key` whose value satisfies `condition`.
     #[must_use]
     pub fn new<T: PointValue + PartialOrd>(
         key: impl Into<StreamId>,
@@ -292,7 +292,7 @@ impl Pattern {
         }
     }
 
-    /// The key of the member the pattern reads.
+    /// The key of the stream the pattern reads.
     #[must_use]
     pub const fn key(&self) -> &StreamId {
         &self.key

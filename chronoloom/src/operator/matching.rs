@@ -1,4 +1,4 @@
-//! `Matching`: the points of a member whose value matches.
+//! `Matching`: the points of a stream whose value matches.
 
 use std::collections::BTreeMap;
 

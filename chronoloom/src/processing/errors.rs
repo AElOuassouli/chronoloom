@@ -31,11 +31,11 @@ pub enum ProcessError {
     },
 
     /// A pattern's condition is over another value type than the points of
-    /// the member it reads.
+    /// the stream it reads.
     ValueTypeMismatch {
         /// The point sequence the pattern reads.
         key: StreamId,
-        /// The value type the member's points carry.
+        /// The value type the stream's points carry.
         expected: &'static str,
         /// The value type the pattern's condition is over.
         found: &'static str,

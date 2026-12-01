@@ -221,7 +221,7 @@ impl<T: PointValue> ErasedValue for T {
 
 /// One point value whose type is known only at run time, as an
 /// [`AnyPointSequence`] holds its values together: the way a processor hands
-/// over the points of a member whose value type it does not know.
+/// over the points of a stream whose value type it does not know.
 ///
 /// The type is checked when the value is read back with [`downcast_ref`] or
 /// [`downcast`].

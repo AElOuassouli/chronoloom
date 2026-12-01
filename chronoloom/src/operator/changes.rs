@@ -1,4 +1,4 @@
-//! `Changes`: the points of a member with the repeats dropped.
+//! `Changes`: the points of a stream with the repeats dropped.
 
 use std::collections::BTreeMap;
 

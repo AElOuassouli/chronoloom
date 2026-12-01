@@ -8,9 +8,9 @@ recording held whole.
 What it holds today: two event shapes and two sequence types, one for points
 and one for timelines; the instants a sequence was observed over, so that
 "inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
-timelines and timelines into new ones; a `StreamSystem` that files sequences under
-keys as one dataset and runs processors over it, its point sequences carrying
-`bool`, `i64`, `f64` or `String` values. Behind features, systems and processors save and load, and a
+timelines and timelines into new ones; a `StreamSystem` that holds sequences
+under stream ids as one dataset and runs processors over it, its point sequences
+carrying `bool`, `i64`, `f64` or `String` values. Behind features, systems and processors save and load, and a
 processor has a JSON Schema.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
@@ -151,10 +151,10 @@ A timeline can also be fed as things happen: `start_at(t)` opens a new last
 span at `t`, and `end_at(t)` closes it. A start is refused while a span is open
 or before the end of the last span, and an end is refused when no span is open
 or when it is not after the start, so starts and ends arrive in time order. A
-start at the end of the last span re-opens it, as touching spans merge. The
-spans are those of the whole spans, but an open span grows the observed extent
-(see What was observed) to the end of time, and the end that closes it does not
-narrow it back, so over a narrower extent the two timelines differ there.
+start at the end of the last span re-opens it, as touching spans merge. Once
+closed, the spans are those that inserting whole spans gives. The extent may
+differ: an open span grows the observed extent (see What was observed) to the
+end of time, and the end that closes it does not narrow it back.
 
 ```rust
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
@@ -292,15 +292,17 @@ extent; `covers_same` does not.
 
 Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline does not happen on the sequence types, which hold
-data, extent and the set algebra and nothing else. It goes through a
-`Processor`, one recipe: an id of its own (a `ProcessorId`), a formula, and the
-stream id of the one output it produces, evaluated by a `StreamSystem` (see
-Modes). `Processor::new(id, output, formula)` builds one. A `Formula` is
-data: it can be compared, printed, evaluated against any stream system and
-later stored. `Processor::evaluate` gives the output over a system once,
-without storing it, and `add_processor` keeps it up to date. It reads points
-through a `Pattern`, a key and a `Condition` on the values (`Equals`, `Greater`, `Within`, `In`, `And`, `Not` and
-so on) over the value type of that member.
+data, extent and the set algebra and nothing else. It happens in a
+`StreamSystem`, which holds streams under their `StreamId`s and processors under
+their `ProcessorId`s. A `Processor` is one recipe: an id of its own, a formula,
+and the stream id of the one output it produces;
+`Processor::new(id, output, formula)` builds one. A `Formula` is data: it can be
+compared, printed, evaluated against any stream system and saved.
+`add_processor` evaluates a processor and keeps its output, a derived stream, up
+to date; `Processor::evaluate` gives the output over a system once, without
+storing it. A formula reads points through a `Pattern`, a stream id and a
+`Condition` on the values (`Equals`, `NotEquals`, `Greater`, `Within`, `In`,
+`And`, `Not` and so on) over the value type of that stream.
 
 `Between` is active from a point matching `start` until the next point matching
 `end`. A start while active and an end while inactive do nothing, so a stream
@@ -331,7 +333,7 @@ assert!(room.is_derived("present"));
 assert_eq!(room.processor("presence-detector").unwrap().output().as_str(), "present");
 ```
 
-A processor can also be evaluated once, over a system, without adding it:
+Evaluated once, a processor leaves the system as it was:
 
 ```rust
 use chronoloom::{Condition, Formula, Pattern, Processor, StreamSystem};
@@ -419,8 +421,8 @@ let spans: Vec<(i64, i64)> = room.intervals("recent").unwrap()
 assert_eq!(spans, [(10, 15), (30, 33)]);
 ```
 
-A formula may name the key of the output of another processor, and then reads
-that output. A processor reads only what the system already holds, so the
+A formula may name the output of another processor, and then reads that
+derived stream. A processor reads only what the system already holds, so the
 processors are added in the order they depend on each other. The system
 evaluates them in an order computed from what they read, each after the
 processors whose outputs it reads and otherwise by id, and `processors()` lists
@@ -502,8 +504,8 @@ A value that holds until it changes (an occupancy, a counter) is not a third
 sequence shape: it is a point sequence of its changes read with `While`, as
 above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
 silent: a sample stops holding `timeout` ticks after it was taken, and until the
-next one the formula is unknown, not inactive. `Events::changes(key)` is the
-canonical form of a step, the points of a member of any value type with each
+next one the formula is unknown, not inactive. `Events::changes(id)` is the
+canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 
 ```rust
@@ -537,12 +539,12 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 
 ### Declared inputs
 
-A processor may say what it expects of the members it reads, with
-`Processor::with_input(key, Input)`: a timeline, or points of a value type.
-`Processor::validate` then lists every problem without
-a system, in a stable order (the cycle first, then the reads of the formula),
-and a `StreamSystem`, in either mode, refuses a stream that contradicts a
-declaration. A processor with no declarations behaves as before.
+A processor may say what it expects of the streams it reads, with
+`Processor::with_input(id, Input)`: a timeline, or points of a value type.
+`Processor::validate` then lists every problem without a system, in a stable
+order (the cycle first, then the reads of the formula), and a `StreamSystem`
+refuses a stream that contradicts a declaration. Without declarations, a
+processor reads each stream as its formula reads it.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -569,14 +571,14 @@ one subject over a stretch of time. Each piece answers one question.
 - **Stream ids** (`StreamId`) say which sequence is which. The id is the
   identity; the label is only a description.
 - **The observed extent** says what was seen. A dataset that stopped early is
-  the stream system narrowed with `observe`: every member ends at the same instant, and
+  the stream system narrowed with `observe`: every stream ends at the same instant, and
   after it `contains` and `is_observed` are both false.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
-- **`slice`** cuts every member to a window of time, keeping ids and labels,
+- **`slice`** cuts every stream to a window of time, keeping ids and labels,
   and narrowing each extent to the window.
 
 ```rust
@@ -639,25 +641,20 @@ assert_eq!(room.points::<String>("motion.clean").unwrap().len(), 1);
 
 ## Modes
 
-A `StreamSystem` puts the pieces above together: it is a mode, its streams in a
-map under their `StreamId`s, and its processors in a map under their
-`ProcessorId`s, and it keeps what the processors derive up to date as data
-arrives. Each `Processor` has the inputs it reads, which are the stream ids its
-formula reads (`with_input` declares what one must be), and the one output it
-produces.
+A `StreamSystem` is three things: a mode, its streams by `StreamId` and its
+processors by `ProcessorId`. The mode, a `DatasetMode`, is `Batch` (a dataset
+held whole) or `Live` (data still arriving): `StreamSystem::batch()` and
+`StreamSystem::live()` make an empty system in either, and `set_mode` switches
+it. Live mode is a placeholder for now: it behaves exactly as batch mode.
 
-The mode, a `DatasetMode`, is `Batch` (a dataset held whole) or `Live` (data
-still arriving): `StreamSystem::batch()` and `StreamSystem::live()` make an
-empty system in either, and `set_mode` switches it. Live mode is a placeholder
-for now: it behaves exactly as batch mode.
-
-Derived streams are read-only and always current. An `Update`, a set of points,
-spans, starts and ends by stream id recorded all or nothing, evaluates again the processors
-that read what it changed, directly or through the output of a processor that
-changed, and no others; the `Report` it returns names the derived streams that changed and
-the outputs evaluated again. A processor reads only what the system already
-holds, and what a processor reads cannot be removed, so the processors always
-have an order the system can evaluate them in.
+In either mode, derived streams are read-only and always current. An `Update`,
+points, spans, starts and ends by stream id, is recorded all or nothing, and
+evaluates again the processors that read what it changed, directly or through
+the output of a processor that changed, and no others. The `Report` it returns
+names the derived streams that changed (`changed`) and the outputs of the
+processors evaluated again (`evaluated`). What a processor reads cannot be
+removed (`remove_stream` and `remove_processor` refuse it), so the processors
+always have an order the system can evaluate them in.
 
 ```rust
 use chronoloom::{Processor, StreamSystem, Update};
@@ -700,10 +697,12 @@ run as doctests of the `serialisation` module. A `TimePointSequence`, a
 documents that start with a format version, `{ "format": 2, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
 A system is saved as its mode (`"mode": "batch"` or `"live"`), its recorded
-streams (key and data) and its processors (each with its `id`). The derived streams are not
-saved: loading adds the processors in evaluation order, which evaluates them again over the saved streams. A `slice` of a system holds derived streams that are not what the processors
-give over its own streams, so it loads with different derived streams. A
-processor that fails over the streams is an error of the load.
+streams (id and data) and its processors (each with its `id`). The derived
+streams are not saved: loading adds the processors in evaluation order, which
+evaluates them again over the saved streams, and a processor that fails over
+them is an error of the load. A `slice` of a system holds derived streams that
+are not what the processors give over its own streams, so it loads with
+different derived streams.
 
 ```rust,ignore
 use chronoloom::{
@@ -749,13 +748,13 @@ sorted, ties keeping their stored order; data outside the extent a sequence was
 observed over is refused (a point stamped `i64::MAX` excepted, as documented);
 and a processor must pass
 `Processor::check`, so a stored processor that loads is a valid one. A refusal
-says what was wrong and names the stream's key.
+says what was wrong and names the stream's id.
 
-The point members of a system and the patterns of a processor are tagged with
-their value type, `"f64"`, `"i64"`, `"bool"` or `"text"`: a closed
-set, the value types a system accepts, so loading a document with another tag
-is an error naming the key. The version history and the shapes are in the `serialisation` module
-documentation.
+The point streams of a system and the patterns of a processor are tagged with
+their value type, `"f64"`, `"i64"`, `"bool"` or `"text"` (for `String`): a
+closed set, the value types a system accepts, so loading a document with another
+tag is an error naming the stream id. The version history and the shapes are in
+the `serialisation` module documentation.
 
 ### A JSON Schema
 
@@ -795,9 +794,6 @@ What is open:
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
 
-Every `rust` block in this file is compiled and run by `cargo test`; the blocks
-marked `ignore` need a feature and run as doctests of the `serialisation` module.
-
 ## Python
 
 Python bindings are published separately as
@@ -809,6 +805,9 @@ it.
 
 This crate must never depend on pyo3 — that is what makes it usable from any
 Rust project — and with default features it depends on nothing at all.
+
+Every `rust` block in this file is compiled and run by `cargo test`; the blocks
+marked `ignore` need a feature and run as doctests of the `serialisation` module.
 
 ## License
 

@@ -7,16 +7,16 @@ use crate::processing::{Pattern, ProcessError};
 use crate::sequences::Extent;
 use crate::store::{AnyPointSequence, Sequence, StreamId};
 
-/// Whether each point of a member matches, in the member's order, and where it
+/// Whether each point of a stream matches, in the stream's order, and where it
 /// was observed.
 pub(super) struct Marks<'a> {
     /// Each point's timestamp, and whether its value matches.
     pub(super) points: Vec<(Timestamp, bool)>,
-    /// The instants the member was observed over.
+    /// The instants the stream was observed over.
     pub(super) observed: &'a Extent,
 }
 
-/// The point sequence of the member `key`.
+/// The point sequence of the stream `key`.
 pub(super) fn points<'a>(
     key: &StreamId,
     system: &'a BTreeMap<StreamId, Sequence>,
@@ -38,7 +38,7 @@ pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessE
     }
 }
 
-/// Which points of the member a pattern reads match, and where it was observed.
+/// Which points of the stream a pattern reads match, and where it was observed.
 pub(super) fn read<'a>(
     pattern: &Pattern,
     system: &'a BTreeMap<StreamId, Sequence>,

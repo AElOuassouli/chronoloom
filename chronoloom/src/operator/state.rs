@@ -1,4 +1,4 @@
-//! `State`: a timeline member, as it is.
+//! `State`: a timeline stream, as it is.
 
 use std::collections::BTreeMap;
 

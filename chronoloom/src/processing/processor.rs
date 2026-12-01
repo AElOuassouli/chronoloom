@@ -1,4 +1,4 @@
-//! A set of formulas, each filed under the key of the member it produces.
+//! What a processor computes: a timeline or points.
 
 use core::fmt;
 use std::collections::BTreeMap;
@@ -11,8 +11,8 @@ use super::formula::Formula;
 use super::input::Input;
 use crate::operator::compile_recipe;
 
-/// What the member of a processor's result is: a timeline or points. In a
-/// serialised document they are named `state` and `events`.
+/// What a processor computes: a timeline from a [`Formula`] or points from
+/// [`Events`]. In a serialised document they are named `state` and `events`.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -100,9 +100,9 @@
 //! | `"bool"` | `bool` |
 //! | `"text"` | `String` |
 //!
-//! These are the [`PointValue`] types, so every point member of a system and
+//! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the key too. A timeline member is tagged
+//! tag is an error naming the key too. A timeline stream is tagged
 //! `"intervals"`. A sequence that is a document on its own is typed by the
 //! caller, `TimePointSequence<T>` for any serialisable `T`, and carries no tag.
 //!

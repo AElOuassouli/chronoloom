@@ -1,5 +1,5 @@
 //! The two shapes of sequence, as a document of their own and as the body of a
-//! member of a system.
+//! stream of a system.
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 

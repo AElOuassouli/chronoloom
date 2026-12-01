@@ -19,7 +19,7 @@ use super::ProcessorId;
 /// writes, and the two are independent.
 ///
 /// The recipe is a [`Recipe`]: a state [`Formula`] gives a timeline, an
-/// [`Events`] formula gives points: either is one member, under the output
+/// [`Events`] formula gives points: either is one stream, under the output
 /// key.
 ///
 /// The inputs are the keys the formula reads, found from the formula itself:

@@ -28,7 +28,7 @@ use super::condition::Pattern;
 ///   options agree where the extent reaches the head.
 ///
 /// The head of a batch is one past the latest timestamp among the points of
-/// the two members the formula reads, whichever points match. A span opened at
+/// the two streams the formula reads, whichever points match. A span opened at
 /// `s` is `[s, max(head, s + 1))`, so it always lasts at least one tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -79,13 +79,13 @@ pub enum OpenEnd {
 /// default extent reaches the end of time, so a formula shifting it must not
 /// overflow. The leaves are defined here.
 ///
-/// - **`State`** is the member's timeline, extent included.
-/// - **`Between`** reads two patterns, which may name one member or two. The
-///   formula is observed over the instants both members are, and it is
+/// - **`State`** is the stream's timeline, extent included.
+/// - **`Between`** reads two patterns, which may name one stream or two. The
+///   formula is observed over the instants both streams are, and it is
 ///   evaluated on each run of that extent by itself, starting inactive. Points
 ///   outside the extent are ignored. In the run, the points matching either
 ///   pattern are walked in time order, ties in the order they were recorded,
-///   and when the members differ the points of `start` come before those of
+///   and when the streams differ the points of `start` come before those of
 ///   `end` at one instant. A point is read once: while inactive, a match of
 ///   `start` opens a span, and while active, a match of `end` closes it
 ///   there. A start while active and an end while inactive do nothing, so the
@@ -94,7 +94,7 @@ pub enum OpenEnd {
 ///   start at `i64::MAX`, which has no room for a tick, opens nothing. A span
 ///   still open at the end of the run stops where [`OpenEnd`] says.
 /// - **`While`** holds the last sample: at `t` it is active when the last
-///   point of the member at or before `t`, within the same run of its extent,
+///   point of the stream at or before `t`, within the same run of its extent,
 ///   matches, and where several points share an instant the last recorded
 ///   one is the sample. Before the first point of a run the value is unknown,
 ///   so the formula is observed from there to the end of the run. With a
@@ -102,7 +102,7 @@ pub enum OpenEnd {
 ///   and the formula is unknown from `t + timeout` to the next sample, or to
 ///   the end of the run: a sensor that went silent says nothing about what
 ///   follows, so the instants after it are neither active nor inactive.
-/// - **`Occurs`** is observed wherever the member is, and active on the
+/// - **`Occurs`** is observed wherever the stream is, and active on the
 ///   instant of each matching point: a point says nothing about the instants
 ///   between points.
 ///
@@ -181,7 +181,7 @@ pub enum OpenEnd {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Formula {
-    /// A timeline member, as it is.
+    /// A timeline stream, as it is.
     State(StreamId),
     /// Active from a point matching `start` until the next one matching `end`.
     Between {
@@ -193,7 +193,7 @@ pub enum Formula {
         #[cfg_attr(feature = "serde", serde(default))]
         open: OpenEnd,
     },
-    /// Active while the last sample of the pattern's member matches, and for
+    /// Active while the last sample of the pattern's stream matches, and for
     /// at most `timeout` ticks after it if there is a timeout.
     While {
         /// The points that are samples.
@@ -242,7 +242,7 @@ impl Formula {
         }
     }
 
-    /// The timeline member under `key`, as it is.
+    /// The timeline stream under `key`, as it is.
     #[must_use]
     pub fn state(key: impl Into<StreamId>) -> Self {
         Self::State(key.into())
@@ -262,7 +262,7 @@ impl Formula {
         Self::Between { start, end, open }
     }
 
-    /// Active while the last sample of the pattern's member matches.
+    /// Active while the last sample of the pattern's stream matches.
     #[must_use]
     pub const fn while_matching(pattern: Pattern) -> Self {
         Self::While {

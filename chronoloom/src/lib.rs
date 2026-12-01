@@ -86,25 +86,21 @@
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
 //! and [`Processor::validate`] lists every problem without a system.
 //!
-//! # Datasets
-//!
-//! A [`StreamSystem`] is also a dataset. It files streams under a [`StreamId`],
-//! each a timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64`
-//! or `String`), remembers which [`Processor`] a derived stream came from, and [`StreamSystem::observe`] and
-//! [`StreamSystem::slice`] narrow every stream to an extent or a window of
-//! time at once. The README walks through an example.
-//!
 //! # Stream systems
 //!
 //! A [`StreamSystem`] is a [`DatasetMode`], the streams of a subject by
-//! [`StreamId`], and its [`Processor`]s by [`ProcessorId`], each one recipe:
-//! inputs, a formula, one output, labelled with the formula. Live mode is a
-//! placeholder for now, behaving exactly as batch mode. Its derived
-//! streams are read-only and follow every change: an
-//! [`update`](StreamSystem::update) records into the streams, all or nothing,
-//! and evaluates again the processors that read what changed, and no others,
-//! returning a [`Report`]. A recorded stream is never rewritten: cleaning one
-//! is a processor writing a new derived stream.
+//! [`StreamId`], and its [`Processor`]s by [`ProcessorId`]. A stream is a
+//! timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64` or
+//! `String`); a derived stream is the output of a processor, labelled with its
+//! formula, and [`StreamSystem::producer`] finds that processor. Live mode is a
+//! placeholder for now, behaving exactly as batch mode. Derived streams are
+//! read-only and follow every change: an [`update`](StreamSystem::update)
+//! records into the streams, all or nothing, and evaluates again the
+//! processors that read what changed, and no others, returning a [`Report`]. A
+//! recorded stream is never rewritten: cleaning one is a processor writing a
+//! new derived stream. As a dataset, [`StreamSystem::observe`] and
+//! [`StreamSystem::slice`] narrow every stream to an extent or a window of time
+//! at once.
 //!
 //! # Saving and loading
 //!

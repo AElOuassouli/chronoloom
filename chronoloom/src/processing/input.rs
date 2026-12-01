@@ -8,7 +8,7 @@ use crate::store::{Sequence, StreamId};
 use super::errors::ProcessError;
 use super::kind::Kind;
 
-/// What a [`Processor`] expects of the member it reads under a key: a
+/// What a [`Processor`] expects of the stream it reads under a key: a
 /// timeline, or points of one value type.
 ///
 /// The value types are those of [`Kind`]: `bool`, `i64`, `f64` and `String`.
@@ -45,7 +45,7 @@ impl Input {
         })
     }
 
-    /// Whether `sequence`, the member filed under `key`, is what the input
+    /// Whether `sequence`, the stream filed under `key`, is what the input
     /// declares.
     pub(crate) fn check(&self, key: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
         let Some(expected) = self.value_type_name() else {

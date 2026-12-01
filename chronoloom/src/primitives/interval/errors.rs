@@ -36,7 +36,8 @@ pub enum IntervalError {
     },
 
     /// A span was inserted into a timeline that ends with an open span, and
-    /// the new span starts at or after the open span's start.
+    /// the new span starts at or after the instant the open span was
+    /// (re-)opened.
     ///
     /// Only the last span of a timeline may be open, so nothing can follow it.
     /// Raised by [`TimeIntervalSequence::insert`], and by
@@ -46,7 +47,7 @@ pub enum IntervalError {
     /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
     /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
     AfterOpenSpan {
-        /// The start of the timeline's open span.
+        /// The instant the timeline's open span was (re-)opened.
         open: Timestamp,
         /// The start of the refused span.
         start: Timestamp,
@@ -63,7 +64,8 @@ pub enum IntervalError {
         start: Timestamp,
     },
 
-    /// An end came while no span of the timeline was open. Raised by
+    /// An end came while no span of the timeline was open: none is, or the
+    /// end is not after the instant the open span was (re-)opened. Raised by
     /// [`TimeIntervalSequence::end_at`].
     ///
     /// [`TimeIntervalSequence::end_at`]: crate::sequences::TimeIntervalSequence::end_at
@@ -86,7 +88,7 @@ impl fmt::Display for IntervalError {
             ),
             Self::AfterOpenSpan { open, start } => write!(
                 f,
-                "the span starting at ({start}) cannot follow the open span starting at ({open})"
+                "the span starting at ({start}) cannot follow the open span opened at ({open})"
             ),
             Self::StartBeforeLastEnd { end, start } => write!(
                 f,

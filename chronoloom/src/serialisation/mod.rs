@@ -110,8 +110,10 @@
 //!
 //! - An [`Extent`] and the spans of a timeline are lists of `[start, end]`
 //!   pairs. The open last span of a timeline is written with the end `null`,
-//!   from its start, and read back as open, covering the observed instants
-//!   from its start on; every other end is a number, an end of `i64::MAX`
+//!   from the instant it was (re-)opened, and read back as open, covering the
+//!   observed instants from that instant on; the closed spans are cut there,
+//!   and a closed span holding that instant is recorded across it, kept when
+//!   the open span ends earlier. Every other end is a number, an end of `i64::MAX`
 //!   included, which is a closed span to the end of time. Names are
 //!   lower case with underscores, and an enum is a string when it holds
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.

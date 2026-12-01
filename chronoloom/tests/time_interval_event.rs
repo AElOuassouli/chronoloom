@@ -329,6 +329,6 @@ fn after_open_span_error_displays_both_starts() {
 
     assert_eq!(
         error.to_string(),
-        "the span starting at (20) cannot follow the open span starting at (10)"
+        "the span starting at (20) cannot follow the open span opened at (10)"
     );
 }

@@ -24,16 +24,20 @@
   after the extent's end, so its stored part stops there, `active_duration`
   counts it up to there, and growing the extent extends it while narrowing it
   (`observe`, `slice`) keeps it open. `insert` now returns a `Result` and
-  refuses a span starting at or after the open span's start with
-  `IntervalError::AfterOpenSpan`. Derived timelines (the operations,
+  refuses a span starting at or after the instant the open span was opened
+  with `IntervalError::AfterOpenSpan`; what a span inserted across that
+  instant covers stays covered when the open span ends earlier. Derived timelines (the operations,
   `transform`, `complement` and every formula) are closed, even where they
   reach `i64::MAX`.
 - Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
   a new last span, refused while a span is open
   (`IntervalError::AfterOpenSpan`) or before the end of the last span
   (`IntervalError::StartBeforeLastEnd`), and `end_at(t)` closes it, refused
-  when none is open (`IntervalError::NoOpenSpan`) or not after its start;
-  `end_at(i64::MAX)` closes it too. A start grows the observed extent by its
+  with `IntervalError::NoOpenSpan` when none is open or `t` is not after the
+  start; `end_at(i64::MAX)` closes it too. A start at the end of the last span
+  re-opens it, reading as one span with it, and an end at or before that start
+  is still refused, as it is in one update, so the span recorded before is
+  never cut and the result does not depend on how updates are cut. A start grows the observed extent by its
   own instant only, and an end grows it to the closed span, so a start then an
   end give the timeline, extent included, that inserting the whole span gives.
 - The `processing` module, re-exported at the crate root. A `Formula` is data

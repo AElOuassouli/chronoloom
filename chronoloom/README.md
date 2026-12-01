@@ -128,14 +128,16 @@ assert!(uptime.contains(12));
 Because the timeline is normalized, `len` counts the spans left after merging —
 not the number inserted — and two timelines of the same state are equal exactly
 when they cover the same instants over the same observed extent, and are open
-from the same start or both closed, however they were built. `covers_same` asks
+from the same instant or both closed, however they were built. `covers_same` asks
 about the coverage alone, for timelines that describe themselves differently.
 
 A timeline can also be fed as things happen: `start_at(t)` opens a new last
 span at `t`, and `end_at(t)` closes it. A start is refused while a span is open
 or before the end of the last span, and an end is refused when no span is open
 or when it is not after the start, so starts and ends arrive in time order. A
-start at the end of the last span re-opens it, as touching spans merge.
+start at the end of the last span re-opens it, as touching spans merge, and an
+end is then refused unless it comes after that start, so the span recorded
+before it is never cut.
 
 The open span is *ongoing*: it has started and its end is not known yet.
 Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
@@ -143,7 +145,9 @@ Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
 ordinary span covered until the end of time. The open span is known only where
 the timeline was observed (see What was observed): it covers the observed
 instants from its start on, so its stored part stops at the end of the extent,
-and after it the state is unknown. Nothing can be inserted after its start.
+and after it the state is unknown. Nothing can be inserted at or after the instant
+it was (re-)opened, and what a span inserted across that instant covers stays
+covered when it ends earlier.
 Closing it with `end_at`, even past the extent, gives the timeline that
 inserting the whole span gives, extent included. Every other timeline, the
 result of an operation included, is closed.

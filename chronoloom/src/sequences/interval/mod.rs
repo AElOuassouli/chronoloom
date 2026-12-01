@@ -31,7 +31,7 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// Normalization means a sequence records *which instants are covered*, not
 /// which spans were inserted. Two timelines of the same state are equal exactly
 /// when they cover the same instants over the same extent, and are open from
-/// the same start or both closed, however they were built ([`covers_same`]
+/// the same instant or both closed, however they were built ([`covers_same`]
 /// asks about the coverage alone), and [`len`]
 /// counts the spans that remain after merging rather than the number inserted.
 ///
@@ -71,8 +71,11 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// the extent's end.
 ///
 /// Only the last span may be open. [`insert`] refuses a span starting at or
-/// after the open one's start; a span starting before it merges into it as
-/// usual. Every other way of building a timeline, the operations included,
+/// after the instant the open span was opened; a span starting before it
+/// merges into it as usual, and what it covers after that instant stays
+/// covered when [`end_at`] closes the open span earlier. A start at the end of
+/// the last span re-opens it: the two read as one span, but [`end_at`] refuses
+/// an end at or before the start, so the span recorded before is never cut. Every other way of building a timeline, the operations included,
 /// gives a closed one, and a closed span reaching [`Timestamp::MAX`] is not
 /// open.
 ///
@@ -231,11 +234,47 @@ pub struct TimeIntervalSequence {
     /// The instants this was observed over. `spans` always lies inside it:
     /// whatever sets the extent clips the spans, and inserting past it grows it.
     observed: Extent,
-    /// The start of the open last span, `None` when every span is closed. The
-    /// spans from it on are exactly the observed instants from it on, and it is
-    /// the start of the span holding it, when one does: a span touching it
-    /// from before has merged into it.
-    open_start: Option<Timestamp>,
+    /// The open last span, `None` when every span is closed.
+    open: Option<OpenSpan>,
+}
+
+/// The open last span of a timeline.
+///
+/// Its `start` is the start of the span holding it: a span touching or
+/// overlapping it from before has merged into it, so reading the timeline
+/// sees one span. Its `since` is the instant it was (re-)opened, which no merge
+/// moves, so an end before it is refused rather than cutting into the spans
+/// recorded before. The spans from `since` on are exactly the observed
+/// instants from it on.
+///
+/// A span inserted from before `since` and reaching past it is evidence that
+/// the state was active over `[since, recorded_until)`: an end before
+/// `recorded_until` keeps that part. It lies inside the extent, and is empty,
+/// `recorded_until == since`, when no such span was inserted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OpenSpan {
+    start: Timestamp,
+    since: Timestamp,
+    recorded_until: Timestamp,
+}
+
+impl OpenSpan {
+    /// A span opened at `at`, holding nothing recorded yet.
+    const fn at(at: Timestamp) -> Self {
+        Self {
+            start: at,
+            since: at,
+            recorded_until: at,
+        }
+    }
+
+    /// Take in `span`, inserted into the timeline: it records the instants
+    /// it covers after `since` when it starts before.
+    fn record(&mut self, span: &TimeIntervalEvent<()>) {
+        if span.start() < self.since {
+            self.recorded_until = self.recorded_until.max(span.end());
+        }
+    }
 }
 
 impl TimeIntervalSequence {
@@ -248,7 +287,7 @@ impl TimeIntervalSequence {
             attribute: Attribute::name(attribute),
             transformation: (0, 0),
             observed: Extent::everything(),
-            open_start: None,
+            open: None,
         }
     }
 
@@ -295,7 +334,7 @@ impl TimeIntervalSequence {
             attribute,
             transformation,
             observed,
-            open_start: None,
+            open: None,
         }
     }
 }

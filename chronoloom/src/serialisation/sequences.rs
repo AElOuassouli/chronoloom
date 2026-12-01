@@ -93,17 +93,28 @@ impl<'a> IntervalsBodyRef<'a> {
 }
 
 /// The spans of `timeline` as they are written: the closed ones with their
-/// ends, then the open span, if any, from its start with the end `null` in
-/// place of its stored parts, which loading rebuilds from the extent.
+/// ends, then the open span, if any, from the instant it was (re-)opened with
+/// the end `null` in place of its stored parts, which loading rebuilds from the
+/// extent.
+///
+/// The closed spans are cut at that instant, and what spans inserted across it
+/// recorded after it is written as a closed span starting there, which loading
+/// reads back as recorded.
 fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Timestamp>)> {
-    let open_start = timeline.open_start();
+    let open = timeline.open_since();
     let mut spans: Vec<(Timestamp, Option<Timestamp>)> = timeline
         .iter()
-        .take_while(|span| open_start.is_none_or(|start| span.start() < start))
-        .map(|span| (span.start(), Some(span.end())))
+        .take_while(|span| open.is_none_or(|(since, _)| span.start() < since))
+        .map(|span| {
+            let end = open.map_or(span.end(), |(since, _)| span.end().min(since));
+            (span.start(), Some(end))
+        })
         .collect();
-    if let Some(start) = open_start {
-        spans.push((start, None));
+    if let Some((since, recorded_until)) = open {
+        if recorded_until > since {
+            spans.push((since, Some(recorded_until)));
+        }
+        spans.push((since, None));
     }
     spans
 }
@@ -111,8 +122,10 @@ fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Time
 impl IntervalsBody {
     /// The timeline, with its spans normalized and checked against the extent.
     ///
-    /// A span with the end `null` is the open span; with several, the earliest
-    /// is, and the spans after it are absorbed into it.
+    /// A span with the end `null` is the open span, opened at its start; with
+    /// several, the earliest is. A closed span holding that start is recorded
+    /// across it, as an insert from before records it; the other spans after
+    /// it are absorbed into the open span.
     pub(super) fn build(self) -> Result<TimeIntervalSequence, String> {
         let mut open_start: Option<Timestamp> = None;
         let mut closed = Vec::with_capacity(self.spans.len());

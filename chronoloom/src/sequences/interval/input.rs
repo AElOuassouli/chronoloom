@@ -69,7 +69,7 @@ impl TimeIntervalSequence {
             self.spans[reached..].to_vec(),
             self.observed.clone(),
         );
-        tail.open_start = self.open_start;
+        tail.open = self.open;
         inputs.iter().try_for_each(|input| tail.add(*input))
     }
 

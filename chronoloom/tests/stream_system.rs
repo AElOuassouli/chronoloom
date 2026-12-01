@@ -5,6 +5,8 @@
 mod common;
 #[path = "common/streams.rs"]
 mod streams;
+#[path = "common/time_order.rs"]
+mod time_order;
 #[path = "common/update.rs"]
 mod update;
 
@@ -15,10 +17,11 @@ use chronoloom::{
     TimePointEvent, TimePointSequence,
 };
 
-use common::{bounds, for_each_seed, property_cases, span, spans, Random};
+use common::{bounds, for_each_seed, property_cases, span, spans, Random, DOMAIN_START};
 use streams::{
     empty_streams, processors, stream, updates, POINT_INPUTS, STATE_INPUTS, TEXT_INPUTS,
 };
+use time_order::spans_in_time_order;
 
 /// A room: motion events, a door timeline, presence derived from motion, and
 /// occupancy derived from presence and the door.
@@ -854,37 +857,76 @@ fn up_system() -> StreamSystem {
 #[test]
 fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_cut() {
     for_each_seed(property_cases(), |random, _| {
-        let whole = TimeIntervalSequence::from_spans("up", spans(random, 8));
-        let leave_open = !whole.is_empty() && random.chance(1, 2);
-        let mut expected = whole.clone();
-        if leave_open {
-            let last = expected.remove(expected.len() - 1);
-            expected.start_at(last.start()).unwrap();
+        // In time order, some starting where the span before ends: that start
+        // re-opens it.
+        let pieces = spans_in_time_order(random, 8);
+        let leave_open = !pieces.is_empty() && random.chance(1, 2);
+        let closed = if leave_open {
+            &pieces[..pieces.len() - 1]
+        } else {
+            &pieces[..]
+        };
+        let open = leave_open.then(|| pieces[pieces.len() - 1].0);
+
+        // By starts and ends: the flat list of every start and end in time
+        // order, cut at random positions, so an update may end between a start
+        // and its end, leaving the span open until a later one. While a span is
+        // open, sometimes a whole span arrives late, inside the gap before it.
+        let mut inputs = Vec::new();
+        let mut late = Vec::new();
+        let mut previous_end = DOMAIN_START - 4;
+        for (index, &(start, end)) in pieces.iter().enumerate() {
+            inputs.push(Input::Start(start));
+            if previous_end < start && random.chance(1, 3) {
+                let late_start = random.between(previous_end, start);
+                let late_end = random.between(late_start + 1, start + 1);
+                inputs.push(Input::Span(late_start, late_end));
+                late.push((late_start, late_end));
+            }
+            if !(leave_open && index + 1 == pieces.len()) {
+                inputs.push(Input::End(end));
+            }
+            previous_end = end;
+        }
+        let recorded: Vec<_> = closed
+            .iter()
+            .chain(&late)
+            .map(|&(start, end)| span(start, end))
+            .collect();
+
+        let mut expected = TimeIntervalSequence::from_spans("up", recorded.clone());
+        if let Some(start) = open {
+            expected.start_at(start).unwrap();
         }
 
         // By spans, in one update, then the open span's start.
         let mut by_spans = up_system();
         let mut update = Update::new();
-        update.spans(
-            "up",
-            expected
-                .iter()
-                .copied()
-                .filter(|span| expected.open_start().is_none_or(|open| span.start() < open)),
-        );
-        update.starts("up", expected.open_start());
+        update.spans("up", recorded);
+        update.starts("up", open);
         by_spans.update(update).unwrap();
-
-        // By starts and ends: the flat list of every start and end in time
-        // order, cut at random positions, so an update may end between a start
-        // and its end, leaving the span open until a later one.
-        let mut inputs = Vec::new();
-        for (index, piece) in whole.iter().enumerate() {
-            inputs.push(Input::Start(piece.start()));
-            if !(leave_open && index + 1 == whole.len()) {
-                inputs.push(Input::End(piece.end()));
+        let edges = |inputs: &[Input]| {
+            // Within an update, ends are pushed before starts: recording puts
+            // them back in time order.
+            let mut update = Update::new();
+            for input in inputs {
+                if let Input::End(at) = *input {
+                    update.ends("up", [at]);
+                }
             }
-        }
+            for input in inputs {
+                match *input {
+                    Input::Start(at) => {
+                        update.starts("up", [at]);
+                    }
+                    Input::Span(start, end) => {
+                        update.spans("up", [span(start, end)]);
+                    }
+                    Input::End(_) => {}
+                }
+            }
+            update
+        };
         let mut by_edges = up_system();
         let mut sequence = TimeIntervalSequence::new("up");
         let mut rest = inputs.as_slice();
@@ -892,20 +934,7 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
             let cut = 1 + random.below(rest.len() as u64) as usize;
             let (piece, after) = rest.split_at(cut);
             rest = after;
-            // Within an update, ends are pushed before starts: recording puts
-            // them back in time order.
-            let mut update = Update::new();
-            for input in piece {
-                if let Input::End(at) = *input {
-                    update.ends("up", [at]);
-                }
-            }
-            for input in piece {
-                if let Input::Start(at) = *input {
-                    update.starts("up", [at]);
-                }
-            }
-            by_edges.update(update).unwrap();
+            by_edges.update(edges(piece)).unwrap();
             for input in piece {
                 input.apply(&mut sequence).unwrap();
             }
@@ -913,10 +942,100 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
             assert_eq!(by_edges.intervals("up"), Some(&sequence));
         }
 
+        // Not cut at all.
+        let mut by_one_update = up_system();
+        by_one_update.update(edges(&inputs)).unwrap();
+
         assert_eq!(by_edges.intervals("up"), Some(&expected));
         assert_eq!(by_spans.intervals("up"), Some(&expected));
+        assert_eq!(by_one_update.intervals("up"), Some(&expected));
         assert_eq!(sequence, expected);
+
+        // One end more, at or before the last start or end: the update holding
+        // every input refuses it, and so does an update of its own after them,
+        // even inside a span a start re-opened.
+        let last = open.or(pieces.last().map(|&(_, end)| end)).unwrap_or(0);
+        let early = random.between(-4, last + 1);
+        let mut with_early = inputs.clone();
+        with_early.push(Input::End(early));
+        let mut refusing = up_system();
+        assert!(refusing.update(edges(&with_early)).is_err());
+        assert_eq!(refusing, up_system());
+
+        let before = by_edges.clone();
+        assert!(by_edges.update(edges(&[Input::End(early)])).is_err());
+        assert_eq!(by_edges, before);
+        assert_eq!(
+            sequence.end_at(early),
+            Err(IntervalError::NoOpenSpan { end: early })
+        );
     });
+}
+
+/// Pins a known difference: a span reaching across the instant a span was
+/// opened is accepted while that span is open, but in one update with the
+/// start it comes first, and the start is then before its end.
+#[test]
+fn a_span_reaching_across_a_start_is_accepted_only_after_the_start() {
+    let mut cut = up_system();
+    let mut update = Update::new();
+    update.starts("up", [10]);
+    cut.update(update).unwrap();
+    let mut update = Update::new();
+    update.spans("up", [span(5, 15)]);
+    cut.update(update).unwrap();
+    assert_eq!(bounds(cut.intervals("up").unwrap()), [(5, i64::MAX)]);
+
+    let mut whole = up_system();
+    let mut update = Update::new();
+    update.starts("up", [10]).spans("up", [span(5, 15)]);
+    assert_eq!(
+        whole.update(update).unwrap_err(),
+        UpdateError::Record(RecordError::Timeline {
+            key: "up".into(),
+            error: IntervalError::StartBeforeLastEnd { end: 15, start: 10 },
+        })
+    );
+}
+
+#[test]
+fn an_end_before_the_instant_a_span_was_re_opened_is_refused_however_the_updates_are_cut() {
+    let refusal = IntervalError::NoOpenSpan { end: 15 };
+    let refused = |error: UpdateError| match error {
+        UpdateError::Record(RecordError::Timeline { error, .. }) => error,
+        other => panic!("not a refusal of the timeline: {other:?}"),
+    };
+
+    // In one update.
+    let mut system = up_system();
+    let mut update = Update::new();
+    update
+        .spans("up", [span(10, 20)])
+        .starts("up", [20])
+        .ends("up", [15]);
+    assert_eq!(refused(system.update(update).unwrap_err()), refusal);
+    assert_eq!(system, up_system());
+
+    // Cut after the start: `[10, 20)` was recorded before the span re-opened.
+    let mut update = Update::new();
+    update.spans("up", [span(10, 20)]).starts("up", [20]);
+    system.update(update).unwrap();
+    let before = system.clone();
+    for end in [15, 20] {
+        let mut update = Update::new();
+        update.ends("up", [end]);
+        assert_eq!(
+            refused(system.update(update).unwrap_err()),
+            IntervalError::NoOpenSpan { end }
+        );
+        assert_eq!(system, before);
+    }
+
+    // An end after it closes the re-opened span.
+    let mut update = Update::new();
+    update.ends("up", [25]);
+    system.update(update).unwrap();
+    assert_eq!(bounds(system.intervals("up").unwrap()), [(10, 25)]);
 }
 
 #[test]
@@ -987,7 +1106,7 @@ fn a_refused_start_or_end_records_nothing() {
         refused(&|update| {
             update.ends("up", [10]);
         }),
-        IntervalError::EndNotAfterStart { start: 10, end: 10 }
+        IntervalError::NoOpenSpan { end: 10 }
     );
     assert_eq!(
         refused(&|update| {
@@ -1014,7 +1133,8 @@ fn a_refused_start_or_end_records_nothing() {
         }
     );
     // Inputs reaching back before the open span are checked in time order
-    // too: the end at 3 comes before the start of the open span.
+    // too: the end at 3 comes before the start of the open span, when no span
+    // is open yet.
     assert_eq!(
         refused(&|update| {
             update
@@ -1022,7 +1142,7 @@ fn a_refused_start_or_end_records_nothing() {
                 .spans("up", [span(1, 2)])
                 .ends("up", [3]);
         }),
-        IntervalError::EndNotAfterStart { start: 10, end: 3 }
+        IntervalError::NoOpenSpan { end: 3 }
     );
 }
 

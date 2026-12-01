@@ -7,13 +7,14 @@ mod common;
 use std::collections::BTreeSet;
 
 use chronoloom::{
-    Condition, Extent, Formula, OpenEnd, Pattern, Processor, StreamSystem, TimeIntervalSequence,
-    TimePointEvent, TimePointSequence,
+    Condition, Extent, Formula, IntervalError, OpenEnd, Pattern, Processor, StreamSystem,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use common::{
     assert_knows, bounds, extent, for_each_seed, instants, observed_instants, point_events,
-    property_cases, span, spans, InstantSet, Knowledge, Random, Truth, DOMAIN_END, DOMAIN_START,
+    property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge, Random, Truth,
+    DOMAIN_END, DOMAIN_START,
 };
 
 /// Most spans an operand is built from.
@@ -683,8 +684,8 @@ fn the_conjunctive_normal_form_denotes_the_same_timeline() {
 fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_extent() {
     for_each_seed(property_cases(), |random, _| {
         let extent = extent(random);
-        let whole = TimeIntervalSequence::from_spans("a", spans(random, SPAN_COUNT));
-        let pieces: Vec<(i64, i64)> = bounds(&whole);
+        // Some start where the span before ends, re-opening it.
+        let pieces = spans_in_time_order(random, SPAN_COUNT);
         let leave_open = !pieces.is_empty() && random.chance(1, 2);
 
         let mut fed = TimeIntervalSequence::new("a").with_observed(extent.clone());
@@ -717,10 +718,25 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         let active = InstantSet::from_spans(&closed)
             .union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
         let knowledge = Knowledge::new(observed, &active);
-        assert_eq!(fed.open_start(), Some(start));
+        // A span it re-opened reads as one span with it.
+        let re_opened = inserted.last().filter(|last| last.end() == start);
+        assert_eq!(
+            fed.open_start(),
+            Some(re_opened.map_or(start, |last| last.start()))
+        );
         assert_knows(&fed, &knowledge, "open");
         assert_knows(&fed.complement(), &knowledge.complement(), "complement");
         assert!(!fed.complement().is_open());
+
+        // An end at or before the instant it was opened is refused, even inside
+        // the span it re-opened.
+        let early = random.between(DOMAIN_START - 4, start + 1);
+        let before = fed.clone();
+        assert_eq!(
+            fed.end_at(early),
+            Err(IntervalError::NoOpenSpan { end: early })
+        );
+        assert_eq!(fed, before);
 
         // Closing it, even past the extent, gives the span inserted whole.
         let end = start + random.between(1, 40);

@@ -1347,16 +1347,121 @@ fn an_end_not_after_the_start_of_the_open_span_is_refused() {
     up.start_at(10).unwrap();
     let before = up.clone();
 
+    // No span is open at those instants yet.
     for at in [10, 4] {
-        assert_eq!(
-            up.end_at(at),
-            Err(IntervalError::EndNotAfterStart { start: 10, end: at })
-        );
+        assert_eq!(up.end_at(at), Err(IntervalError::NoOpenSpan { end: at }));
     }
     assert_eq!(up, before);
 
     up.end_at(11).unwrap();
     assert_eq!(bounds(&up), [(10, 11)]);
+}
+
+#[test]
+fn an_end_before_the_instant_a_span_was_re_opened_is_refused() {
+    // Re-opened at the end of the last span: one span to read, but `[10, 20)`
+    // was recorded before it was re-opened.
+    let mut up = from_spans([(10, 20)]);
+    up.start_at(20).unwrap();
+    assert_eq!(up.open_start(), Some(10));
+    let before = up.clone();
+    for at in [5, 10, 15, 20] {
+        assert_eq!(up.end_at(at), Err(IntervalError::NoOpenSpan { end: at }));
+        assert_eq!(up, before);
+    }
+    up.end_at(25).unwrap();
+    assert_eq!(up, from_spans([(10, 25)]));
+
+    // The same with the span inserted rather than built.
+    let mut up = inserted([(0, 10)]);
+    up.start_at(10).unwrap();
+    let before = up.clone();
+    assert_eq!(up.end_at(5), Err(IntervalError::NoOpenSpan { end: 5 }));
+    assert_eq!(up, before);
+    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+}
+
+#[test]
+fn a_span_before_the_instant_a_span_was_re_opened_is_accepted() {
+    let mut up = inserted([(0, 10)]);
+    up.start_at(10).unwrap();
+
+    // Before 10, though inside the span it reads as.
+    up.insert(span(5, 8)).unwrap();
+    up.insert(span(5, 15)).unwrap();
+    assert_eq!(
+        up.insert(span(10, 12)),
+        Err(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 10
+        })
+    );
+    assert_eq!(up.open_start(), Some(0));
+
+    up.end_at(12).unwrap();
+    assert_eq!(bounds(&up), [(0, 15)]);
+    assert_eq!(up.active_duration(), 15);
+}
+
+#[test]
+fn an_end_keeps_what_a_span_inserted_across_the_open_instant_recorded() {
+    let mut up = open_over_a_window(10);
+    up.insert(span(5, 20)).unwrap();
+    assert_eq!(up.open_start(), Some(5));
+
+    // Before the open instant: refused, the inserted span kept whole.
+    let before = up.clone();
+    assert_eq!(up.end_at(7), Err(IntervalError::NoOpenSpan { end: 7 }));
+    assert_eq!(up, before);
+
+    // Inside the inserted span: it stays covered, and inactive only after it.
+    let mut early = up.clone();
+    early.end_at(15).unwrap();
+    assert_eq!(bounds(&early), [(5, 20)]);
+    assert_eq!(early.active_duration(), 15);
+    assert_eq!(bounds(&early.complement()), [(0, 5), (20, 100)]);
+    assert_normalized(&early);
+
+    // After it: the closed span reaches further.
+    let mut late = up.clone();
+    late.end_at(30).unwrap();
+    assert_eq!(bounds(&late), [(5, 30)]);
+}
+
+#[test]
+fn extend_records_a_span_reaching_across_the_open_instant() {
+    let mut up = open_over_a_window(10);
+    up.extend([span(5, 20), span(30, 40)]);
+    assert_eq!(bounds(&up), [(5, 100)]);
+
+    // `[30, 40)` started after the open instant, so it was absorbed.
+    up.end_at(15).unwrap();
+    assert_eq!(bounds(&up), [(5, 20)]);
+}
+
+#[test]
+fn narrowing_the_extent_cuts_what_was_recorded_across_the_open_instant() {
+    let mut up = open_over_a_window(10);
+    up.insert(span(5, 50)).unwrap();
+    up.observe(&window(0, 30));
+
+    // Growing the extent back does not bring back what narrowing cut.
+    let mut up = up.with_observed(window(0, 100));
+    assert_eq!(bounds(&up), [(5, 100)]);
+    up.end_at(15).unwrap();
+    assert_eq!(bounds(&up), [(5, 30)]);
+    assert_eq!(bounds(&up.complement()), [(0, 5), (30, 100)]);
+
+    // Cut before the open instant: nothing recorded after it is left, and
+    // the instants growing the extent brings back before it are inactive.
+    let mut up = open_over_a_window(10);
+    up.insert(span(5, 50)).unwrap();
+    let cut = up.slice(..8);
+    assert_eq!(cut.open_start(), Some(10));
+    let mut cut = cut.with_observed(window(0, 100));
+    assert_eq!(bounds(&cut), [(5, 8), (10, 100)]);
+    cut.end_at(15).unwrap();
+    assert_eq!(bounds(&cut), [(5, 8), (10, 15)]);
 }
 
 #[test]

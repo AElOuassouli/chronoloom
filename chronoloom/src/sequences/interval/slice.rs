@@ -34,7 +34,8 @@ impl TimeIntervalSequence {
             intersection_spans(&self.spans, window.as_slice()),
             observed,
         );
-        sliced.open_start = self.open_start;
+        sliced.open = self.open;
+        sliced.fit_open_span();
         sliced
     }
 }

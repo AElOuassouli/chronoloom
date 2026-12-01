@@ -242,16 +242,31 @@ impl TimeIntervalSequence {
     /// The start of the open last span, `None` when every span is closed.
     ///
     /// A span merged into the open one from before moves this start back to
-    /// its own.
+    /// its own, and so does a start re-opening the last span. An end is still
+    /// refused at or before the instant the span was (re-)opened: see
+    /// [`end_at`].
+    ///
+    /// [`end_at`]: TimeIntervalSequence::end_at
     #[must_use]
     pub const fn open_start(&self) -> Option<Timestamp> {
-        self.open_start
+        match self.open {
+            Some(open) => Some(open.start),
+            None => None,
+        }
+    }
+
+    /// The instant the open span was (re-)opened, and the end of what spans
+    /// inserted across that instant recorded after it, `None` when every span
+    /// is closed. How a saved timeline keeps them.
+    #[cfg(feature = "serde")]
+    pub(crate) fn open_since(&self) -> Option<(Timestamp, Timestamp)> {
+        self.open.map(|open| (open.since, open.recorded_until))
     }
 
     /// Whether the last span is open: started and not ended yet.
     #[must_use]
     pub const fn is_open(&self) -> bool {
-        self.open_start.is_some()
+        self.open.is_some()
     }
 
     /// The instants this timeline was observed over.
@@ -304,13 +319,14 @@ impl TimeIntervalSequence {
     /// open.
     fn clip(&mut self) {
         let spans = intersection_spans(&self.spans, self.observed.as_slice());
-        let open_start = self.open_start;
+        let open = self.open;
         *self = Self::from_parts(
             self.attribute.clone(),
             self.transformation,
             spans,
             std::mem::take(&mut self.observed),
         );
-        self.open_start = open_start;
+        self.open = open;
+        self.fit_open_span();
     }
 }

@@ -5,6 +5,8 @@
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/time_order.rs"]
+mod time_order;
 #[cfg(feature = "json-schema")]
 #[path = "common/schema_validator.rs"]
 mod validator;
@@ -14,13 +16,14 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Sequence,
-    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Events, Extent, Formula, Input, IntervalError, Kind, OpenEnd, Pattern, Processor,
+    Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 use common::{
     bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
 };
+use time_order::spans_in_time_order;
 
 fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
     let text = serde_json::to_string(value).expect("the value serialises");
@@ -130,6 +133,108 @@ fn an_open_span_over_a_narrower_extent_is_written_from_its_start_and_round_trips
         json!([[0, 5], [10, null]])
     );
     assert_eq!(round_trip(&cut), cut);
+}
+
+#[test]
+fn a_re_opened_span_is_written_from_the_instant_it_was_opened_and_round_trips() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.insert(span(0, 10)).unwrap();
+    up.start_at(10).unwrap();
+    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+
+    let document = serde_json::to_value(&up).unwrap();
+    assert_eq!(document["spans"], json!([[0, 10], [10, null]]));
+    let mut loaded = round_trip(&up);
+    assert_eq!(loaded, up);
+    assert_eq!(loaded.open_start(), Some(0));
+    assert_eq!(loaded.end_at(5), Err(IntervalError::NoOpenSpan { end: 5 }));
+}
+
+#[test]
+fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.start_at(10).unwrap();
+    up.insert(span(5, 20)).unwrap();
+
+    let document = serde_json::to_value(&up).unwrap();
+    assert_eq!(document["spans"], json!([[5, 10], [10, 20], [10, null]]));
+    let mut loaded = round_trip(&up);
+    assert_eq!(loaded, up);
+
+    loaded.end_at(15).unwrap();
+    assert_eq!(bounds(&loaded), [(5, 20)]);
+}
+
+#[test]
+fn a_recorded_span_starting_at_the_open_instant_round_trips() {
+    let mut up =
+        TimeIntervalSequence::new("up").with_observed(Extent::from_spans(vec![span(0, 100)]));
+    up.start_at(10).unwrap();
+    up.insert(span(5, 20)).unwrap();
+
+    // Sliced from the open instant: nothing closed before it.
+    let sliced = up.slice(10..);
+    assert_eq!(
+        serde_json::to_value(&sliced).unwrap()["spans"],
+        json!([[10, 20], [10, null]])
+    );
+    // Narrowed to an extent with a gap ending at the open instant.
+    let mut narrowed = up.clone();
+    narrowed.observe(&Extent::from_spans(vec![span(0, 8), span(10, 100)]));
+    assert_eq!(
+        serde_json::to_value(&narrowed).unwrap()["spans"],
+        json!([[5, 8], [10, 20], [10, null]])
+    );
+
+    for (cut, closed) in [(sliced, vec![(10, 20)]), (narrowed, vec![(5, 8), (10, 20)])] {
+        let mut loaded = round_trip(&cut);
+        assert_eq!(loaded, cut);
+        loaded.end_at(15).unwrap();
+        assert_eq!(bounds(&loaded), closed);
+    }
+}
+
+#[test]
+fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
+    for_each_seed(property_cases(), |random, _| {
+        let pieces = spans_in_time_order(random, 6);
+        let Some(&(since, _)) = pieces.last() else {
+            return;
+        };
+        let mut up = TimeIntervalSequence::new("up").with_observed(extent(random));
+        for &(start, end) in &pieces[..pieces.len() - 1] {
+            up.start_at(start).unwrap();
+            up.end_at(end).unwrap();
+        }
+        up.start_at(since).unwrap();
+        // Sometimes a span recorded across the open instant.
+        if random.chance(1, 2) {
+            let start = random.between(DOMAIN_START - 4, since);
+            let _ = up.insert(span(start, since + random.between(1, 20)));
+        }
+
+        // Sliced at a random window, sometimes one starting at the open
+        // instant, or narrowed to a random extent.
+        let cut = match random.below(3) {
+            0 => up.slice(since..since + random.between(1, DOMAIN_END)),
+            1 => {
+                let start = random.between(DOMAIN_START - 4, DOMAIN_END);
+                up.slice(start..start + random.between(1, DOMAIN_END))
+            }
+            _ => {
+                let mut narrowed = up.clone();
+                narrowed.observe(&extent(random));
+                narrowed
+            }
+        };
+
+        let mut loaded = round_trip(&cut);
+        assert_eq!(loaded, cut);
+        let mut ended = cut.clone();
+        let end = random.between(DOMAIN_START - 4, DOMAIN_END + 20);
+        assert_eq!(loaded.end_at(end), ended.end_at(end));
+        assert_eq!(loaded, ended);
+    });
 }
 
 #[test]

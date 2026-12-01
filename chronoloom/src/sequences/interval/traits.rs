@@ -26,8 +26,9 @@ impl fmt::Display for TimeIntervalSequence {
 
 impl PartialEq for TimeIntervalSequence {
     /// Two timelines are equal when they describe the same thing, cover the
-    /// same instants over the same extent, and are open from the same start or
-    /// both closed.
+    /// same instants over the same extent, and are both closed or both open,
+    /// from the same start, since the same instant and with the same spans
+    /// recorded across it.
     ///
     /// The description counts because it is part of what a timeline *is*: `up`
     /// and `reachable` are two states, even on a day they happened to coincide.
@@ -35,7 +36,7 @@ impl PartialEq for TimeIntervalSequence {
     /// identities are stated with.
     ///
     /// Written out rather than derived so the spans, the label, the extent and
-    /// the open start alone decide. The duration is a function of the spans — comparing it could only ever
+    /// the open span alone decide. The duration is a function of the spans — comparing it could only ever
     /// agree, or reveal a bookkeeping bug by disagreeing, and equality is the
     /// wrong place to discover that.
     ///
@@ -45,7 +46,7 @@ impl PartialEq for TimeIntervalSequence {
             && self.attribute == other.attribute
             && self.transformation == other.transformation
             && self.observed == other.observed
-            && self.open_start == other.open_start
+            && self.open == other.open
     }
 }
 
@@ -53,21 +54,31 @@ impl Eq for TimeIntervalSequence {}
 
 impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
     /// Mark every span as covered, merging into what is already there. A span
-    /// at or after the start of an open span is absorbed into it.
+    /// starting at or after the instant an open span was opened is absorbed
+    /// into it; one reaching across that instant is kept when the span ends,
+    /// as [`insert`] keeps it.
+    ///
+    /// [`insert`]: TimeIntervalSequence::insert
     fn extend<I: IntoIterator<Item = TimeIntervalEvent<()>>>(&mut self, spans: I) {
         // Appending and renormalizing beats inserting one at a time: it shifts
         // the tail once rather than once per span.
         let mut combined = std::mem::take(&mut self.spans);
+        let existing = combined.len();
         combined.extend(spans);
+        if let Some(open) = &mut self.open {
+            for span in &combined[existing..] {
+                open.record(span);
+            }
+        }
 
         // Marking more of a state covered does not change which state it is, so
         // the description carries over untouched.
         let spans = normalize(combined);
         let mut observed = std::mem::take(&mut self.observed);
         observed.grow(&spans);
-        let open_start = self.open_start;
+        let open = self.open;
         *self = Self::from_parts(self.attribute.clone(), self.transformation, spans, observed);
-        self.open_start = open_start;
+        self.open = open;
         self.settle_open_span();
     }
 }

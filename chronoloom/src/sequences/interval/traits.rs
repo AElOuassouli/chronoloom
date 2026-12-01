@@ -36,9 +36,9 @@ impl PartialEq for TimeIntervalSequence {
     /// identities are stated with.
     ///
     /// Written out rather than derived so the spans, the label, the extent and
-    /// the open span alone decide. The duration is a function of the spans — comparing it could only ever
-    /// agree, or reveal a bookkeeping bug by disagreeing, and equality is the
-    /// wrong place to discover that.
+    /// the open span alone decide. The duration is a function of the spans —
+    /// comparing it could only ever agree, or reveal a bookkeeping bug by
+    /// disagreeing, and equality is the wrong place to discover that.
     ///
     /// [`covers_same`]: TimeIntervalSequence::covers_same
     fn eq(&self, other: &Self) -> bool {

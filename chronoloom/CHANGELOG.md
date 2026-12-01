@@ -16,6 +16,18 @@
   `StreamSystem`: the data and extent inside the range, with labels and the
   processor a derived stream came from kept. A reversed range gives an empty,
   unobserved result.
+- Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
+  new last span and `end_at(t)` closes it, in time order. A start is refused
+  while a span is open (`IntervalError::AfterOpenSpan`) or before the end of
+  the last span (`IntervalError::StartBeforeLastEnd`); an end is refused with
+  `IntervalError::NoOpenSpan` when no span is open or `t` is not after the
+  instant the span was (re-)opened, and `end_at(i64::MAX)` closes it too. A
+  start at the end of the last span re-opens it, reading as one span with it,
+  and an end at or before that start is refused, on the sequence as in one or
+  several updates, so the span recorded before is never cut. A start grows the
+  observed extent by its own instant only and an end grows it to the closed
+  span, so a start then an end give the timeline, extent included, that
+  inserting the whole span gives.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
@@ -36,29 +48,18 @@
   spans give after it, and a result whose closed part there is not one block
   from its open instant is closed; a derived open span may start later than
   its operands' and refuses an end before its own start. `complement`,
-  `transform` and a closed span reaching `i64::MAX` are closed. The formulas follow: `State` keeps the stream's open span,
-  `And`, `Or` and `Not` are the set operations, `Shift`, `While` and `Occurs`
-  are closed, and `Between` gives an open span for a start that no end follows
-  in the last run of its extent.
-- Timelines fed by starts and ends: `TimeIntervalSequence::start_at(t)` opens
-  a new last span, refused while a span is open
-  (`IntervalError::AfterOpenSpan`) or before the end of the last span
-  (`IntervalError::StartBeforeLastEnd`), and `end_at(t)` closes it, refused
-  with `IntervalError::NoOpenSpan` when none is open or `t` is not after the
-  start; `end_at(i64::MAX)` closes it too. A start at the end of the last span
-  re-opens it, reading as one span with it, and an end at or before that start
-  is still refused, as it is in one update, so the span recorded before is
-  never cut and the result does not depend on how updates are cut. A start grows the observed extent by its
-  own instant only, and an end grows it to the closed span, so a start then an
-  end give the timeline, extent included, that inserting the whole span gives.
+  `transform` and a closed span reaching `i64::MAX` are closed. The formulas
+  follow: `State` keeps the stream's open span, `And` and `Or` are the set
+  operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
+  gives an open span for a start that no end follows in the last run of its
+  extent.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
   a stream id and a `Condition` on the values of that stream, and evaluated
   three-valued with an extent. A `Shift` never fails, keeping bounds at the
   ends of time and saturating the others. A `Between` span that no end event
-  closes is open (there is no `OpenEnd` policy: a synthesised end, at the end
-  of the extent or at the head, said more than was seen).
+  closes is open (see open spans in derived timelines).
   `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
   `Shift` rather than a variant, and panics unless `ticks` is at least one.
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of

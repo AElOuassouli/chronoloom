@@ -3,7 +3,7 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use crate::store::{Key, Sequence, Store};
+use crate::store::{Sequence, StreamId};
 
 use super::errors::ProcessError;
 use super::events::Events;
@@ -26,17 +26,20 @@ pub enum Recipe {
 }
 
 impl Recipe {
-    /// The sequence the output denotes over the members of `system`.
+    /// The sequence the output denotes over the streams of `system`.
     ///
     /// # Errors
     ///
     /// As the formula and the events.
-    pub(crate) fn evaluate(&self, system: &Store) -> Result<Sequence, ProcessError> {
+    pub(crate) fn evaluate(
+        &self,
+        system: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<Sequence, ProcessError> {
         compile_recipe(self).batch(system)
     }
 
     /// Every key the output reads, with repeats.
-    pub(crate) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a Key>) {
+    pub(crate) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a StreamId>) {
         match self {
             Self::Timeline(formula) => formula.read_keys(keys),
             Self::Points(events) => events.read_keys(keys),
@@ -65,12 +68,12 @@ impl fmt::Display for Recipe {
     }
 }
 
-/// The members of `system` are what the declared `inputs` say, none being an
+/// The streams of `system` are what the declared `inputs` say, none being an
 /// output.
 pub(crate) fn check_declared(
-    inputs: &BTreeMap<Key, Input>,
-    is_output: impl Fn(&Key) -> bool,
-    system: &Store,
+    inputs: &BTreeMap<StreamId, Input>,
+    is_output: impl Fn(&StreamId) -> bool,
+    system: &BTreeMap<StreamId, Sequence>,
 ) -> Result<(), ProcessError> {
     for (key, input) in inputs {
         if is_output(key) {

@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::store::Key;
+use crate::store::StreamId;
 
 use super::condition::Pattern;
 
@@ -38,19 +38,19 @@ pub enum Events {
     /// sample before it.
     Changes {
         /// The member of points to read.
-        key: Key,
+        key: StreamId,
     },
 }
 
 impl Events {
     /// The points of the member under `key` with the repeats dropped.
     #[must_use]
-    pub fn changes(key: impl Into<Key>) -> Self {
+    pub fn changes(key: impl Into<StreamId>) -> Self {
         Self::Changes { key: key.into() }
     }
 
     /// Every key the events read, with repeats.
-    pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a Key>) {
+    pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a StreamId>) {
         match self {
             Self::Matching(pattern) => keys.push(&pattern.key),
             Self::Changes { key } => keys.push(key),

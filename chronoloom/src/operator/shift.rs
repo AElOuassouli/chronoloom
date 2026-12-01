@@ -1,9 +1,11 @@
 //! `Shift`: the timeline of the inner node, moved and widened.
 
+use std::collections::BTreeMap;
+
 use crate::primitives::Timestamp;
 use crate::processing::ProcessError;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::plan::Node;
 
@@ -23,7 +25,10 @@ impl Shift {
         }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         Ok(self
             .inner
             .batch(inputs)?

@@ -1,4 +1,4 @@
-//! A [`StreamSystem`] as a document: its streams in key order and its
+//! A [`StreamSystem`] as a document: its mode, its streams in key order and its
 //! processors in the order they are evaluated in. Derived streams are not stored: loading
 //! evaluates the processors again.
 
@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::processor::Processor;
-use crate::store::{Key, Sequence};
-use crate::stream_system::StreamSystem;
+use crate::store::{Sequence, StreamId};
+use crate::stream_system::{DatasetMode, StreamSystem};
 
 use super::processor::{ProcessorBody, ProcessorBodyRef};
 use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};
@@ -28,7 +28,7 @@ pub(super) enum SequenceRef<'a> {
 }
 
 impl<'a> SequenceRef<'a> {
-    pub(super) fn of(key: &Key, sequence: &'a Sequence) -> Result<Self, String> {
+    pub(super) fn of(key: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
         let Sequence::TimePoint(points) = sequence else {
             return sequence
                 .as_time_interval()
@@ -70,13 +70,13 @@ impl<'a> SequenceRef<'a> {
 #[derive(Serialize)]
 #[serde(rename = "Stream")]
 struct StreamRef<'a> {
-    key: &'a Key,
+    key: &'a StreamId,
     sequence: SequenceRef<'a>,
 }
 
 #[derive(Serialize)]
 struct SystemBodyRef<'a> {
-    mode: &'static str,
+    mode: DatasetMode,
     streams: Vec<StreamRef<'a>>,
     processors: Vec<ProcessorBodyRef<'a>>,
 }
@@ -106,7 +106,7 @@ impl Serialize for StreamSystem {
         Document {
             format: Format,
             body: SystemBodyRef {
-                mode: "batch",
+                mode: self.mode(),
                 streams,
                 processors: self.processors().map(ProcessorBodyRef::of).collect(),
             },
@@ -143,13 +143,13 @@ impl SequenceBody {
 
 #[derive(Deserialize)]
 struct StreamBody {
-    key: Key,
+    key: StreamId,
     sequence: SequenceBody,
 }
 
 #[derive(Deserialize)]
 struct SystemBody {
-    mode: String,
+    mode: DatasetMode,
     streams: Vec<StreamBody>,
     #[serde(default)]
     processors: Vec<ProcessorBody>,
@@ -157,7 +157,7 @@ struct SystemBody {
 
 /// A stream of a document, built.
 struct Loaded {
-    key: Key,
+    key: StreamId,
     sequence: Sequence,
 }
 
@@ -196,7 +196,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
     ///
     /// # Errors
     ///
-    /// Refuses a document of another mode than `batch`, a stream that breaks an invariant,
+    /// Refuses a document of an unknown mode, a stream that breaks an invariant,
     /// naming its key, a key that appears twice, a processor that fails its own check, and a processor the system
     /// refuses or that fails over the streams, naming its output.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -204,15 +204,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
             format: Format,
             body,
         } = Document::<SystemBody>::deserialize(deserializer)?;
-        if body.mode != "batch" {
-            return Err(de::Error::custom(format_args!(
-                "the document holds a system in `{}` mode: this version of chronoloom reads \
-                 `batch` only",
-                body.mode
-            )));
-        }
-
-        let mut system = Self::new();
+        let mut system = Self::batch();
 
         for stream in build_streams(body.streams)? {
             let Loaded { key, sequence } = stream;
@@ -229,6 +221,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
                 .map_err(|error| de::Error::custom(format_args!("processor `{id}`: {error}")))?;
         }
 
+        system.set_mode(body.mode);
         Ok(system)
     }
 }

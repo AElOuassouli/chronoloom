@@ -1,11 +1,11 @@
-//! Cutting a system to a range of time.
+//! Cutting a sequence of either shape to a range of time.
 
 use std::ops::RangeBounds;
 
 use crate::primitives::Timestamp;
 
 use super::erased::AnyPointSequence;
-use super::{Sequence, Store};
+use super::Sequence;
 
 impl Sequence {
     /// The part of the sequence inside `range`, as [`slice`] does for either
@@ -21,22 +21,6 @@ impl Sequence {
                     .slice_bounds((range.start_bound().cloned(), range.end_bound().cloned())),
             )),
             Self::TimeInterval(timeline) => Self::TimeInterval(timeline.slice(range)),
-        }
-    }
-}
-
-impl Store {
-    /// Every member cut to `range`, each keeping its key and label.
-    #[must_use]
-    pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
-        let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
-
-        Self {
-            members: self
-                .members
-                .iter()
-                .map(|(key, member)| (key.clone(), member.slice(bounds)))
-                .collect(),
         }
     }
 }

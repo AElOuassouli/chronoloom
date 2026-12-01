@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::store::Key;
+use crate::store::StreamId;
 
 /// What a change to a [`StreamSystem`] did to its derived streams.
 ///
@@ -17,14 +17,14 @@ use crate::store::Key;
 /// [`StreamSystem`]: super::StreamSystem
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
-    pub(super) changed: BTreeSet<Key>,
-    pub(super) evaluated: BTreeSet<Key>,
+    pub(super) changed: BTreeSet<StreamId>,
+    pub(super) evaluated: BTreeSet<StreamId>,
 }
 
 impl Report {
     /// The derived streams whose content changed, appeared or disappeared.
     #[must_use]
-    pub const fn changed(&self) -> &BTreeSet<Key> {
+    pub const fn changed(&self) -> &BTreeSet<StreamId> {
         &self.changed
     }
 
@@ -32,7 +32,7 @@ impl Report {
     /// not their content changed. A processor whose inputs all came out
     /// unchanged is not among them.
     #[must_use]
-    pub const fn evaluated(&self) -> &BTreeSet<Key> {
+    pub const fn evaluated(&self) -> &BTreeSet<StreamId> {
         &self.evaluated
     }
 

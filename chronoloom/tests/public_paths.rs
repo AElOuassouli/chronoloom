@@ -14,21 +14,23 @@ use chronoloom::sequences::attribute::{Attribute, SetOperation};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::stream_system::{
-    AnyPointSequence, Key, PointValue, RecordError, Report, Sequence, Update, UpdateError,
+    AnyPointSequence, DatasetMode, PointValue, RecordError, Report, Sequence, StreamId, Update,
+    UpdateError,
 };
 use chronoloom::{
     AnyPointSequence as RootAnyPointSequence, Attribute as RootAttribute,
-    IntervalError as RootError, Key as RootKey, PointValue as RootPointValue,
-    RecordError as RootRecordError, Sequence as RootSequence, SetOperation as RootSetOperation,
+    IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
+    Sequence as RootSequence, SetOperation as RootSetOperation, StreamId as RootStreamId,
     TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
     TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
     Timestamp as RootTimestamp,
 };
 use chronoloom::{
-    Condition as RootCondition, Events as RootEvents, Formula as RootFormula,
-    OpenEnd as RootOpenEnd, Pattern as RootPattern, ProcessError as RootProcessError,
-    Processor as RootProcessor, Recipe as RootRecipe, Report as RootReport,
-    StreamSystem as RootStreamSystem, Update as RootUpdate, UpdateError as RootUpdateError,
+    Condition as RootCondition, DatasetMode as RootDatasetMode, Events as RootEvents,
+    Formula as RootFormula, OpenEnd as RootOpenEnd, Pattern as RootPattern,
+    ProcessError as RootProcessError, Processor as RootProcessor, Recipe as RootRecipe,
+    Report as RootReport, StreamSystem as RootStreamSystem, Update as RootUpdate,
+    UpdateError as RootUpdateError,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the

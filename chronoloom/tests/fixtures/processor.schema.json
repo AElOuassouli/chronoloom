@@ -682,7 +682,7 @@
             "changes": {
               "properties": {
                 "key": {
-                  "$ref": "#/$defs/Key"
+                  "$ref": "#/$defs/StreamId"
                 }
               },
               "required": [
@@ -704,7 +704,7 @@
           "additionalProperties": false,
           "properties": {
             "state": {
-              "$ref": "#/$defs/Key"
+              "$ref": "#/$defs/StreamId"
             }
           },
           "required": [
@@ -874,9 +874,6 @@
         }
       ]
     },
-    "Key": {
-      "type": "string"
-    },
     "Kind": {
       "oneOf": [
         {
@@ -955,7 +952,7 @@
       "properties": {
         "condition": true,
         "key": {
-          "$ref": "#/$defs/Key"
+          "$ref": "#/$defs/StreamId"
         },
         "type": {
           "enum": [
@@ -1003,6 +1000,9 @@
           "type": "object"
         }
       ]
+    },
+    "StreamId": {
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1023,7 +1023,7 @@
             "$ref": "#/$defs/Input"
           },
           "key": {
-            "$ref": "#/$defs/Key"
+            "$ref": "#/$defs/StreamId"
           }
         },
         "required": [
@@ -1035,7 +1035,7 @@
       "type": "array"
     },
     "output": {
-      "$ref": "#/$defs/Key"
+      "$ref": "#/$defs/StreamId"
     }
   },
   "required": [

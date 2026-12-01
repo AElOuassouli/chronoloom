@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::store::Key;
+use crate::store::StreamId;
 
 /// Why a formula, an output or a processor could not be evaluated.
 ///
@@ -15,26 +15,26 @@ pub enum ProcessError {
     /// The system records no sequence for `key`.
     UnknownKey {
         /// The key nothing is recorded for.
-        key: Key,
+        key: StreamId,
     },
 
     /// A state formula read `key`, which is a point sequence, not a timeline.
     NotATimeline {
         /// The point sequence that was read as a timeline.
-        key: Key,
+        key: StreamId,
     },
 
     /// A pattern read `key`, which is a timeline, not a point sequence.
     NotPoints {
         /// The timeline that was read as points.
-        key: Key,
+        key: StreamId,
     },
 
     /// A pattern's condition is over another value type than the points of
     /// the member it reads.
     ValueTypeMismatch {
         /// The point sequence the pattern reads.
-        key: Key,
+        key: StreamId,
         /// The value type the member's points carry.
         expected: &'static str,
         /// The value type the pattern's condition is over.
@@ -45,14 +45,14 @@ pub enum ProcessError {
     Cycle {
         /// The keys of the outputs on the cycle, in key order. A cycle of one
         /// is an output that reads itself.
-        keys: Vec<Key>,
+        keys: Vec<StreamId>,
     },
 
     /// `key` is declared as an input and is also an output of the processor,
     /// so every read of it reads the output and the declaration is dead.
     InputIsOutput {
         /// The key that is both.
-        key: Key,
+        key: StreamId,
     },
 
     /// `error` was found in the output filed under `output`; what
@@ -61,7 +61,7 @@ pub enum ProcessError {
     /// [`Processor::validate`]: crate::processor::Processor::validate
     InOutput {
         /// The key of the output.
-        output: Key,
+        output: StreamId,
         /// What is wrong with it.
         error: Box<ProcessError>,
     },
@@ -87,7 +87,7 @@ impl fmt::Display for ProcessError {
                  but the condition is over `{found}`"
             ),
             Self::Cycle { keys } => {
-                let keys: Vec<&str> = keys.iter().map(Key::as_str).collect();
+                let keys: Vec<&str> = keys.iter().map(StreamId::as_str).collect();
                 write!(
                     f,
                     "the outputs {} read each other in a circle",

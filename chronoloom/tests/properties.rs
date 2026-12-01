@@ -406,7 +406,7 @@ const POINT_KEYS: [&str; 2] = ["p", "q"];
 const STATE_KEYS: [&str; 2] = ["s", "t"];
 
 fn world(random: &mut Random) -> World {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     let points = POINT_KEYS.map(|key| {
         let drawn = random.below(SPAN_COUNT + 1);
         let events = (0..drawn)

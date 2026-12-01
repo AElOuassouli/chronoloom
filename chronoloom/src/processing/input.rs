@@ -3,7 +3,7 @@
 use core::any::type_name;
 use core::fmt;
 
-use crate::store::{Key, Sequence};
+use crate::store::{Sequence, StreamId};
 
 use super::errors::ProcessError;
 use super::kind::Kind;
@@ -47,7 +47,7 @@ impl Input {
 
     /// Whether `sequence`, the member filed under `key`, is what the input
     /// declares.
-    pub(crate) fn check(&self, key: &Key, sequence: &Sequence) -> Result<(), ProcessError> {
+    pub(crate) fn check(&self, key: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
         let Some(expected) = self.value_type_name() else {
             return match sequence {
                 Sequence::TimeInterval(_) => Ok(()),

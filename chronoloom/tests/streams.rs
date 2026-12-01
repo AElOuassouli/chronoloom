@@ -4,7 +4,7 @@ use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
 use chronoloom::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
-use chronoloom::stream_system::{AnyPointSequence, Key, RecordError, Sequence};
+use chronoloom::stream_system::{AnyPointSequence, RecordError, Sequence, StreamId};
 use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
 
 /// A span that is known to be valid.
@@ -43,7 +43,7 @@ fn points_update<T: chronoloom::stream_system::PointValue>(
 /// A system with an `f64` temperature, a `String` log, and an `up` timeline,
 /// all empty.
 fn machine() -> StreamSystem {
-    let mut machine = StreamSystem::new();
+    let mut machine = StreamSystem::batch();
     insert(
         &mut machine,
         "temperature",
@@ -89,7 +89,7 @@ fn shape_mismatch(key: &str) -> UpdateError {
 
 #[test]
 fn a_new_system_holds_nothing() {
-    let system = StreamSystem::new();
+    let system = StreamSystem::batch();
 
     assert!(system.is_empty());
     assert_eq!(system.len(), 0);
@@ -111,7 +111,7 @@ fn streams_of_both_shapes_and_several_value_types_sit_together() {
 #[test]
 fn iteration_is_in_key_order_however_the_system_was_built() {
     let system = machine();
-    let keys: Vec<&str> = system.keys().map(Key::as_str).collect();
+    let keys: Vec<&str> = system.keys().map(StreamId::as_str).collect();
 
     assert_eq!(keys, ["log", "temperature", "up"]);
 }
@@ -132,7 +132,7 @@ fn a_stream_is_found_under_the_key_it_was_inserted_with() {
     let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)]);
     let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)]);
 
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(&mut system, "union", a.union(&b));
     insert(
         &mut system,
@@ -153,7 +153,7 @@ fn a_stream_is_found_under_the_key_it_was_inserted_with() {
 
 #[test]
 fn streams_with_one_label_and_different_keys_coexist() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "sensor-1",
@@ -176,7 +176,7 @@ fn streams_with_one_label_and_different_keys_coexist() {
 
 #[test]
 fn iteration_follows_the_keys_whatever_the_labels() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(&mut system, "b", TimeIntervalSequence::new("a"));
     insert(&mut system, "a", TimeIntervalSequence::new("z"));
 
@@ -233,11 +233,11 @@ fn relabelling_an_unknown_key_changes_nothing() {
 
 #[test]
 fn equality_compares_keys_and_labels() {
-    let mut one = StreamSystem::new();
+    let mut one = StreamSystem::batch();
     insert(&mut one, "x", points("a", [(10, 1)]));
-    let mut other_key = StreamSystem::new();
+    let mut other_key = StreamSystem::batch();
     insert(&mut other_key, "y", points("a", [(10, 1)]));
-    let mut other_label = StreamSystem::new();
+    let mut other_label = StreamSystem::batch();
     insert(&mut other_label, "x", points("b", [(10, 1)]));
 
     assert_ne!(one, other_key);
@@ -247,7 +247,7 @@ fn equality_compares_keys_and_labels() {
 
 #[test]
 fn inserting_under_a_recorded_key_replaces_the_stream() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "temperature",
@@ -468,10 +468,10 @@ fn a_batch_reports_the_first_bad_push() {
 fn equality_ignores_insertion_order() {
     let timeline = || TimeIntervalSequence::from_spans("b", vec![span(0, 10)]);
 
-    let mut forward = StreamSystem::new();
+    let mut forward = StreamSystem::batch();
     insert(&mut forward, "a", points("a", [(10, 1.0_f64)]));
     insert(&mut forward, "b", timeline());
-    let mut backward = StreamSystem::new();
+    let mut backward = StreamSystem::batch();
     insert(&mut backward, "b", timeline());
     insert(&mut backward, "a", points("a", [(10, 1.0_f64)]));
 
@@ -480,13 +480,13 @@ fn equality_ignores_insertion_order() {
 
 #[test]
 fn same_key_with_another_value_type_is_not_equal() {
-    let mut floats = StreamSystem::new();
+    let mut floats = StreamSystem::batch();
     insert(
         &mut floats,
         "reading",
         TimePointSequence::<f64>::new("reading"),
     );
-    let mut integers = StreamSystem::new();
+    let mut integers = StreamSystem::batch();
     insert(
         &mut integers,
         "reading",
@@ -558,7 +558,7 @@ fn a_system_can_move_between_threads() {
 }
 
 fn described_system() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "up",

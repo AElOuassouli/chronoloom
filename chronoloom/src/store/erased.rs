@@ -22,7 +22,7 @@ use crate::sequences::TimePointSequence;
 /// ```
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
 ///
-/// let mut system = StreamSystem::new();
+/// let mut system = StreamSystem::batch();
 /// system.insert_stream("log", TimePointSequence::from_events("log", vec![
 ///     TimePointEvent::new(10, String::from("boot")),
 /// ]))?;
@@ -37,7 +37,7 @@ use crate::sequences::TimePointSequence;
 /// #[derive(Clone, Debug, PartialEq)]
 /// struct Reading(f64);
 ///
-/// let mut system = StreamSystem::new();
+/// let mut system = StreamSystem::batch();
 /// system.insert_stream("sensor", TimePointSequence::from_events("sensor", vec![
 ///     TimePointEvent::new(10, Reading(21.5)),
 /// ]));
@@ -46,7 +46,7 @@ use crate::sequences::TimePointSequence;
 /// ```compile_fail
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
 ///
-/// let mut system = StreamSystem::new();
+/// let mut system = StreamSystem::batch();
 /// system.insert_stream("log", TimePointSequence::from_events("log", vec![
 ///     TimePointEvent::new(10, "boot"),
 /// ]));

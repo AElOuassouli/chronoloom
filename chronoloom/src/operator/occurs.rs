@@ -1,11 +1,13 @@
 //! `Occurs`: `[t, t + 1)` for each matching point inside the extent.
 
+use std::collections::BTreeMap;
+
 use crate::primitives::TimeIntervalEvent;
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::reading::read;
 
@@ -19,7 +21,10 @@ impl Occurs {
         Self { pattern }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         let marks = read(&self.pattern, inputs)?;
         let spans = marks
             .points

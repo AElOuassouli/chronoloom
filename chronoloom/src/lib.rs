@@ -88,7 +88,7 @@
 //!
 //! # Datasets
 //!
-//! A [`StreamSystem`] is also a dataset. It files streams under a [`Key`],
+//! A [`StreamSystem`] is also a dataset. It files streams under a [`StreamId`],
 //! each a timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64`
 //! or `String`), remembers which [`Processor`] a derived stream came from, and [`StreamSystem::observe`] and
 //! [`StreamSystem::slice`] narrow every stream to an extent or a window of
@@ -96,9 +96,10 @@
 //!
 //! # Stream systems
 //!
-//! A [`StreamSystem`] holds the streams of a subject and its [`Processor`]s
-//! by [`ProcessorId`], each one recipe: inputs, a formula, one output, labelled
-//! with the formula. Its derived
+//! A [`StreamSystem`] is a [`DatasetMode`], the streams of a subject by
+//! [`StreamId`], and its [`Processor`]s by [`ProcessorId`], each one recipe:
+//! inputs, a formula, one output, labelled with the formula. Live mode is a
+//! placeholder for now, behaving exactly as batch mode. Its derived
 //! streams are read-only and follow every change: an
 //! [`update`](StreamSystem::update) records into the streams, all or nothing,
 //! and evaluates again the processors that read what changed, and no others,
@@ -174,6 +175,6 @@ pub use processing::{
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, Key, PointValue, RecordError, Report, Sequence, StreamSystem,
-    Update, UpdateError,
+    AnyPointSequence, AnyValue, DatasetMode, PointValue, RecordError, Report, Sequence, StreamId,
+    StreamSystem, Update, UpdateError,
 };

@@ -1,8 +1,10 @@
 //! The tree a formula compiles into.
 
+use std::collections::BTreeMap;
+
 use crate::processing::{Events, Formula, ProcessError, Recipe};
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{AnyPointSequence, Sequence, Store};
+use crate::store::{AnyPointSequence, Sequence, StreamId};
 
 use super::and::And;
 use super::between::Between;
@@ -57,7 +59,10 @@ pub(crate) enum RecipePlan {
 
 impl RecipePlan {
     /// The sequence of the recipe over the whole `inputs`.
-    pub(crate) fn batch(&self, inputs: &Store) -> Result<Sequence, ProcessError> {
+    pub(crate) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<Sequence, ProcessError> {
         match self {
             Self::Timeline(plan) => plan.batch(inputs).map(Sequence::from),
             Self::Points(plan) => plan.batch(inputs).map(Sequence::from),
@@ -83,7 +88,10 @@ impl TimelinePlan {
     }
 
     /// The labelled timeline of the plan over the whole `inputs`.
-    pub(crate) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(crate) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         let mut timeline = self.root.batch(inputs)?;
         timeline.set_attribute(self.label.clone());
         Ok(timeline)
@@ -105,13 +113,19 @@ impl PointsPlan {
     }
 
     /// The labelled points of the plan over the whole `inputs`.
-    pub(crate) fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
+    pub(crate) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<AnyPointSequence, ProcessError> {
         self.root.batch(inputs)
     }
 }
 
 impl PointsNode {
-    fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
+    fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<AnyPointSequence, ProcessError> {
         match self {
             Self::Matching(operator) => operator.batch(inputs),
             Self::Changes(operator) => operator.batch(inputs),
@@ -145,7 +159,10 @@ impl Node {
         }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         match self {
             Self::State(operator) => operator.batch(inputs),
             Self::Occurs(operator) => operator.batch(inputs),

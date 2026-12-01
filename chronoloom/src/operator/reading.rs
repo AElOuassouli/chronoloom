@@ -1,9 +1,11 @@
-//! What operators read from the members of a system.
+//! What operators read from the streams of a system.
+
+use std::collections::BTreeMap;
 
 use crate::primitives::Timestamp;
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::Extent;
-use crate::store::{AnyPointSequence, Key, Sequence, Store};
+use crate::store::{AnyPointSequence, Sequence, StreamId};
 
 /// Whether each point of a member matches, in the member's order, and where it
 /// was observed.
@@ -16,8 +18,8 @@ pub(super) struct Marks<'a> {
 
 /// The point sequence of the member `key`.
 pub(super) fn points<'a>(
-    key: &Key,
-    system: &'a Store,
+    key: &StreamId,
+    system: &'a BTreeMap<StreamId, Sequence>,
 ) -> Result<&'a AnyPointSequence, ProcessError> {
     match system.get(key.as_str()) {
         Some(Sequence::TimePoint(points)) => Ok(points),
@@ -37,7 +39,10 @@ pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessE
 }
 
 /// Which points of the member a pattern reads match, and where it was observed.
-pub(super) fn read<'a>(pattern: &Pattern, system: &'a Store) -> Result<Marks<'a>, ProcessError> {
+pub(super) fn read<'a>(
+    pattern: &Pattern,
+    system: &'a BTreeMap<StreamId, Sequence>,
+) -> Result<Marks<'a>, ProcessError> {
     let points = points(&pattern.key, system)?;
     let marks = pattern
         .condition

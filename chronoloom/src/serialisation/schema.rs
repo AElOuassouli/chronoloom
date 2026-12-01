@@ -11,7 +11,7 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
 use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::store::Key;
+use crate::store::StreamId;
 
 impl JsonSchema for Pattern {
     fn schema_name() -> Cow<'static, str> {
@@ -19,7 +19,7 @@ impl JsonSchema for Pattern {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let key = generator.subschema_for::<Key>();
+        let key = generator.subschema_for::<StreamId>();
         let typed = |tag: &str, condition: Schema| {
             json_schema!({
                 "properties": {
@@ -57,7 +57,7 @@ impl JsonSchema for Processor {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let id = generator.subschema_for::<ProcessorId>();
-        let key = generator.subschema_for::<Key>();
+        let key = generator.subschema_for::<StreamId>();
         let output = generator.subschema_for::<Recipe>();
         let input = generator.subschema_for::<Input>();
 

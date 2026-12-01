@@ -1,7 +1,9 @@
 //! `Matching`: the points of a member whose value matches.
 
+use std::collections::BTreeMap;
+
 use crate::processing::{Pattern, ProcessError};
-use crate::store::{AnyPointSequence, Store};
+use crate::store::{AnyPointSequence, Sequence, StreamId};
 
 use super::reading::{mismatch, points};
 
@@ -16,7 +18,10 @@ impl Matching {
         Self { pattern, label }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<AnyPointSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<AnyPointSequence, ProcessError> {
         let points = points(&self.pattern.key, inputs)?;
         let mut matching = self
             .pattern

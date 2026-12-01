@@ -1,12 +1,14 @@
 //! `While`: each sample holds until the next one, or until its timeout, within
 //! a run of the extent.
 
+use std::collections::BTreeMap;
+
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence};
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::reading::read;
 
@@ -21,7 +23,10 @@ impl While {
         Self { pattern, timeout }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         let marks = read(&self.pattern, inputs)?;
         let mut spans = Vec::new();
         let mut known = Vec::new();

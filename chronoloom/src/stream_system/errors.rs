@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::processing::ProcessError;
 use crate::processor::ProcessorId;
-use crate::store::{Key, RecordError};
+use crate::store::{RecordError, StreamId};
 
 /// Why a change to a [`StreamSystem`] was refused. Nothing changed in any
 /// case.
@@ -25,12 +25,12 @@ pub enum UpdateError {
     /// The key belongs to a derived stream, which is read-only.
     Derived {
         /// The key of the derived stream.
-        key: Key,
+        key: StreamId,
     },
     /// The key is already a stream, a derived stream or a processor's output.
     Taken {
         /// The key in use.
-        key: Key,
+        key: StreamId,
     },
     /// The system already holds a processor with the id.
     ProcessorTaken {
@@ -50,7 +50,7 @@ pub enum UpdateError {
     /// The key is read by a processor, so it cannot be removed.
     Read {
         /// The key that is read.
-        key: Key,
+        key: StreamId,
         /// The id of a processor that reads it.
         by: ProcessorId,
     },

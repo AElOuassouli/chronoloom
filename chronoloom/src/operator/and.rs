@@ -1,9 +1,11 @@
 //! `And`: active where every input is.
 
+use std::collections::BTreeMap;
+
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::ProcessError;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::plan::Node;
 
@@ -17,7 +19,10 @@ impl And {
         Self { parts }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         let mut parts = self.parts.iter();
         let Some(first) = parts.next() else {
             // The identity of the intersection: active everywhere.

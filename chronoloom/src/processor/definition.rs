@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
-use crate::store::{Key, Sequence, Store};
+use crate::store::{Sequence, StreamId};
 use crate::stream_system::StreamSystem;
 
 use super::ProcessorId;
@@ -44,7 +44,7 @@ use super::ProcessorId;
 ///   [`ProcessError::NotATimeline`], [`ProcessError::NotPoints`] or
 ///   [`ProcessError::ValueTypeMismatch`].
 ///   [`check`](Processor::check) reports the first of them.
-/// - Wherever the processor is evaluated, the members it reads are held to the
+/// - Wherever the processor is evaluated, the streams it reads are held to the
 ///   declarations first: a declared input that is missing is
 ///   [`ProcessError::UnknownKey`], and one of another shape or value type is as
 ///   above.
@@ -59,16 +59,16 @@ use super::ProcessorId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Processor {
     id: ProcessorId,
-    output: Key,
+    output: StreamId,
     recipe: Recipe,
-    declared: BTreeMap<Key, Input>,
+    declared: BTreeMap<StreamId, Input>,
 }
 
 impl Processor {
     /// A processor, identified by `id`, producing `output` from `recipe`.
     pub fn new(
         id: impl Into<ProcessorId>,
-        output: impl Into<Key>,
+        output: impl Into<StreamId>,
         recipe: impl Into<Recipe>,
     ) -> Self {
         Self {
@@ -81,7 +81,7 @@ impl Processor {
 
     /// Declare what the input under `key` must be.
     #[must_use]
-    pub fn with_input(mut self, key: impl Into<Key>, input: Input) -> Self {
+    pub fn with_input(mut self, key: impl Into<StreamId>, input: Input) -> Self {
         self.declared.insert(key.into(), input);
         self
     }
@@ -94,7 +94,7 @@ impl Processor {
 
     /// The key of the output.
     #[must_use]
-    pub const fn output(&self) -> &Key {
+    pub const fn output(&self) -> &StreamId {
         &self.output
     }
 
@@ -107,7 +107,7 @@ impl Processor {
     /// Every key the processor reads: the keys of its formula and the declared
     /// inputs.
     #[must_use]
-    pub fn inputs(&self) -> BTreeSet<&Key> {
+    pub fn inputs(&self) -> BTreeSet<&StreamId> {
         let mut read = Vec::new();
         self.recipe.read_keys(&mut read);
         read.into_iter().chain(self.declared.keys()).collect()
@@ -141,7 +141,7 @@ impl Processor {
         processing::problems(self, true).map_err(|mut problems| problems.swap_remove(0))
     }
 
-    /// The sequence the recipe denotes over the members of `system`, once:
+    /// The sequence the recipe denotes over the streams of `system`, once:
     /// nothing is stored, and the system is not changed.
     ///
     /// # Errors
@@ -151,17 +151,21 @@ impl Processor {
     /// adding it to a stream system would refuse; otherwise the first
     /// [`ProcessError`] the recipe meets.
     pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
-        processing::check_declared(&self.declared, |key| key == &self.output, system.members())?;
+        processing::check_declared(
+            &self.declared,
+            |key| key == &self.output,
+            system.stream_map(),
+        )?;
         if self.inputs().contains(&self.output) {
             return Err(ProcessError::Cycle {
                 keys: vec![self.output.clone()],
             });
         }
-        self.recipe.evaluate(system.members())
+        self.recipe.evaluate(system.stream_map())
     }
 
     /// The inputs whose shape was declared.
-    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<Key, Input> {
+    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<StreamId, Input> {
         &self.declared
     }
 
@@ -171,7 +175,10 @@ impl Processor {
     ///
     /// The first declared input the system does not satisfy, in key order,
     /// otherwise the first [`ProcessError`] the recipe meets.
-    pub(crate) fn run(&self, system: &Store) -> Result<Sequence, ProcessError> {
+    pub(crate) fn run(
+        &self,
+        system: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<Sequence, ProcessError> {
         processing::check_declared(&self.declared, |key| key == &self.output, system)?;
         compile_recipe(&self.recipe).batch(system)
     }

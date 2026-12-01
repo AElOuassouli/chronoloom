@@ -7,7 +7,7 @@ use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
 use crate::sequences::interval::TimelineInput;
 use crate::sequences::TimePointSequence;
 
-use crate::store::{ErasedPoints, Key, PointValue};
+use crate::store::{ErasedPoints, PointValue, StreamId};
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a
 /// [`StreamSystem`], by key, all or nothing.
@@ -65,7 +65,7 @@ pub struct Update {
     /// In push order. Kept as pushed rather than grouped by key, so a second
     /// push to one key never has to reconcile its value type with the first —
     /// the system checks each against the sequence it is for.
-    pub(crate) chunks: Vec<(Key, Pending)>,
+    pub(crate) chunks: Vec<(StreamId, Pending)>,
 }
 
 impl Update {
@@ -80,7 +80,7 @@ impl Update {
     /// The events may be in any order; recording puts them in time order.
     pub fn points<T: PointValue>(
         &mut self,
-        key: impl Into<Key>,
+        key: impl Into<StreamId>,
         events: impl IntoIterator<Item = TimePointEvent<T>>,
     ) -> &mut Self {
         let events: Vec<TimePointEvent<T>> = events.into_iter().collect();
@@ -93,7 +93,7 @@ impl Update {
     /// Add spans for the timeline for `key`.
     pub fn spans(
         &mut self,
-        key: impl Into<Key>,
+        key: impl Into<StreamId>,
         spans: impl IntoIterator<Item = TimeIntervalEvent<()>>,
     ) -> &mut Self {
         self.timeline(key, spans.into_iter().map(TimelineInput::Span))
@@ -103,7 +103,7 @@ impl Update {
     /// instant.
     pub fn starts(
         &mut self,
-        key: impl Into<Key>,
+        key: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
         self.timeline(key, instants.into_iter().map(TimelineInput::Start))
@@ -113,7 +113,7 @@ impl Update {
     /// instant.
     pub fn ends(
         &mut self,
-        key: impl Into<Key>,
+        key: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
         self.timeline(key, instants.into_iter().map(TimelineInput::End))
@@ -121,7 +121,7 @@ impl Update {
 
     fn timeline(
         &mut self,
-        key: impl Into<Key>,
+        key: impl Into<StreamId>,
         inputs: impl Iterator<Item = TimelineInput>,
     ) -> &mut Self {
         self.chunks

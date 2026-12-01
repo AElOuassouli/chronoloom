@@ -1,20 +1,25 @@
 //! `State`: a timeline member, as it is.
 
+use std::collections::BTreeMap;
+
 use crate::processing::ProcessError;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{Key, Sequence, Store};
+use crate::store::{Sequence, StreamId};
 
 #[derive(Debug, Clone)]
 pub(super) struct State {
-    key: Key,
+    key: StreamId,
 }
 
 impl State {
-    pub(super) fn new(key: Key) -> Self {
+    pub(super) fn new(key: StreamId) -> Self {
         Self { key }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         match inputs.get(self.key.as_str()) {
             Some(Sequence::TimeInterval(timeline)) => Ok(timeline.clone()),
             Some(Sequence::TimePoint(_)) => Err(ProcessError::NotATimeline {

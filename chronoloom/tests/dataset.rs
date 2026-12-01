@@ -117,7 +117,7 @@ fn derivations() -> Vec<Processor> {
 
 /// One building, every mapping of a sensor dataset at once.
 fn building() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system.insert_stream(MOTION, motion_points()).unwrap();
     system.insert_stream(OCCUPANCY, occupancy_points()).unwrap();
     system.insert_stream(CROSSINGS, crossing_points()).unwrap();
@@ -245,7 +245,7 @@ fn a_relabel_changes_only_the_description() {
     let data = timestamps(system.points::<String>(CROSSINGS).unwrap());
     system.relabel(CROSSINGS, "entrance traffic").unwrap();
 
-    // Key and data stay; only the description changes.
+    // The id and data stay; only the description changes.
     assert_eq!(system.get(CROSSINGS).unwrap().label(), "entrance traffic");
     assert_eq!(
         timestamps(system.points::<String>(CROSSINGS).unwrap()),

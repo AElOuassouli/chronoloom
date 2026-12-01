@@ -164,7 +164,7 @@ fn check_reports_the_first_problem_validate_lists() {
 }
 
 fn world() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "temperature",
@@ -249,14 +249,14 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
 #[test]
 fn a_processor_without_declarations_reads_what_its_formula_reads() {
     let processor = [Processor::new("open", "open", Formula::state("door"))];
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("door", TimeIntervalSequence::new("door"))
         .unwrap();
 
     assert!(update::run(&system, &processor).is_ok());
     assert_eq!(
-        update::run(&StreamSystem::new(), &processor).err(),
+        update::run(&StreamSystem::batch(), &processor).err(),
         Some(ProcessError::UnknownKey { key: "door".into() })
     );
 }

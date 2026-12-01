@@ -4,7 +4,7 @@
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::store::Key;
+use crate::store::StreamId;
 
 use super::condition::{Condition, Pattern};
 
@@ -21,7 +21,7 @@ enum ConditionRef<'a> {
 #[derive(Serialize)]
 #[serde(rename = "Pattern")]
 struct PatternRef<'a> {
-    key: &'a Key,
+    key: &'a StreamId,
     #[serde(flatten)]
     condition: ConditionRef<'a>,
 }
@@ -85,7 +85,7 @@ enum ConditionBody {
 
 #[derive(Deserialize)]
 struct PatternBody {
-    key: Key,
+    key: StreamId,
     #[serde(flatten)]
     condition: ConditionBody,
 }

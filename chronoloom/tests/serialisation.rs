@@ -12,7 +12,7 @@ mod validator;
 use serde_json::{json, Value as Json};
 
 use chronoloom::serialisation::FORMAT_VERSION;
-use chronoloom::stream_system::{StreamSystem, Update};
+use chronoloom::stream_system::{DatasetMode, StreamSystem, Update};
 use chronoloom::{
     Condition, Events, Extent, Formula, Input, Kind, OpenEnd, Pattern, Processor, Sequence,
     TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
@@ -293,7 +293,7 @@ fn every_document_refuses_another_format_version() {
 /// A system with a stream of every shape and value type, and processors of
 /// every kind: derived points and derived timelines.
 fn full_system(random: &mut Random) -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     let at = |random: &mut Random| random.between(DOMAIN_START, DOMAIN_END);
 
     let count = (0..random.below(6)).map(|_| TimePointEvent::new(at(random), random.between(0, 4)));
@@ -422,7 +422,7 @@ fn random_systems_round_trip_losslessly() {
 
 #[test]
 fn a_slice_loads_with_the_derived_streams_of_its_own_streams() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "motion",
@@ -493,7 +493,7 @@ fn a_loaded_system_keeps_behaving_like_the_original() {
 
 #[test]
 fn a_system_document_has_a_stable_shape() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -541,7 +541,7 @@ fn a_system_document_has_a_stable_shape() {
 
 #[test]
 fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "motion",
@@ -659,37 +659,33 @@ fn a_key_that_appears_twice_is_refused() {
 }
 
 #[test]
-fn only_a_batch_document_loads() {
-    let live = json!({"format": 2, "mode": "live", "streams": []});
-    assert!(refusal::<StreamSystem>(&live).contains("mode"));
+fn a_system_round_trips_with_its_mode() {
+    let mut live = StreamSystem::live();
+    live.insert_stream(
+        "up",
+        TimeIntervalSequence::from_spans("up", vec![span(0, 10)]),
+    )
+    .unwrap();
+    let saved = serde_json::to_value(&live).unwrap();
+    assert_eq!(saved["mode"], "live");
 
-    let without = json!({"format": 2, "streams": []});
-    assert!(refusal::<StreamSystem>(&without).contains("mode"));
+    let loaded = round_trip(&live);
+    assert_eq!(loaded.mode(), DatasetMode::Live);
+    assert_eq!(loaded, live);
+
+    let batch: StreamSystem = round_trip(&StreamSystem::batch());
+    assert_eq!(batch.mode(), DatasetMode::Batch);
+    assert_eq!(serde_json::to_value(&batch).unwrap()["mode"], "batch");
 }
 
 #[test]
-fn an_old_live_checkpoint_is_refused_for_its_mode() {
-    let mut counted = stream(
-        "count",
-        points("i64", json!([{"timestamp": 3, "value": 4}])),
-    );
-    counted["frontier"] = json!(10);
-    let checkpoint = json!({
-        "format": 2,
-        "mode": "live",
-        "from": 0,
-        "metadata": {},
-        "streams": [counted],
-        "processors": [],
-        "nodes": [],
-        "derived": [],
-    });
+fn a_system_document_of_an_unknown_mode_or_none_is_refused() {
+    let unknown = json!({"format": 2, "mode": "streaming", "streams": []});
+    let message = refusal::<StreamSystem>(&unknown);
+    assert!(message.contains("streaming"), "{message}");
 
-    let message = refusal::<StreamSystem>(&checkpoint);
-    assert!(
-        message.contains("`live`") && message.contains("`batch` only"),
-        "{message}"
-    );
+    let without = json!({"format": 2, "streams": []});
+    assert!(refusal::<StreamSystem>(&without).contains("mode"));
 }
 
 #[test]
@@ -773,7 +769,7 @@ fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
 
 #[test]
 fn processor_ids_round_trip_and_a_format_1_document_is_refused() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "up",
@@ -895,7 +891,7 @@ fn formula(random: &mut Random, depth: u32) -> Formula {
 }
 
 fn world(random: &mut Random) -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     for key in ["p", "q"] {
         let events = (0..random.below(8))
             .map(|_| {

@@ -19,7 +19,7 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 The document goes from the parts to the whole: events and sequences, the
 algebra on timelines, what was observed, streams and the processors that derive
 one from another, cleaning a
-stream, the batch mode of a `StreamSystem`, and saving and loading.
+stream, the modes of a `StreamSystem`, and saving and loading.
 
 ## Primitives
 
@@ -294,8 +294,8 @@ Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline does not happen on the sequence types, which hold
 data, extent and the set algebra and nothing else. It goes through a
 `Processor`, one recipe: an id of its own (a `ProcessorId`), a formula, and the
-key of the one output it produces, evaluated by a `StreamSystem` (see Batch
-mode). `Processor::new(id, output, formula)` builds one. A `Formula` is
+stream id of the one output it produces, evaluated by a `StreamSystem` (see
+Modes). `Processor::new(id, output, formula)` builds one. A `Formula` is
 data: it can be compared, printed, evaluated against any stream system and
 later stored. `Processor::evaluate` gives the output over a system once,
 without storing it, and `add_processor` keeps it up to date. It reads points
@@ -312,7 +312,7 @@ use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
@@ -337,7 +337,7 @@ A processor can also be evaluated once, over a system, without adding it:
 use chronoloom::{Condition, Formula, Pattern, Processor, StreamSystem};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
@@ -362,7 +362,7 @@ use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("temperature", TimePointSequence::from_events("temperature", vec![
     TimePointEvent::new(0, 3.0),
     TimePointEvent::new(10, 7.0),
@@ -404,7 +404,7 @@ use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("door", TimePointSequence::from_events("door", vec![
     TimePointEvent::new(10, "open".to_owned()),
     TimePointEvent::new(12, "open".to_owned()),
@@ -437,7 +437,7 @@ use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
@@ -463,7 +463,7 @@ assert_eq!(room.get("occupied").unwrap().label(), "present ∨ door");
 // A formula reading its own output is a cycle.
 let rewriting = Processor::new("loop", "loop", Formula::state("loop"));
 assert!(rewriting.check().is_err());
-assert!(StreamSystem::new().add_processor(rewriting).is_err());
+assert!(StreamSystem::batch().add_processor(rewriting).is_err());
 ```
 
 A stream that a processor reads is fed through an `Update`: points, and for a
@@ -476,7 +476,7 @@ last span is open.
 ```rust
 use chronoloom::{Formula, Processor, StreamSystem, TimeIntervalSequence, Update};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("door", TimeIntervalSequence::new("door")).unwrap();
 room.add_processor(Processor::new("closed", "closed", !Formula::state("door"))).unwrap();
 
@@ -511,7 +511,7 @@ use chronoloom::{Processor, StreamSystem};
 use chronoloom::{Condition, Events, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("count", TimePointSequence::from_events("count", vec![
     TimePointEvent::new(0, 2_i64),
     TimePointEvent::new(10, 9),
@@ -556,7 +556,7 @@ let processor = Processor::new("open", "open", Formula::state("door").or(Formula
 assert_eq!(processor.validate().unwrap_err().len(), 1);
 
 // A system whose `temperature` holds integers contradicts the declaration.
-let mut system = StreamSystem::new();
+let mut system = StreamSystem::batch();
 system.insert_stream("temperature", TimePointSequence::<i64>::new("temperature")).unwrap();
 assert!(system.add_processor(processor).is_err());
 ```
@@ -566,8 +566,8 @@ assert!(system.add_processor(processor).is_err());
 A `StreamSystem` with the pieces above describes a dataset: the recordings of
 one subject over a stretch of time. Each piece answers one question.
 
-- **Keys** say which sequence is which. The key is the identity; the label is
-  only a description.
+- **Stream ids** (`StreamId`) say which sequence is which. The id is the
+  identity; the label is only a description.
 - **The observed extent** says what was seen. A dataset that stopped early is
   the stream system narrowed with `observe`: every member ends at the same instant, and
   after it `contains` and `is_observed` are both false.
@@ -576,7 +576,7 @@ one subject over a stretch of time. Each piece answers one question.
   `PointValue` trait), so whatever reads the system knows what it reads.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
-- **`slice`** cuts every member to a window of time, keeping keys and labels,
+- **`slice`** cuts every member to a window of time, keeping ids and labels,
   and narrowing each extent to the window.
 
 ```rust
@@ -589,7 +589,7 @@ let motion = TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(40, "motion_end".to_owned()),
 ]);
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", motion).unwrap();
 room.add_processor(Processor::new("presence", "presence", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
@@ -601,7 +601,7 @@ room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwr
     .unwrap();
 assert!(!room.intervals("presence").unwrap().is_observed(60));
 
-// A playback window keeps keys and labels.
+// A playback window keeps ids and labels.
 let window = room.slice(20..45);
 let presence = window.intervals("presence").unwrap();
 assert_eq!(presence[0].bounds(), (20, 40));
@@ -615,13 +615,13 @@ A recorded stream always stays as it was recorded: no processor rewrites it,
 and a processor reading its own output is `ProcessError::Cycle`. Cleaning or
 filtering a stream is a processor writing a new derived stream,
 such as `motion.clean`, which follows every update of `motion` like any other
-derived stream (see Batch mode).
+derived stream (see Modes).
 
 ```rust
 use chronoloom::{Condition, Events, Pattern, Processor, StreamSystem};
 use chronoloom::{TimePointEvent, TimePointSequence, Update};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", TimePointSequence::<String>::new("motion")).unwrap();
 room.add_processor(Processor::new(
     "motion.clean",
@@ -637,16 +637,22 @@ assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 assert_eq!(room.points::<String>("motion.clean").unwrap().len(), 1);
 ```
 
-## Batch mode
+## Modes
 
-A `StreamSystem` puts the pieces above together: it holds the streams of a
-subject and its processors, by id, and keeps what the processors derive up to
-date as data arrives. Each `Processor` has the inputs it
-reads, which are the keys its formula reads (`with_input` declares what one must
-be), and the one output it produces.
+A `StreamSystem` puts the pieces above together: it is a mode, its streams in a
+map under their `StreamId`s, and its processors in a map under their
+`ProcessorId`s, and it keeps what the processors derive up to date as data
+arrives. Each `Processor` has the inputs it reads, which are the stream ids its
+formula reads (`with_input` declares what one must be), and the one output it
+produces.
+
+The mode, a `DatasetMode`, is `Batch` (a dataset held whole) or `Live` (data
+still arriving): `StreamSystem::batch()` and `StreamSystem::live()` make an
+empty system in either, and `set_mode` switches it. Live mode is a placeholder
+for now: it behaves exactly as batch mode.
 
 Derived streams are read-only and always current. An `Update`, a set of points,
-spans, starts and ends by stream key recorded all or nothing, evaluates again the processors
+spans, starts and ends by stream id recorded all or nothing, evaluates again the processors
 that read what it changed, directly or through the output of a processor that
 changed, and no others; the `Report` it returns names the derived streams that changed and
 the outputs evaluated again. A processor reads only what the system already
@@ -658,7 +664,7 @@ use chronoloom::{Processor, StreamSystem, Update};
 use chronoloom::{Condition, Formula, Pattern, TimeIntervalEvent, TimeIntervalSequence};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-let mut room = StreamSystem::new();
+let mut room = StreamSystem::batch();
 room.insert_stream("motion", TimePointSequence::<String>::new("motion")).unwrap();
 room.insert_stream("door", TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
@@ -693,8 +699,8 @@ run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
 documents that start with a format version, `{ "format": 2, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
-A system is saved as its recorded streams (key and data) and its processors
-(each with its `id`), with `"mode": "batch"`. The derived streams are not
+A system is saved as its mode (`"mode": "batch"` or `"live"`), its recorded
+streams (key and data) and its processors (each with its `id`). The derived streams are not
 saved: loading adds the processors in evaluation order, which evaluates them again over the saved streams. A `slice` of a system holds derived streams that are not what the processors
 give over its own streams, so it loads with different derived streams. A
 processor that fails over the streams is an error of the load.
@@ -704,7 +710,7 @@ use chronoloom::{
     Condition, Formula, Pattern, Processor, StreamSystem, TimePointEvent, TimePointSequence,
 };
 
-let mut system = StreamSystem::new();
+let mut system = StreamSystem::batch();
 system.insert_stream("count", TimePointSequence::from_events("count", vec![
     TimePointEvent::new(3, 4_i64),
     TimePointEvent::new(9, 8_i64),
@@ -780,8 +786,9 @@ assert!(schema["properties"]["inputs"].is_object());
 
 What is open:
 
-- A `StreamSystem` holds its data whole and evaluates its processors over it:
-  there is no live processing, no incremental evaluation as data arrives.
+- A `StreamSystem` holds its data whole and evaluates its processors over it,
+  in either mode: there is no live processing, no incremental evaluation as
+  data arrives.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

@@ -1,11 +1,13 @@
 //! `Between`: a state machine over the points of both patterns, run by run.
 
+use std::collections::BTreeMap;
+
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{OpenEnd, Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence};
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::reading::read;
 
@@ -21,7 +23,10 @@ impl Between {
         Self { start, end, open }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         let (start, end) = (&self.start, &self.end);
         let opening = read(start, inputs)?;
         let closing = read(end, inputs)?;

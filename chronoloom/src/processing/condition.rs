@@ -5,7 +5,7 @@ use core::fmt;
 
 use crate::primitives::Timestamp;
 use crate::sequences::TimePointSequence;
-use crate::store::{AnyPointSequence, Key, PointValue};
+use crate::store::{AnyPointSequence, PointValue, StreamId};
 
 /// What a point's value must satisfy, as data over the value type `T`.
 ///
@@ -275,14 +275,17 @@ fn matching_with<T: PointValue>(
 /// [`Display`]: core::fmt::Display
 /// [`ProcessError::ValueTypeMismatch`]: super::ProcessError::ValueTypeMismatch
 pub struct Pattern {
-    pub(crate) key: Key,
+    pub(crate) key: StreamId,
     pub(crate) condition: Box<dyn ErasedCondition>,
 }
 
 impl Pattern {
     /// The points of the member under `key` whose value satisfies `condition`.
     #[must_use]
-    pub fn new<T: PointValue + PartialOrd>(key: impl Into<Key>, condition: Condition<T>) -> Self {
+    pub fn new<T: PointValue + PartialOrd>(
+        key: impl Into<StreamId>,
+        condition: Condition<T>,
+    ) -> Self {
         Self {
             key: key.into(),
             condition: Box::new(condition),
@@ -291,7 +294,7 @@ impl Pattern {
 
     /// The key of the member the pattern reads.
     #[must_use]
-    pub const fn key(&self) -> &Key {
+    pub const fn key(&self) -> &StreamId {
         &self.key
     }
 

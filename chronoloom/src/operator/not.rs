@@ -1,8 +1,10 @@
 //! `Not`: the observed instants where the input is not active.
 
+use std::collections::BTreeMap;
+
 use crate::processing::ProcessError;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Store;
+use crate::store::{Sequence, StreamId};
 
 use super::plan::Node;
 
@@ -18,7 +20,10 @@ impl Not {
         }
     }
 
-    pub(super) fn batch(&self, inputs: &Store) -> Result<TimeIntervalSequence, ProcessError> {
+    pub(super) fn batch(
+        &self,
+        inputs: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<TimeIntervalSequence, ProcessError> {
         Ok(self.input.batch(inputs)?.complement())
     }
 }

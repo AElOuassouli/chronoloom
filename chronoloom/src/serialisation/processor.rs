@@ -7,20 +7,20 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::processing::{Input, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::store::Key;
+use crate::store::StreamId;
 
 use super::{Document, Format};
 
 #[derive(Serialize)]
 struct InputRef<'a> {
-    key: &'a Key,
+    key: &'a StreamId,
     input: &'a Input,
 }
 
 #[derive(Serialize)]
 pub(super) struct ProcessorBodyRef<'a> {
     id: &'a ProcessorId,
-    output: &'a Key,
+    output: &'a StreamId,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     inputs: Vec<InputRef<'a>>,
     formula: &'a Recipe,
@@ -28,14 +28,14 @@ pub(super) struct ProcessorBodyRef<'a> {
 
 #[derive(Deserialize)]
 struct InputBody {
-    key: Key,
+    key: StreamId,
     input: Input,
 }
 
 #[derive(Deserialize)]
 pub(super) struct ProcessorBody {
     id: ProcessorId,
-    output: Key,
+    output: StreamId,
     #[serde(default)]
     inputs: Vec<InputBody>,
     formula: Recipe,

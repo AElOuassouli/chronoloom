@@ -1,5 +1,5 @@
-//! A stream system in batch mode: streams, one-output processors by id,
-//! and derived streams that follow every change.
+//! A stream system: its mode, streams, one-output processors by id, and
+//! derived streams that follow every change.
 
 #[path = "common/random.rs"]
 mod common;
@@ -9,7 +9,7 @@ mod streams;
 mod update;
 
 use chronoloom::processor::Processor;
-use chronoloom::stream_system::{RecordError, StreamSystem, Update, UpdateError};
+use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{
     Condition, Events, Extent, Formula, IntervalError, Pattern, ProcessError, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
@@ -21,7 +21,7 @@ use streams::{processors, stream, Op, Stream, POINT_INPUTS, STATE_INPUTS, TEXT_I
 /// A room: motion events, a door timeline, presence derived from motion, and
 /// occupancy derived from presence and the door.
 fn room() -> StreamSystem {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.insert_stream(
@@ -143,7 +143,7 @@ fn a_processor_that_reads_nothing_that_changed_is_not_evaluated() {
 
 #[test]
 fn an_output_key_that_starts_with_another_output_key_is_independent() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -341,7 +341,7 @@ fn what_a_processor_reads_cannot_be_removed() {
 
 #[test]
 fn processors_are_evaluated_in_read_order_whatever_their_ids() {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream(
         "door",
         TimeIntervalSequence::from_spans("door", vec![span(10, 20)]),
@@ -461,7 +461,7 @@ fn a_derived_stream_is_labelled_with_its_formula() {
 
 #[test]
 fn a_processor_is_removed_by_id_unless_its_output_is_read() {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream("door", TimeIntervalSequence::new("door"))
         .unwrap();
     room.add_processor(Processor::new("p1", "closed", !Formula::state("door")))
@@ -496,7 +496,7 @@ fn a_processor_is_removed_by_id_unless_its_output_is_read() {
 
 #[test]
 fn removing_a_processor_frees_its_id_and_its_label() {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream("door", TimeIntervalSequence::new("door"))
         .unwrap();
     room.add_processor(Processor::new("p1", "closed", !Formula::state("door")))
@@ -583,7 +583,7 @@ fn a_slice_cuts_the_derived_streams_of_the_whole_system() {
 
 /// The streams the generator's processors read, empty.
 fn empty_streams() -> StreamSystem {
-    let mut streams = StreamSystem::new();
+    let mut streams = StreamSystem::batch();
     for key in POINT_INPUTS {
         streams
             .insert_stream(key, TimePointSequence::<i64>::new(key))
@@ -636,7 +636,7 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
         let list = processors(random);
         let stream = stream(random);
 
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         let mut oracle = empty_streams();
         for key in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
             let sequence = oracle.get(key).expect("filled above").clone();
@@ -748,7 +748,7 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
 
 #[test]
 fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.add_processor(Processor::new(
@@ -830,7 +830,7 @@ fn cleaning_writes_a_new_derived_stream_and_leaves_the_recorded_one_untouched() 
 
 #[test]
 fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
-    let mut room = StreamSystem::new();
+    let mut room = StreamSystem::batch();
     room.insert_stream("motion", TimePointSequence::<String>::new("motion"))
         .unwrap();
     room.add_processor(Processor::new(
@@ -880,7 +880,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
 
 /// A system holding one empty timeline, `up`.
 fn up_system() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("up", TimeIntervalSequence::new("up"))
         .unwrap();
@@ -1145,7 +1145,7 @@ fn an_update_of_a_timeline_is_accepted_exactly_when_its_inputs_apply_in_time_ord
             let after = up.last().map_or(0, |last| last.end_or_max());
             up.start_at(after + random.between(0, 4)).unwrap();
         }
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("up", up.clone()).unwrap();
         let before = system.clone();
 
@@ -1191,5 +1191,124 @@ fn an_update_of_a_timeline_is_accepted_exactly_when_its_inputs_apply_in_time_ord
             }
             (got, expected) => panic!("{inputs:?}: recorded {got:?}, expected {expected:?}"),
         }
+    });
+}
+
+#[test]
+fn a_system_starts_in_the_mode_it_is_made_in() {
+    assert_eq!(StreamSystem::batch().mode(), DatasetMode::Batch);
+    assert_eq!(StreamSystem::live().mode(), DatasetMode::Live);
+    assert_eq!(StreamSystem::new(), StreamSystem::batch());
+    assert_eq!(StreamSystem::default(), StreamSystem::batch());
+    assert_eq!(DatasetMode::default(), DatasetMode::Batch);
+    assert_ne!(StreamSystem::live(), StreamSystem::batch());
+}
+
+#[test]
+fn set_mode_changes_the_mode_and_nothing_else() {
+    let mut room = room();
+    room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
+    let before = room.clone();
+
+    room.set_mode(DatasetMode::Live);
+    assert_eq!(room.mode(), DatasetMode::Live);
+    assert_ne!(room, before);
+    assert!(room.keys().eq(before.keys()));
+    for key in before.keys() {
+        assert_eq!(room.get(key.as_str()), before.get(key.as_str()), "{key}");
+    }
+    assert!(room.processors().eq(before.processors()));
+
+    room.set_mode(DatasetMode::Batch);
+    assert_eq!(room, before);
+
+    // The mode is kept by a slice.
+    room.set_mode(DatasetMode::Live);
+    assert_eq!(room.slice(0..20).mode(), DatasetMode::Live);
+}
+
+/// Apply `operation` to a live and a batch system: both must answer alike
+/// and be left equal but for their mode.
+fn alike<T: PartialEq + std::fmt::Debug>(
+    live: &mut StreamSystem,
+    batch: &mut StreamSystem,
+    operation: impl Fn(&mut StreamSystem) -> T,
+) {
+    assert_eq!(operation(live), operation(batch));
+    agree(live, batch);
+}
+
+/// `live` and `batch` are equal but for their mode.
+fn agree(live: &StreamSystem, batch: &StreamSystem) {
+    assert_eq!(live.mode(), DatasetMode::Live);
+    assert_eq!(batch.mode(), DatasetMode::Batch);
+    let mut as_batch = live.clone();
+    as_batch.set_mode(DatasetMode::Batch);
+    assert_eq!(&as_batch, batch);
+}
+
+#[test]
+fn a_live_system_answers_every_operation_as_a_batch_one() {
+    for_each_seed(property_cases(), |random, _| {
+        let list = processors(random);
+        let stream = stream(random);
+        let (mut live, mut batch) = (StreamSystem::live(), StreamSystem::batch());
+
+        let inputs = empty_streams();
+        let keys: Vec<&str> = inputs.keys().map(|key| key.as_str()).collect();
+        for key in &keys {
+            let sequence = inputs.get(key).unwrap();
+            alike(&mut live, &mut batch, |system| {
+                system.insert_stream(*key, sequence.clone())
+            });
+        }
+        for processor in &list {
+            alike(&mut live, &mut batch, |system| {
+                system.add_processor(processor.clone())
+            });
+            // Added twice: refused alike.
+            alike(&mut live, &mut batch, |system| {
+                system.add_processor(processor.clone())
+            });
+        }
+        for (for_live, for_batch) in updates(random, &stream) {
+            assert_eq!(live.update(for_live), batch.update(for_batch));
+            agree(&live, &batch);
+        }
+        // A refused update, into a derived stream.
+        let into_derived = || {
+            let mut update = Update::new();
+            update.spans(list[0].output().as_str(), [span(0, 5)]);
+            update
+        };
+        assert_eq!(live.update(into_derived()), batch.update(into_derived()));
+        agree(&live, &batch);
+
+        alike(&mut live, &mut batch, |system| {
+            system.relabel(keys[0], "renamed")
+        });
+        alike(&mut live, &mut batch, |system| {
+            system.relabel(list[0].output().as_str(), "renamed")
+        });
+        if stream.from < stream.horizon {
+            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            alike(&mut live, &mut batch, |system| system.observe(&window));
+        }
+        // Refused while read, then taken out once nothing reads them.
+        for key in &keys {
+            alike(&mut live, &mut batch, |system| system.remove_stream(key));
+        }
+        for processor in list.iter().rev() {
+            alike(&mut live, &mut batch, |system| {
+                system.remove_processor(processor.id().as_str())
+            });
+        }
+        alike(&mut live, &mut batch, |system| {
+            system.remove_processor("nothing")
+        });
+        for key in &keys {
+            alike(&mut live, &mut batch, |system| system.remove_stream(key));
+        }
+        assert!(live.is_empty() && batch.is_empty());
     });
 }

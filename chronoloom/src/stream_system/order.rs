@@ -1,10 +1,14 @@
-//! Who reads what among the processors of a stream system, and the one order
-//! they are evaluated in, found from the processor map.
+//! Who reads what among the processors of a stream system, the one order
+//! they are evaluated in, found from the processor map, and evaluating them
+//! in that order.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::processor::{Processor, ProcessorId};
-use crate::store::Key;
+use crate::store::StreamId;
+
+use super::streams::Streams;
+use super::{Report, UpdateError};
 
 /// The processors of a system, by id.
 pub(super) type Processors = BTreeMap<ProcessorId, Processor>;
@@ -16,8 +20,8 @@ pub(super) type Processors = BTreeMap<ProcessorId, Processor>;
 ///
 /// The outputs of the processors left out when the reads form a cycle, in id
 /// order.
-pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<Key>> {
-    let producers: BTreeMap<&Key, &ProcessorId> = processors
+pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<StreamId>> {
+    let producers: BTreeMap<&StreamId, &ProcessorId> = processors
         .iter()
         .map(|(id, processor)| (processor.output(), id))
         .collect();
@@ -88,11 +92,11 @@ pub(super) fn readers<'a>(
 pub(super) fn affected(
     processors: &Processors,
     order: &[ProcessorId],
-    changed: &BTreeSet<Key>,
+    changed: &BTreeSet<StreamId>,
 ) -> Vec<ProcessorId> {
     // A processor comes after what it reads, so one pass in order reaches
     // every reader of an affected output.
-    let mut moved: BTreeSet<&Key> = changed.iter().collect();
+    let mut moved: BTreeSet<&StreamId> = changed.iter().collect();
     let mut affected = Vec::new();
     for id in order {
         let processor = &processors[id];
@@ -102,4 +106,49 @@ pub(super) fn affected(
         }
     }
     affected
+}
+
+/// Evaluate again the processors `ids` of `processors`, in that order, which
+/// is the evaluation order. Each processor's output in `streams` replaces the
+/// one it wrote before, labelled with its formula written out. Returns the
+/// derived streams whose content changed.
+///
+/// With `updated`, the keys of the streams that were just changed, a processor
+/// runs only if one of its inputs is among them or is a stream a processor
+/// before it changed.
+///
+/// On an error, `streams` may be half updated: callers work on a copy.
+pub(super) fn evaluate(
+    processors: &Processors,
+    ids: &[ProcessorId],
+    streams: &mut Streams,
+    updated: Option<&BTreeSet<StreamId>>,
+) -> Result<Report, UpdateError> {
+    let mut report = Report::default();
+
+    for id in ids {
+        let processor = &processors[id];
+        let output = processor.output();
+        if let Some(updated) = updated {
+            let moved = |key: &StreamId| updated.contains(key) || report.changed.contains(key);
+            if !processor.inputs().into_iter().any(moved) {
+                continue;
+            }
+        }
+        report.evaluated.insert(output.clone());
+        let failed = |error| UpdateError::Process {
+            processor: id.clone(),
+            error,
+        };
+
+        let mut sequence = processor.run(streams).map_err(failed)?;
+        sequence.set_label(processor.recipe().to_string());
+        if streams.get(output.as_str()) != Some(&sequence) {
+            report.changed.insert(output.clone());
+        }
+
+        streams.insert(output.clone(), sequence);
+    }
+
+    Ok(report)
 }

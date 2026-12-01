@@ -1,6 +1,6 @@
 //! Checking a processor against the inputs it declares, without a system.
 
-use crate::store::Key;
+use crate::store::StreamId;
 
 use super::condition::Pattern;
 use super::errors::ProcessError;
@@ -12,15 +12,15 @@ use crate::processor::Processor;
 
 /// What one leaf of an output reads.
 enum Read<'a> {
-    Timeline(&'a Key),
+    Timeline(&'a StreamId),
     Points {
-        key: &'a Key,
+        key: &'a StreamId,
         value_type: Option<&'static str>,
     },
 }
 
 impl Read<'_> {
-    const fn key(&self) -> &Key {
+    const fn key(&self) -> &StreamId {
         match self {
             Self::Timeline(key) | Self::Points { key, .. } => key,
         }

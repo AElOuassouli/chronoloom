@@ -2,8 +2,17 @@
 
 ## Added
 
+- `DatasetMode` (`Batch`, the default, or `Live`), at the crate root and in
+  `stream_system`: a `StreamSystem` is a mode, its streams by `StreamId` and
+  its processors by `ProcessorId`. `StreamSystem::batch()` and
+  `StreamSystem::live()` make an empty system in either mode (`new()` and
+  `default()` stay, in batch mode), `mode()` reads it and `set_mode(mode)`
+  switches it, changing nothing else. Live mode is a placeholder: it behaves
+  exactly as batch mode. A system document saves its mode, `"batch"` or
+  `"live"`, and loads in it.
+
 - Processors are entities with an id: `ProcessorId`, a string newtype like
-  `Key`, at the crate root. `Processor::new(id, output, recipe)` takes it and
+  `StreamId`, at the crate root. `Processor::new(id, output, recipe)` takes it and
   `Processor::id` returns it. A `StreamSystem` holds its processors in a map by
   id: `processor(id)` finds one, `remove_processor(id)` takes one out by id
   (`UpdateError::UnknownProcessor` names the id), and `add_processor`
@@ -67,10 +76,10 @@
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
   `StreamSystem`: the data and extent inside the range, with labels
   and the output a derived stream came from kept. A reversed range gives an empty, unobserved result.
-- `Key`, the identity of a stream, kept apart from its attribute (its
-  description). Two streams may share an attribute under different keys, and
+- `StreamId`, the identity of a stream, kept apart from its attribute (its
+  description). Two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute in place, keeping its
-  key and data. `StreamSystem::observe` narrows every stream's extent at once.
+  id and data. `StreamSystem::observe` narrows every stream's extent at once.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s, a key and a
@@ -137,8 +146,12 @@
 
 ## Removed
 
+- The crate-private store of streams: a `StreamSystem` holds its streams in a
+  map from `StreamId` to `Sequence`.
+- The refusal of a system document in `"live"` mode: it now loads as a live
+  system.
 - `SequenceSystem` and the `sequence_system` module: the storage is crate-private
-  now, and a `StreamSystem` holds, records into and reads the streams. `Key`,
+  now, and a `StreamSystem` holds, records into and reads the streams. `StreamId`,
   `Sequence`, `AnyPointSequence`, `AnyValue`, `PointValue` and
   `RecordError` stay at the crate root and are also in `stream_system`.
 - The `serde` implementations of `SequenceSystem`: a system is saved as a

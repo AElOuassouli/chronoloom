@@ -55,7 +55,7 @@ fn motion_between() -> Formula {
 }
 
 fn system_with(motion: TimePointSequence<String>) -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system.insert_stream("motion", motion).unwrap();
     system
 }
@@ -200,7 +200,7 @@ fn patterns_compare_by_key_value_type_and_condition() {
     assert_eq!(pattern.value_type_name(), "i64");
     assert_eq!(
         format!("{pattern:?}"),
-        "Pattern { key: Key(\"count\"), condition: Greater(5) }"
+        "Pattern { key: StreamId(\"count\"), condition: Greater(5) }"
     );
 }
 
@@ -278,7 +278,7 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
         Pattern::new("signal", Condition::<i64>::Any),
         Pattern::new("signal", Condition::<i64>::Any),
     );
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("signal", numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
         .unwrap();
@@ -373,7 +373,7 @@ fn between_reads_each_run_of_the_extent_by_itself() {
 
 #[test]
 fn between_two_members_is_observed_where_both_are() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -405,7 +405,7 @@ fn while_holds_the_last_sample() {
         .enumerate()
         .map(|(index, count)| (index as i64 * 10, *count))
         .collect();
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("count", numbers("count", &events))
         .unwrap();
@@ -421,7 +421,7 @@ fn while_holds_the_last_sample() {
 
 #[test]
 fn while_holds_the_last_sample_to_the_end_of_the_extent() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -440,7 +440,7 @@ fn while_holds_the_last_sample_to_the_end_of_the_extent() {
 fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
     let spans_of = |events: &[(i64, i64)]| {
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system
             .insert_stream(
                 "count",
@@ -456,7 +456,7 @@ fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
 
 #[test]
 fn while_restarts_in_each_run_of_the_extent() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -474,7 +474,7 @@ fn while_restarts_in_each_run_of_the_extent() {
 
 #[test]
 fn while_within_reads_a_range() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "level",
@@ -498,7 +498,7 @@ fn while_within_reads_a_range() {
 
 #[test]
 fn occurs_is_active_on_the_instant_of_each_matching_point() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -524,7 +524,7 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
 // Combinations
 
 fn two_states() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "a",
@@ -563,7 +563,7 @@ fn the_algebra_nodes_are_the_operations_of_the_sequences() {
 
 #[test]
 fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
-    let system = StreamSystem::new();
+    let system = StreamSystem::batch();
     let everywhere = Formula::And(vec![]).evaluate_over(&system).unwrap();
     assert_eq!(bounds(&everywhere), [(i64::MIN, i64::MAX)]);
     assert_eq!(everywhere.observed(), &Extent::everything());
@@ -577,7 +577,7 @@ fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
 
 #[test]
 fn evaluation_names_what_went_wrong() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("count", numbers("count", &[(1, 1)]))
         .unwrap();
@@ -638,7 +638,7 @@ fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
     assert_eq!(bounds(&widened), [(8, i64::MAX)]);
 
     // A shift too large for a bounded span saturates rather than failing.
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
@@ -734,7 +734,7 @@ fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
 
 #[test]
 fn every_points_recipe_evaluates_like_its_events() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -758,7 +758,7 @@ fn every_points_recipe_evaluates_like_its_events() {
 
 #[test]
 fn matching_keeps_the_points_and_their_values() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -815,7 +815,7 @@ fn matching_and_between_report_what_cannot_be_read() {
 
 #[test]
 fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -854,7 +854,7 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
 
 #[test]
 fn changes_take_the_last_recorded_of_the_points_sharing_an_instant() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -897,7 +897,7 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points).unwrap();
 
         let processor = vec![
@@ -1061,7 +1061,7 @@ fn occurs_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::occurs(Pattern::new("p", condition))
@@ -1079,7 +1079,7 @@ fn occurs_matches_its_definition_at_every_instant() {
 
 #[test]
 fn hold_is_active_for_a_duration_from_each_matching_point() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "p",
@@ -1134,7 +1134,7 @@ fn hold_equals_its_shifted_occurs_and_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let ticks = random.between(1, 6);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let pattern = Pattern::new("p", condition);
@@ -1169,7 +1169,7 @@ fn while_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::while_matching(Pattern::new("p", condition))
@@ -1198,7 +1198,7 @@ fn while_within_matches_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let timeout = random.between(1, 12);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::while_within(Pattern::new("p", condition), timeout)
@@ -1232,7 +1232,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points).unwrap();
 
         let pattern = || Pattern::new("p", condition.clone());
@@ -1258,7 +1258,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
 
 #[test]
 fn while_within_leaves_what_follows_the_timeout_unknown() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -1304,7 +1304,7 @@ fn between_matches_its_definition_at_every_instant() {
         let (start_condition, starts) = random_test(random);
         let (end_condition, ends) = random_test(random);
 
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", first.clone()).unwrap();
         system.insert_stream("q", second.clone()).unwrap();
         let end_key = if same_member { "p" } else { "q" };
@@ -1405,7 +1405,7 @@ fn a_formula_that_reads_its_own_output_is_a_cycle() {
     assert_eq!(processor.check(), Err(cycle.clone()));
     assert_eq!(processor.validate(), Err(vec![cycle.clone()]));
     assert_eq!(
-        update::run(&StreamSystem::new(), &[processor]).map(drop),
+        update::run(&StreamSystem::batch(), &[processor]).map(drop),
         Err(cycle)
     );
 }
@@ -1422,7 +1422,7 @@ fn check_accepts_a_processor_that_reads_another_output_or_a_member() {
 
 #[test]
 fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();

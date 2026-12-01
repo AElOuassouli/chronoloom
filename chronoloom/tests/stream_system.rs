@@ -16,7 +16,9 @@ use chronoloom::{
 };
 
 use common::{bounds, for_each_seed, property_cases, span, spans, Random};
-use streams::{processors, stream, Op, Stream, POINT_INPUTS, STATE_INPUTS, TEXT_INPUTS};
+use streams::{
+    empty_streams, processors, stream, updates, POINT_INPUTS, STATE_INPUTS, TEXT_INPUTS,
+};
 
 /// A room: motion events, a door timeline, presence derived from motion, and
 /// occupancy derived from presence and the door.
@@ -581,55 +583,6 @@ fn a_slice_cuts_the_derived_streams_of_the_whole_system() {
     assert!(window.processors().eq(room.processors()));
 }
 
-/// The streams the generator's processors read, empty.
-fn empty_streams() -> StreamSystem {
-    let mut streams = StreamSystem::batch();
-    for key in POINT_INPUTS {
-        streams
-            .insert_stream(key, TimePointSequence::<i64>::new(key))
-            .unwrap();
-    }
-    for key in TEXT_INPUTS {
-        streams
-            .insert_stream(key, TimePointSequence::<String>::new(key))
-            .unwrap();
-    }
-    for key in STATE_INPUTS {
-        streams
-            .insert_stream(key, TimeIntervalSequence::new(key))
-            .unwrap();
-    }
-    streams
-}
-
-/// The stream's operations cut into updates of a few operations each, each
-/// built twice: one for the system, one for the oracle.
-fn updates(random: &mut Random, stream: &Stream) -> Vec<(Update, Update)> {
-    let fill = |update: &mut Update, op: &Op| match op {
-        Op::Point(key, timestamp, value) => {
-            update.points(*key, [TimePointEvent::new(*timestamp, *value)]);
-        }
-        Op::Text(key, timestamp, value) => {
-            update.points(*key, [TimePointEvent::new(*timestamp, value.clone())]);
-        }
-        Op::Span(key, start, end) => {
-            update.spans(*key, [span(*start, *end)]);
-        }
-    };
-
-    let mut updates = Vec::new();
-    let mut ops = stream.ops.iter().peekable();
-    while ops.peek().is_some() {
-        let (mut for_system, mut for_oracle) = (Update::new(), Update::new());
-        for op in ops.by_ref().take(1 + random.below(4) as usize) {
-            fill(&mut for_system, op);
-            fill(&mut for_oracle, op);
-        }
-        updates.push((for_system, for_oracle));
-    }
-    updates
-}
-
 #[test]
 fn derived_streams_always_equal_the_processors_run_from_scratch() {
     for_each_seed(property_cases(), |random, _| {
@@ -671,8 +624,19 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
         // evaluates every processor again, as a run from scratch would.
         if stream.from < stream.horizon {
             let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
-            system.observe(&window).unwrap();
+            let previous = system.clone();
+            let report = system.observe(&window).unwrap();
             oracle.observe(&window).unwrap();
+            // The report names exactly the derived streams the narrowing changed.
+            for key in system.derived() {
+                let moved = previous.get(key.as_str()) != system.get(key.as_str());
+                assert_eq!(report.changed().contains(key), moved, "{key}");
+            }
+            // Narrowed again to the same window, every processor is evaluated
+            // and nothing changes.
+            let again = system.observe(&window).unwrap();
+            assert!(again.changed().is_empty());
+            assert!(again.evaluated().iter().eq(system.derived()));
             let expected = update::run(&oracle, &list).unwrap();
             for key in expected.derived() {
                 assert_eq!(
@@ -906,24 +870,42 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
         update.spans("up", expected.iter().copied());
         by_spans.update(update).unwrap();
 
-        // By starts and ends, cut into updates of a few spans each, every
-        // update pushing its ends before its starts.
+        // By starts and ends: the flat list of every start and end in time
+        // order, cut at random positions, so an update may end between a start
+        // and its end, leaving the span open until a later one.
+        let mut inputs = Vec::new();
+        for (index, piece) in whole.iter().enumerate() {
+            inputs.push(Input::Start(piece.start()));
+            if !(leave_open && index + 1 == whole.len()) {
+                inputs.push(Input::End(piece.end_or_max()));
+            }
+        }
         let mut by_edges = up_system();
         let mut sequence = TimeIntervalSequence::new("up");
-        let mut pieces = whole.iter().enumerate().peekable();
-        while pieces.peek().is_some() {
-            let (mut starts, mut ends) = (Vec::new(), Vec::new());
-            for (index, piece) in pieces.by_ref().take(1 + random.below(3) as usize) {
-                starts.push(piece.start());
-                sequence.start_at(piece.start()).unwrap();
-                if !(leave_open && index + 1 == whole.len()) {
-                    ends.push(piece.end_or_max());
-                    sequence.end_at(piece.end_or_max()).unwrap();
+        let mut rest = inputs.as_slice();
+        while !rest.is_empty() {
+            let cut = 1 + random.below(rest.len() as u64) as usize;
+            let (piece, after) = rest.split_at(cut);
+            rest = after;
+            // Within an update, ends are pushed before starts: recording puts
+            // them back in time order.
+            let mut update = Update::new();
+            for input in piece {
+                if let Input::End(at) = *input {
+                    update.ends("up", [at]);
                 }
             }
-            let mut update = Update::new();
-            update.ends("up", ends).starts("up", starts);
+            for input in piece {
+                if let Input::Start(at) = *input {
+                    update.starts("up", [at]);
+                }
+            }
             by_edges.update(update).unwrap();
+            for input in piece {
+                input.apply(&mut sequence).unwrap();
+            }
+            // Between updates, the timeline is what the inputs so far make.
+            assert_eq!(by_edges.intervals("up"), Some(&sequence));
         }
 
         assert_eq!(by_edges.intervals("up"), Some(&expected));

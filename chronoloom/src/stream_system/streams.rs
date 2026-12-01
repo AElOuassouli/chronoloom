@@ -2,7 +2,7 @@
 //! update into them, relabelling one, and cutting all of them to an extent or
 //! a window of time.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 
 use crate::primitives::Timestamp;
@@ -96,10 +96,16 @@ pub(super) fn relabel(
     Ok(())
 }
 
-/// Narrow every stream's extent to its overlap with `extent`, cutting the
-/// data outside it.
-pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
-    for stream in streams.values_mut() {
+/// Narrow the extent of every stream but the `derived` ones to its overlap
+/// with `extent`, cutting the data outside it.
+///
+/// Derived streams are left as they were, so that evaluating their processors
+/// again compares the new outputs with the old ones.
+pub(super) fn observe(streams: &mut Streams, extent: &Extent, derived: &BTreeSet<StreamId>) {
+    for (key, stream) in streams.iter_mut() {
+        if derived.contains(key) {
+            continue;
+        }
         match stream {
             Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
             Sequence::TimeInterval(timeline) => timeline.observe(extent),

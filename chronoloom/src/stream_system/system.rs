@@ -518,8 +518,9 @@ impl StreamSystem {
     }
 
     fn observe_batch(&mut self, extent: &Extent) -> Result<Report, UpdateError> {
+        let derived: BTreeSet<StreamId> = self.derived().cloned().collect();
         self.change(None, |streams| {
-            streams::observe(streams, extent);
+            streams::observe(streams, extent, &derived);
             Ok(())
         })
     }

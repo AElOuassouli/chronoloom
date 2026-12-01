@@ -79,7 +79,8 @@
 - `StreamId`, the identity of a stream, kept apart from its attribute (its
   description). Two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute in place, keeping its
-  id and data. `StreamSystem::observe` narrows every stream's extent at once.
+  id and data. `StreamSystem::observe` narrows every stream's extent at once
+  and returns a `Report` of the derived streams the narrowing changed.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s, a key and a

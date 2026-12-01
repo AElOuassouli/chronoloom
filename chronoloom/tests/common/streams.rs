@@ -1,14 +1,17 @@
 //! The determinism generator of the stream system tests: random processors
 //! (step values, text patterns and chains), and random streams of
-//! events, recorded in time order a few at a time.
+//! events, recorded in time order a few at a time, over the empty streams the
+//! processors read.
 
 use std::collections::BTreeMap;
 
+use chronoloom::stream_system::{StreamSystem, Update};
 use chronoloom::{
     Condition, Events, Formula, OpenEnd, Pattern, Processor, Recipe, TimeIntervalEvent,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
-use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
+use super::common::{extent, span, spans, Random, DOMAIN_END, DOMAIN_START};
 
 const STEPS: u64 = 36;
 
@@ -254,4 +257,53 @@ pub fn stream(random: &mut Random) -> Stream {
 
     let horizon = marks.values().copied().max().unwrap_or(from) + random.between(0, 6);
     Stream { from, ops, horizon }
+}
+
+/// The streams the generator's processors read, empty.
+pub fn empty_streams() -> StreamSystem {
+    let mut streams = StreamSystem::batch();
+    for key in POINT_INPUTS {
+        streams
+            .insert_stream(key, TimePointSequence::<i64>::new(key))
+            .unwrap();
+    }
+    for key in TEXT_INPUTS {
+        streams
+            .insert_stream(key, TimePointSequence::<String>::new(key))
+            .unwrap();
+    }
+    for key in STATE_INPUTS {
+        streams
+            .insert_stream(key, TimeIntervalSequence::new(key))
+            .unwrap();
+    }
+    streams
+}
+
+/// The stream's operations cut into updates of a few operations each, each
+/// built twice: one for the system, one for the oracle.
+pub fn updates(random: &mut Random, stream: &Stream) -> Vec<(Update, Update)> {
+    let fill = |update: &mut Update, op: &Op| match op {
+        Op::Point(key, timestamp, value) => {
+            update.points(*key, [TimePointEvent::new(*timestamp, *value)]);
+        }
+        Op::Text(key, timestamp, value) => {
+            update.points(*key, [TimePointEvent::new(*timestamp, value.clone())]);
+        }
+        Op::Span(key, start, end) => {
+            update.spans(*key, [span(*start, *end)]);
+        }
+    };
+
+    let mut updates = Vec::new();
+    let mut ops = stream.ops.iter().peekable();
+    while ops.peek().is_some() {
+        let (mut for_system, mut for_oracle) = (Update::new(), Update::new());
+        for op in ops.by_ref().take(1 + random.below(4) as usize) {
+            fill(&mut for_system, op);
+            fill(&mut for_oracle, op);
+        }
+        updates.push((for_system, for_oracle));
+    }
+    updates
 }

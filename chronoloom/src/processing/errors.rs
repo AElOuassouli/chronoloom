@@ -12,29 +12,29 @@ use crate::store::StreamId;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ProcessError {
-    /// The system records no sequence for `key`.
-    UnknownKey {
-        /// The key nothing is recorded for.
-        key: StreamId,
+    /// The system records no sequence for `stream`.
+    UnknownStream {
+        /// The stream nothing is recorded for.
+        stream: StreamId,
     },
 
-    /// A state formula read `key`, which is a point sequence, not a timeline.
+    /// A state formula read `stream`, which is a point sequence, not a timeline.
     NotATimeline {
         /// The point sequence that was read as a timeline.
-        key: StreamId,
+        stream: StreamId,
     },
 
-    /// A pattern read `key`, which is a timeline, not a point sequence.
+    /// A pattern read `stream`, which is a timeline, not a point sequence.
     NotPoints {
         /// The timeline that was read as points.
-        key: StreamId,
+        stream: StreamId,
     },
 
     /// A pattern's condition is over another value type than the points of
     /// the stream it reads.
     ValueTypeMismatch {
         /// The point sequence the pattern reads.
-        key: StreamId,
+        stream: StreamId,
         /// The value type the stream's points carry.
         expected: &'static str,
         /// The value type the pattern's condition is over.
@@ -43,16 +43,16 @@ pub enum ProcessError {
 
     /// The outputs of a processor read each other in a circle.
     Cycle {
-        /// The keys of the outputs on the cycle, in key order. A cycle of one
+        /// The outputs on the cycle, in id order. A cycle of one
         /// is an output that reads itself.
-        keys: Vec<StreamId>,
+        streams: Vec<StreamId>,
     },
 
-    /// `key` is declared as an input and is also an output of the processor,
+    /// `stream` is declared as an input and is also an output of the processor,
     /// so every read of it reads the output and the declaration is dead.
     InputIsOutput {
-        /// The key that is both.
-        key: StreamId,
+        /// The stream that is both.
+        stream: StreamId,
     },
 
     /// `error` was found in the output filed under `output`; what
@@ -60,7 +60,7 @@ pub enum ProcessError {
     ///
     /// [`Processor::validate`]: crate::processor::Processor::validate
     InOutput {
-        /// The key of the output.
+        /// The id of the output.
         output: StreamId,
         /// What is wrong with it.
         error: Box<ProcessError>,
@@ -70,32 +70,38 @@ pub enum ProcessError {
 impl fmt::Display for ProcessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownKey { key } => write!(f, "no sequence for `{key}` in the system"),
-            Self::NotATimeline { key } => {
-                write!(f, "the sequence for `{key}` holds points, not a timeline")
+            Self::UnknownStream { stream } => write!(f, "no sequence for `{stream}` in the system"),
+            Self::NotATimeline { stream } => {
+                write!(
+                    f,
+                    "the sequence for `{stream}` holds points, not a timeline"
+                )
             }
-            Self::NotPoints { key } => {
-                write!(f, "the sequence for `{key}` is a timeline, not points")
+            Self::NotPoints { stream } => {
+                write!(f, "the sequence for `{stream}` is a timeline, not points")
             }
             Self::ValueTypeMismatch {
-                key,
+                stream,
                 expected,
                 found,
             } => write!(
                 f,
-                "the sequence for `{key}` holds `{expected}` values, \
+                "the sequence for `{stream}` holds `{expected}` values, \
                  but the condition is over `{found}`"
             ),
-            Self::Cycle { keys } => {
-                let keys: Vec<&str> = keys.iter().map(StreamId::as_str).collect();
+            Self::Cycle { streams } => {
+                let streams: Vec<&str> = streams.iter().map(StreamId::as_str).collect();
                 write!(
                     f,
                     "the outputs {} read each other in a circle",
-                    keys.join(", ")
+                    streams.join(", ")
                 )
             }
-            Self::InputIsOutput { key } => {
-                write!(f, "`{key}` is declared as an input and is also an output")
+            Self::InputIsOutput { stream } => {
+                write!(
+                    f,
+                    "`{stream}` is declared as an input and is also an output"
+                )
             }
             Self::InOutput { output, error } => write!(f, "in the output `{output}`: {error}"),
         }

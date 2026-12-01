@@ -681,12 +681,12 @@
           "properties": {
             "changes": {
               "properties": {
-                "key": {
+                "stream": {
                   "$ref": "#/$defs/StreamId"
                 }
               },
               "required": [
-                "key"
+                "stream"
               ],
               "type": "object"
             }
@@ -951,7 +951,7 @@
       ],
       "properties": {
         "condition": true,
-        "key": {
+        "stream": {
           "$ref": "#/$defs/StreamId"
         },
         "type": {
@@ -964,7 +964,7 @@
         }
       },
       "required": [
-        "key",
+        "stream",
         "type",
         "condition"
       ],
@@ -1022,12 +1022,12 @@
           "input": {
             "$ref": "#/$defs/Input"
           },
-          "key": {
+          "stream": {
             "$ref": "#/$defs/StreamId"
           }
         },
         "required": [
-          "key",
+          "stream",
           "input"
         ],
         "type": "object"

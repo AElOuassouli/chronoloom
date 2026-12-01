@@ -38,11 +38,11 @@ impl Recipe {
         compile_recipe(self).batch(system)
     }
 
-    /// Every key the output reads, with repeats.
-    pub(crate) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a StreamId>) {
+    /// Every stream the output reads, with repeats.
+    pub(crate) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
         match self {
-            Self::Timeline(formula) => formula.read_keys(keys),
-            Self::Points(events) => events.read_keys(keys),
+            Self::Timeline(formula) => formula.read_streams(streams),
+            Self::Points(events) => events.read_streams(streams),
         }
     }
 }
@@ -75,14 +75,18 @@ pub(crate) fn check_declared(
     is_output: impl Fn(&StreamId) -> bool,
     system: &BTreeMap<StreamId, Sequence>,
 ) -> Result<(), ProcessError> {
-    for (key, input) in inputs {
-        if is_output(key) {
-            return Err(ProcessError::InputIsOutput { key: key.clone() });
+    for (stream, input) in inputs {
+        if is_output(stream) {
+            return Err(ProcessError::InputIsOutput {
+                stream: stream.clone(),
+            });
         }
         let sequence = system
-            .get(key.as_str())
-            .ok_or_else(|| ProcessError::UnknownKey { key: key.clone() })?;
-        input.check(key, sequence)?;
+            .get(stream.as_str())
+            .ok_or_else(|| ProcessError::UnknownStream {
+                stream: stream.clone(),
+            })?;
+        input.check(stream, sequence)?;
     }
 
     Ok(())

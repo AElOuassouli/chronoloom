@@ -76,16 +76,16 @@
 //! - Data lies inside the extent it was observed over, and a document that
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
-//! - A processor passes [`Processor::check`], and no key appears twice in a
+//! - A processor passes [`Processor::check`], and no stream appears twice in a
 //!   system or among the inputs a processor declares; no processor id appears
 //!   twice in a system, and no two processors of a system share a formula. A `While` timeout is positive.
 //! - A system is loaded as it is built in code: the streams are inserted, then
 //!   the processors added in order. A processor the system refuses or that
-//!   fails over the streams, a key a processor writes that a stream already
+//!   fails over the streams, an output a processor writes that a stream already
 //!   holds, say, is the error of the load, naming its id.
 //!
 //! A refusal is the error of the format in use, and its message says what was
-//! wrong and, for a stream of a system, under which key.
+//! wrong and, for a stream of a system, under which id.
 //!
 //! # The closed set of value types
 //!
@@ -102,7 +102,7 @@
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the key too. A timeline stream is tagged
+//! tag is an error naming the stream too. A timeline stream is tagged
 //! `"intervals"`. A sequence that is a document on its own is typed by the
 //! caller, `TimePointSequence<T>` for any serialisable `T`, and carries no tag.
 //!
@@ -119,14 +119,14 @@
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in key order and its `processors` in the order they are
-//!   evaluated in. A stream is its key and its tagged `sequence`. The derived
+//!   `streams` in id order and its `processors` in the order they are
+//!   evaluated in. A stream is its id, `stream`, and its tagged `sequence`. The derived
 //!   streams are not stored: they are computed again on load, over the saved streams. A system whose derived
 //!   streams are not what its processors give over its own streams, a
 //!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
 //!   processors give over the saved ones, so it does not round trip. A
 //!   processor in a system is the body of its own document, without the format
-//!   number: its `id`, its `output` key, its `formula` and, when it declares
+//!   number: its `id`, its `output` id, its `formula` and, when it declares
 //!   any, its `inputs`. A document of another `mode` is refused.
 //!
 //! # JSON Schema
@@ -254,6 +254,6 @@ pub(crate) fn positive_timeout<'de, D: Deserializer<'de>>(
 }
 
 /// A message for an error that names a stream of a system.
-pub(crate) fn stream_error(key: impl fmt::Display, problem: impl fmt::Display) -> String {
-    format!("stream `{key}`: {problem}")
+pub(crate) fn stream_error(id: impl fmt::Display, problem: impl fmt::Display) -> String {
+    format!("stream `{id}`: {problem}")
 }

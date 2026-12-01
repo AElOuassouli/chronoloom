@@ -19,7 +19,7 @@ impl JsonSchema for Pattern {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let key = generator.subschema_for::<StreamId>();
+        let stream = generator.subschema_for::<StreamId>();
         let typed = |tag: &str, condition: Schema| {
             json_schema!({
                 "properties": {
@@ -40,11 +40,11 @@ impl JsonSchema for Pattern {
                             one of the value types of the format",
             "type": "object",
             "properties": {
-                "key": key,
+                "stream": stream,
                 "type": {"enum": ["f64", "i64", "bool", "text"]},
                 "condition": true
             },
-            "required": ["key", "type", "condition"],
+            "required": ["stream", "type", "condition"],
             "oneOf": variants
         })
     }
@@ -57,25 +57,25 @@ impl JsonSchema for Processor {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let id = generator.subschema_for::<ProcessorId>();
-        let key = generator.subschema_for::<StreamId>();
+        let stream = generator.subschema_for::<StreamId>();
         let output = generator.subschema_for::<Recipe>();
         let input = generator.subschema_for::<Input>();
 
         json_schema!({
-            "description": "A processor: one recipe, its id, the key of the output it produces, \
+            "description": "A processor: one recipe, its id, the id of the output stream it produces, \
                             the formula that produces it, and optionally what it \
                             expects of the inputs it reads",
             "type": "object",
             "properties": {
                 "format": {"const": 2},
                 "id": id,
-                "output": key,
+                "output": stream,
                 "inputs": {
                     "type": "array",
                     "items": {
                         "type": "object",
-                        "properties": {"key": key, "input": input},
-                        "required": ["key", "input"]
+                        "properties": {"stream": stream, "input": input},
+                        "required": ["stream", "input"]
                     }
                 },
                 "formula": output

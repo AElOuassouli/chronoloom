@@ -408,18 +408,18 @@ const STATE_KEYS: [&str; 2] = ["s", "t"];
 
 fn world(random: &mut Random) -> World {
     let mut system = StreamSystem::batch();
-    let points = POINT_KEYS.map(|key| {
+    let points = POINT_KEYS.map(|id| {
         let drawn = random.below(SPAN_COUNT + 1);
         let events = (0..drawn)
             .map(|_| TimePointEvent::new(random.between(0, DOMAIN_END), random.between(0, 4)))
             .collect();
-        let sequence = TimePointSequence::from_events(key, events).with_observed(extent(random));
-        system.insert_stream(key, sequence.clone()).unwrap();
+        let sequence = TimePointSequence::from_events(id, events).with_observed(extent(random));
+        system.insert_stream(id, sequence.clone()).unwrap();
         sequence
     });
-    let states = STATE_KEYS.map(|key| {
-        let (timeline, knowledge) = observed_timeline(random, key);
-        system.insert_stream(key, timeline).unwrap();
+    let states = STATE_KEYS.map(|id| {
+        let (timeline, knowledge) = observed_timeline(random, id);
+        system.insert_stream(id, timeline).unwrap();
         knowledge
     });
 

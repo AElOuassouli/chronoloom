@@ -1,4 +1,4 @@
-//! A [`Pattern`] as data: its key, the type of the values it reads, and its
+//! A [`Pattern`] as data: its stream, the type of the values it reads, and its
 //! condition. The types are the closed set of the
 //! [`serialisation`](crate::serialisation) module.
 
@@ -21,7 +21,7 @@ enum ConditionRef<'a> {
 #[derive(Serialize)]
 #[serde(rename = "Pattern")]
 struct PatternRef<'a> {
-    key: &'a StreamId,
+    stream: &'a StreamId,
     #[serde(flatten)]
     condition: ConditionRef<'a>,
 }
@@ -51,13 +51,13 @@ impl Serialize for Pattern {
             ser::Error::custom(format_args!(
                 "the pattern on `{}` reads `{}` values, which the format does not support: it \
                  supports f64, i64, bool and String",
-                self.key,
+                self.stream,
                 self.condition.value_type_name()
             ))
         })?;
 
         PatternRef {
-            key: &self.key,
+            stream: &self.stream,
             condition,
         }
         .serialize(serializer)
@@ -85,7 +85,7 @@ enum ConditionBody {
 
 #[derive(Deserialize)]
 struct PatternBody {
-    key: StreamId,
+    stream: StreamId,
     #[serde(flatten)]
     condition: ConditionBody,
 }
@@ -95,15 +95,15 @@ impl<'de> Deserialize<'de> for Pattern {
     ///
     /// Refuses a value type outside the closed set.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let PatternBody { key, condition } = PatternBody::deserialize(deserializer)?;
+        let PatternBody { stream, condition } = PatternBody::deserialize(deserializer)?;
 
         match condition {
-            ConditionBody::F64 { condition } => Ok(Self::new(key, condition)),
-            ConditionBody::I64 { condition } => Ok(Self::new(key, condition)),
-            ConditionBody::Bool { condition } => Ok(Self::new(key, condition)),
-            ConditionBody::Text { condition } => Ok(Self::new(key, condition)),
+            ConditionBody::F64 { condition } => Ok(Self::new(stream, condition)),
+            ConditionBody::I64 { condition } => Ok(Self::new(stream, condition)),
+            ConditionBody::Bool { condition } => Ok(Self::new(stream, condition)),
+            ConditionBody::Text { condition } => Ok(Self::new(stream, condition)),
             ConditionBody::Unsupported => Err(de::Error::custom(format_args!(
-                "the pattern on `{key}` reads an unsupported value type: the format supports \
+                "the pattern on `{stream}` reads an unsupported value type: the format supports \
                  f64, i64, bool and text"
             ))),
         }

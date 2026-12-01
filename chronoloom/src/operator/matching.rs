@@ -22,7 +22,7 @@ impl Matching {
         &self,
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<AnyPointSequence, ProcessError> {
-        let points = points(&self.pattern.key, inputs)?;
+        let points = points(&self.pattern.stream, inputs)?;
         let mut matching = self
             .pattern
             .condition

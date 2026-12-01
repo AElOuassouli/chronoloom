@@ -10,10 +10,10 @@ use crate::sequences::TimePointSequence;
 use crate::store::{ErasedPoints, PointValue, StreamId};
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a
-/// [`StreamSystem`], by key, all or nothing.
+/// [`StreamSystem`], by stream, all or nothing.
 ///
-/// An update maps keys to the events that arrived for them, such as one tick
-/// of a sensor system. Each push gives its key and carries events of one value
+/// An update maps stream ids to the events that arrived for them, such as one tick
+/// of a sensor system. Each push names its stream and carries events of one value
 /// type, so `f64` readings and `String` log lines can travel in the same
 /// update.
 ///
@@ -54,7 +54,7 @@ use crate::store::{ErasedPoints, PointValue, StreamId};
 ///
 /// Pushing is never checked against a system, because an update does not know
 /// which system it is for. Every check happens when it is recorded, and the
-/// update is recorded whole or not at all. Pushing to one key twice is fine:
+/// update is recorded whole or not at all. Pushing to one stream twice is fine:
 /// both sets of events are recorded.
 ///
 /// [`StreamSystem`]: super::StreamSystem
@@ -63,8 +63,8 @@ use crate::store::{ErasedPoints, PointValue, StreamId};
 /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
 #[derive(Debug, Default)]
 pub struct Update {
-    /// In push order. Kept as pushed rather than grouped by key, so a second
-    /// push to one key never has to reconcile its value type with the first —
+    /// In push order. Kept as pushed rather than grouped by stream, so a second
+    /// push to one stream never has to reconcile its value type with the first —
     /// the system checks each against the sequence it is for.
     pub(crate) chunks: Vec<(StreamId, Pending)>,
 }
@@ -76,63 +76,63 @@ impl Update {
         Self { chunks: Vec::new() }
     }
 
-    /// Add point events for the sequence for `key`.
+    /// Add point events for the sequence for `stream`.
     ///
     /// The events may be in any order; recording puts them in time order.
     pub fn points<T: PointValue>(
         &mut self,
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         events: impl IntoIterator<Item = TimePointEvent<T>>,
     ) -> &mut Self {
         let events: Vec<TimePointEvent<T>> = events.into_iter().collect();
         self.chunks
-            .push((key.into(), Pending::Points(Box::new(events))));
+            .push((stream.into(), Pending::Points(Box::new(events))));
 
         self
     }
 
-    /// Add spans for the timeline for `key`.
+    /// Add spans for the timeline for `stream`.
     pub fn spans(
         &mut self,
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         spans: impl IntoIterator<Item = TimeIntervalEvent<()>>,
     ) -> &mut Self {
-        self.timeline(key, spans.into_iter().map(TimelineInput::Span))
+        self.timeline(stream, spans.into_iter().map(TimelineInput::Span))
     }
 
-    /// Add starts for the timeline for `key`: each opens a span at its
+    /// Add starts for the timeline for `stream`: each opens a span at its
     /// instant.
     pub fn starts(
         &mut self,
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
-        self.timeline(key, instants.into_iter().map(TimelineInput::Start))
+        self.timeline(stream, instants.into_iter().map(TimelineInput::Start))
     }
 
-    /// Add ends for the timeline for `key`: each closes the open span at its
+    /// Add ends for the timeline for `stream`: each closes the open span at its
     /// instant.
     pub fn ends(
         &mut self,
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
-        self.timeline(key, instants.into_iter().map(TimelineInput::End))
+        self.timeline(stream, instants.into_iter().map(TimelineInput::End))
     }
 
     fn timeline(
         &mut self,
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         inputs: impl Iterator<Item = TimelineInput>,
     ) -> &mut Self {
         self.chunks
-            .push((key.into(), Pending::Timeline(inputs.collect())));
+            .push((stream.into(), Pending::Timeline(inputs.collect())));
 
         self
     }
 
     /// How many events, spans, starts and ends the update carries, across every
-    /// key.
+    /// stream.
     #[must_use]
     pub fn len(&self) -> usize {
         self.chunks.iter().map(|(_, pending)| pending.len()).sum()

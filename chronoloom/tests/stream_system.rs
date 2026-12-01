@@ -80,7 +80,7 @@ fn an_update_reaches_every_processor_that_reads_it_and_no_other() {
         report
             .changed()
             .iter()
-            .map(|key| key.as_str())
+            .map(|id| id.as_str())
             .collect::<Vec<_>>(),
         ["occupied", "presence"]
     );
@@ -98,7 +98,7 @@ fn an_update_reaches_every_processor_that_reads_it_and_no_other() {
         report
             .changed()
             .iter()
-            .map(|key| key.as_str())
+            .map(|id| id.as_str())
             .collect::<Vec<_>>(),
         ["bright"]
     );
@@ -124,7 +124,7 @@ fn an_update_reaches_a_processor_through_two_levels_of_outputs() {
 
     // Motion reaches `alarm` only through `presence` and `occupied`.
     let report = room.update(motion(&[(10, "start"), (25, "end")])).unwrap();
-    let evaluated: Vec<&str> = report.evaluated().iter().map(|key| key.as_str()).collect();
+    let evaluated: Vec<&str> = report.evaluated().iter().map(|id| id.as_str()).collect();
     assert_eq!(evaluated, ["alarm", "occupied", "presence"]);
     assert_eq!(bounds(room.intervals("alarm").unwrap()), [(40, 50)]);
 }
@@ -147,7 +147,7 @@ fn a_processor_that_reads_nothing_that_changed_is_not_evaluated() {
 }
 
 #[test]
-fn an_output_key_that_starts_with_another_output_key_is_independent() {
+fn an_output_id_that_starts_with_another_output_id_is_independent() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
@@ -197,8 +197,8 @@ fn an_output_key_that_starts_with_another_output_key_is_independent() {
 #[test]
 fn streams_and_derived_streams_are_told_apart() {
     let room = room();
-    let streams: Vec<&str> = room.streams().map(|key| key.as_str()).collect();
-    let derived: Vec<&str> = room.derived().map(|key| key.as_str()).collect();
+    let streams: Vec<&str> = room.streams().map(|id| id.as_str()).collect();
+    let derived: Vec<&str> = room.derived().map(|id| id.as_str()).collect();
     assert_eq!(streams, ["door", "motion"]);
     assert_eq!(derived, ["occupied", "presence"]);
     assert!(room.is_derived("presence") && !room.is_derived("motion"));
@@ -213,17 +213,17 @@ fn streams_and_derived_streams_are_told_apart() {
         .unwrap()
         .inputs()
         .into_iter()
-        .map(|key| key.as_str())
+        .map(|id| id.as_str())
         .collect();
     assert_eq!(inputs, ["door", "presence"]);
 }
 
 #[test]
-fn the_producer_of_a_key_is_found_by_the_key_alone() {
+fn the_producer_of_a_stream_is_found_by_its_id_alone() {
     let mut room = room();
-    let producer_of = |system: &StreamSystem, key: &str| {
+    let producer_of = |system: &StreamSystem, id: &str| {
         system
-            .producer(key)
+            .producer(id)
             .map(|processor| processor.output().as_str().to_owned())
     };
 
@@ -237,7 +237,7 @@ fn the_producer_of_a_key_is_found_by_the_key_alone() {
         Some("occupied")
     );
 
-    // What the processor writes follows the processor: removed, the key is
+    // What the processor writes follows the processor: removed, the id is
     // neither derived nor produced, and a stream can take it.
     room.remove_processor("occupied").unwrap();
     assert!(!room.contains("occupied"));
@@ -256,7 +256,7 @@ fn a_derived_stream_is_read_only() {
     assert_eq!(
         room.update(into_derived),
         Err(UpdateError::Derived {
-            key: "presence".into()
+            stream: "presence".into()
         })
     );
     assert!(matches!(
@@ -275,11 +275,11 @@ fn a_derived_stream_is_read_only() {
 }
 
 #[test]
-fn a_processor_reads_only_what_exists_and_takes_a_free_key() {
+fn a_processor_reads_only_what_exists_and_takes_a_free_id() {
     let mut room = room();
     let before = room.clone();
 
-    // Its own output (a cycle), or a key the system does not hold.
+    // Its own output (a cycle), or a stream the system does not hold.
     assert!(matches!(
         room.add_processor(Processor::new("loop", "loop", Formula::state("loop"))),
         Err(UpdateError::Process {
@@ -291,11 +291,13 @@ fn a_processor_reads_only_what_exists_and_takes_a_free_key() {
         room.add_processor(Processor::new("later", "later", Formula::state("missing"))),
         Err(UpdateError::Process { .. })
     ));
-    // An output key already in use, by a stream or another processor.
+    // An output id already in use, by a stream or another processor.
     for (taken, read) in [("door", "presence"), ("presence", "door")] {
         assert_eq!(
             room.add_processor(Processor::new("fresh", taken, Formula::state(read))),
-            Err(UpdateError::Taken { key: taken.into() })
+            Err(UpdateError::Taken {
+                stream: taken.into()
+            })
         );
     }
     // A member of another shape than the formula reads.
@@ -318,14 +320,14 @@ fn what_a_processor_reads_cannot_be_removed() {
     assert_eq!(
         room.remove_stream("motion"),
         Err(UpdateError::Read {
-            key: "motion".into(),
+            stream: "motion".into(),
             by: "presence".into()
         })
     );
     assert_eq!(
         room.remove_processor("presence"),
         Err(UpdateError::Read {
-            key: "presence".into(),
+            stream: "presence".into(),
             by: "occupied".into()
         })
     );
@@ -383,7 +385,7 @@ fn processors_are_evaluated_in_read_order_whatever_their_ids() {
     let mut update = Update::new();
     update.spans("door", [span(30, 40)]);
     let report = room.update(update).unwrap();
-    let evaluated: Vec<&str> = report.evaluated().iter().map(|key| key.as_str()).collect();
+    let evaluated: Vec<&str> = report.evaluated().iter().map(|id| id.as_str()).collect();
     assert_eq!(evaluated, ["both", "closed", "either", "open"]);
     assert_eq!(
         bounds(room.intervals("open").unwrap()),
@@ -420,7 +422,7 @@ fn a_taken_id_label_or_output_is_refused_and_changes_nothing() {
     assert_eq!(
         room.add_processor(Processor::new("other", "occupied", Formula::state("door"))),
         Err(UpdateError::Taken {
-            key: "occupied".into()
+            stream: "occupied".into()
         })
     );
     assert_eq!(room, before);
@@ -485,7 +487,7 @@ fn a_processor_is_removed_by_id_unless_its_output_is_read() {
     assert_eq!(
         room.remove_processor("p1"),
         Err(UpdateError::Read {
-            key: "closed".into(),
+            stream: "closed".into(),
             by: "p2".into()
         })
     );
@@ -496,7 +498,7 @@ fn a_processor_is_removed_by_id_unless_its_output_is_read() {
     assert!(!room.contains("open") && room.processor("p2").is_none());
     room.remove_processor("p1").unwrap();
     assert_eq!(room.processors().len(), 0);
-    assert_eq!(room.keys().count(), 1);
+    assert_eq!(room.stream_ids().count(), 1);
 }
 
 #[test]
@@ -594,9 +596,9 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
 
         let mut system = StreamSystem::batch();
         let mut oracle = empty_streams();
-        for key in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
-            let sequence = oracle.get(key).expect("filled above").clone();
-            system.insert_stream(*key, sequence).unwrap();
+        for id in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
+            let sequence = oracle.get(id).expect("filled above").clone();
+            system.insert_stream(*id, sequence).unwrap();
         }
         for processor in &list {
             system.add_processor(processor.clone()).unwrap();
@@ -609,17 +611,13 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
 
             // From scratch: every processor added to the streams as they are.
             let expected = update::run(&oracle, &list).unwrap();
-            let derived: Vec<&str> = system.derived().map(|key| key.as_str()).collect();
-            let wanted: Vec<&str> = expected.derived().map(|key| key.as_str()).collect();
+            let derived: Vec<&str> = system.derived().map(|id| id.as_str()).collect();
+            let wanted: Vec<&str> = expected.derived().map(|id| id.as_str()).collect();
             assert_eq!(derived, wanted);
-            for key in expected.derived() {
-                assert_eq!(
-                    system.get(key.as_str()),
-                    expected.get(key.as_str()),
-                    "{key}"
-                );
-                let moved = previous.get(key.as_str()) != expected.get(key.as_str());
-                assert_eq!(report.changed().contains(key), moved, "{key}");
+            for id in expected.derived() {
+                assert_eq!(system.get(id.as_str()), expected.get(id.as_str()), "{id}");
+                let moved = previous.get(id.as_str()) != expected.get(id.as_str());
+                assert_eq!(report.changed().contains(id), moved, "{id}");
             }
         }
 
@@ -631,9 +629,9 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
             let report = system.observe(&window).unwrap();
             oracle.observe(&window).unwrap();
             // The report names exactly the derived streams the narrowing changed.
-            for key in system.derived() {
-                let moved = previous.get(key.as_str()) != system.get(key.as_str());
-                assert_eq!(report.changed().contains(key), moved, "{key}");
+            for id in system.derived() {
+                let moved = previous.get(id.as_str()) != system.get(id.as_str());
+                assert_eq!(report.changed().contains(id), moved, "{id}");
             }
             // Narrowed again to the same window, every processor is evaluated
             // and nothing changes.
@@ -641,21 +639,17 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
             assert!(again.changed().is_empty());
             assert!(again.evaluated().iter().eq(system.derived()));
             let expected = update::run(&oracle, &list).unwrap();
-            for key in expected.derived() {
-                assert_eq!(
-                    system.get(key.as_str()),
-                    expected.get(key.as_str()),
-                    "{key}"
-                );
+            for id in expected.derived() {
+                assert_eq!(system.get(id.as_str()), expected.get(id.as_str()), "{id}");
             }
         }
     });
 }
 
-/// The timestamps of the points of `key`.
-fn instants(system: &StreamSystem, key: &str) -> Vec<i64> {
+/// The timestamps of the points of `id`.
+fn instants(system: &StreamSystem, id: &str) -> Vec<i64> {
     system
-        .points::<String>(key)
+        .points::<String>(id)
         .unwrap()
         .iter()
         .map(|event| event.timestamp())
@@ -666,14 +660,14 @@ fn instants(system: &StreamSystem, key: &str) -> Vec<i64> {
 fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
     let mut room = room();
     let untouched = room.clone();
-    let cycle = |key: &str| UpdateError::Process {
-        processor: key.into(),
+    let cycle = |id: &str| UpdateError::Process {
+        processor: id.into(),
         error: ProcessError::Cycle {
-            keys: vec![key.into()],
+            streams: vec![id.into()],
         },
     };
 
-    // Over a recorded stream, over a derived stream, and over a key nothing
+    // Over a recorded stream, over a derived stream, and over an id nothing
     // holds: a stream is never rewritten in place.
     let motion = Processor::new(
         "motion",
@@ -702,13 +696,13 @@ fn a_processor_reading_its_own_output_is_a_cycle_and_changes_nothing() {
     assert_eq!(
         motion.check(),
         Err(ProcessError::Cycle {
-            keys: vec!["motion".into()]
+            streams: vec!["motion".into()]
         })
     );
     assert_eq!(
         motion.evaluate(&room),
         Err(ProcessError::Cycle {
-            keys: vec!["motion".into()]
+            streams: vec!["motion".into()]
         })
     );
 }
@@ -827,7 +821,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
     assert_eq!(
         room.remove_processor("motion.clean"),
         Err(UpdateError::Read {
-            key: "motion.clean".into(),
+            stream: "motion.clean".into(),
             by: "presence".into(),
         })
     );
@@ -992,7 +986,7 @@ fn a_span_reaching_across_a_start_is_accepted_only_after_the_start() {
     assert_eq!(
         whole.update(update).unwrap_err(),
         UpdateError::Record(RecordError::Timeline {
-            key: "up".into(),
+            stream: "up".into(),
             error: IntervalError::StartBeforeLastEnd { end: 15, start: 10 },
         })
     );
@@ -1085,8 +1079,8 @@ fn a_refused_start_or_end_records_nothing() {
         let error = system.update(update).unwrap_err();
         assert_eq!(system, before);
         match error {
-            UpdateError::Record(RecordError::Timeline { key, error }) => {
-                assert_eq!(key, "up");
+            UpdateError::Record(RecordError::Timeline { stream: id, error }) => {
+                assert_eq!(id, "up");
                 error
             }
             other => panic!("not a refusal of the timeline: {other:?}"),
@@ -1149,7 +1143,7 @@ fn a_refused_start_or_end_records_nothing() {
 #[test]
 fn a_refused_start_or_end_names_the_timeline_and_the_instant() {
     let error = RecordError::Timeline {
-        key: "up".to_owned(),
+        stream: "up".to_owned(),
         error: IntervalError::NoOpenSpan { end: 3 },
     };
     assert_eq!(
@@ -1209,7 +1203,7 @@ fn a_span_between_a_start_and_its_end_in_one_update_is_refused() {
     assert_eq!(
         system.update(update),
         Err(UpdateError::Record(RecordError::Timeline {
-            key: "up".into(),
+            stream: "up".into(),
             error: IntervalError::AfterOpenSpan { open: 0, start: 5 },
         }))
     );
@@ -1291,7 +1285,7 @@ fn an_update_of_a_timeline_is_accepted_exactly_when_its_inputs_apply_in_time_ord
                 assert_eq!(
                     error,
                     UpdateError::Record(RecordError::Timeline {
-                        key: "up".into(),
+                        stream: "up".into(),
                         error: first,
                     })
                 );
@@ -1321,9 +1315,9 @@ fn set_mode_changes_the_mode_and_nothing_else() {
     room.set_mode(DatasetMode::Live);
     assert_eq!(room.mode(), DatasetMode::Live);
     assert_ne!(room, before);
-    assert!(room.keys().eq(before.keys()));
-    for key in before.keys() {
-        assert_eq!(room.get(key.as_str()), before.get(key.as_str()), "{key}");
+    assert!(room.stream_ids().eq(before.stream_ids()));
+    for id in before.stream_ids() {
+        assert_eq!(room.get(id.as_str()), before.get(id.as_str()), "{id}");
     }
     assert!(room.processors().eq(before.processors()));
 
@@ -1363,11 +1357,11 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
         let (mut live, mut batch) = (StreamSystem::live(), StreamSystem::batch());
 
         let inputs = empty_streams();
-        let keys: Vec<&str> = inputs.keys().map(|key| key.as_str()).collect();
-        for key in &keys {
-            let sequence = inputs.get(key).unwrap();
+        let ids: Vec<&str> = inputs.stream_ids().map(|id| id.as_str()).collect();
+        for id in &ids {
+            let sequence = inputs.get(id).unwrap();
             alike(&mut live, &mut batch, |system| {
-                system.insert_stream(*key, sequence.clone())
+                system.insert_stream(*id, sequence.clone())
             });
         }
         for processor in &list {
@@ -1393,7 +1387,7 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
         agree(&live, &batch);
 
         alike(&mut live, &mut batch, |system| {
-            system.relabel(keys[0], "renamed")
+            system.relabel(ids[0], "renamed")
         });
         alike(&mut live, &mut batch, |system| {
             system.relabel(list[0].output().as_str(), "renamed")
@@ -1403,8 +1397,8 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
             alike(&mut live, &mut batch, |system| system.observe(&window));
         }
         // Refused while read, then taken out once nothing reads them.
-        for key in &keys {
-            alike(&mut live, &mut batch, |system| system.remove_stream(key));
+        for id in &ids {
+            alike(&mut live, &mut batch, |system| system.remove_stream(id));
         }
         for processor in list.iter().rev() {
             alike(&mut live, &mut batch, |system| {
@@ -1414,8 +1408,8 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
         alike(&mut live, &mut batch, |system| {
             system.remove_processor("nothing")
         });
-        for key in &keys {
-            alike(&mut live, &mut batch, |system| system.remove_stream(key));
+        for id in &ids {
+            alike(&mut live, &mut batch, |system| system.remove_stream(id));
         }
         assert!(live.is_empty() && batch.is_empty());
     });

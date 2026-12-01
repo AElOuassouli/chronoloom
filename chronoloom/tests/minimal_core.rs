@@ -64,12 +64,8 @@ fn derived_as_from_scratch(system: &StreamSystem, streams: &StreamSystem) {
     let list: Vec<Processor> = system.processors().cloned().collect();
     let expected = update::run(streams, &list).expect("the processors run from scratch");
     assert!(system.derived().eq(expected.derived()));
-    for key in expected.derived() {
-        assert_eq!(
-            system.get(key.as_str()),
-            expected.get(key.as_str()),
-            "{key}"
-        );
+    for id in expected.derived() {
+        assert_eq!(system.get(id.as_str()), expected.get(id.as_str()), "{id}");
     }
 }
 
@@ -324,7 +320,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|stream| stream["key"] == "door")
+            .find(|stream| stream["stream"] == "door")
             .unwrap();
         assert_eq!(
             door_document["sequence"]["spans"],
@@ -390,10 +386,10 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
 fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(), UpdateError> {
     let derived: Vec<String> = system.derived().map(ToString::to_string).collect();
     let listed: Vec<Processor> = system.processors().cloned().collect();
-    let read = |key: &str| {
+    let read = |id: &str| {
         listed
             .iter()
-            .any(|processor| processor.inputs().iter().any(|input| input.as_str() == key))
+            .any(|processor| processor.inputs().iter().any(|input| input.as_str() == id))
     };
     let point = POINT_INPUTS[random.below(2) as usize];
     let state = STATE_INPUTS[random.below(2) as usize];
@@ -401,15 +397,15 @@ fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(
 
     match random.below(14) {
         // Recording: into a derived stream, a value of another type, an
-        // unknown key, or a span after a start in one update. Each comes with
+        // unknown stream, or a span after a start in one update. Each comes with
         // a valid part, which must not be recorded either.
         0..=3 => {
             let mut update = Update::new();
             update.points(point, [TimePointEvent::new(at, 1_i64)]);
             match random.below(4) {
                 0 if !derived.is_empty() => {
-                    let key = &derived[random.below(derived.len() as u64) as usize];
-                    update.spans(key.as_str(), [span(at, at + 2)]);
+                    let id = &derived[random.below(derived.len() as u64) as usize];
+                    update.spans(id.as_str(), [span(at, at + 2)]);
                 }
                 1 => {
                     update.points(TEXT_INPUTS[0], [TimePointEvent::new(at, 2_i64)]);
@@ -430,29 +426,29 @@ fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(
             }
             system.update(update).map(drop)
         }
-        // A stream over a derived one, or of another shape under a key that
+        // A stream over a derived one, or of another shape under an id that
         // is read.
         4 => match derived.first() {
-            Some(key) => system
-                .insert_stream(key.as_str(), TimeIntervalSequence::new("over"))
+            Some(id) => system
+                .insert_stream(id.as_str(), TimeIntervalSequence::new("over"))
                 .map(drop),
             None => system.remove_processor("nothing").map(drop),
         },
         5 => {
-            let key = [
+            let id = [
                 POINT_INPUTS[0],
                 POINT_INPUTS[1],
                 TEXT_INPUTS[0],
                 STATE_INPUTS[0],
             ]
             .into_iter()
-            .find(|key| read(key));
-            match key {
-                Some(key) if system.intervals(key).is_some() => system
-                    .insert_stream(key, TimePointSequence::<bool>::new(key))
+            .find(|id| read(id));
+            match id {
+                Some(id) if system.intervals(id).is_some() => system
+                    .insert_stream(id, TimePointSequence::<bool>::new(id))
                     .map(drop),
-                Some(key) => system
-                    .insert_stream(key, TimeIntervalSequence::new(key))
+                Some(id) => system
+                    .insert_stream(id, TimeIntervalSequence::new(id))
                     .map(drop),
                 None => system.relabel("nowhere", "label"),
             }
@@ -460,14 +456,14 @@ fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(
         // Removing a stream that is read or a derived one, a processor that
         // is not there or whose output is read.
         6 => {
-            let key = POINT_INPUTS
+            let id = POINT_INPUTS
                 .into_iter()
                 .chain(TEXT_INPUTS)
                 .chain(STATE_INPUTS)
-                .find(|key| read(key));
-            match (key, derived.first()) {
-                (Some(key), _) => system.remove_stream(key).map(drop),
-                (None, Some(key)) => system.remove_stream(key.as_str()).map(drop),
+                .find(|id| read(id));
+            match (id, derived.first()) {
+                (Some(id), _) => system.remove_stream(id).map(drop),
+                (None, Some(id)) => system.remove_stream(id.as_str()).map(drop),
                 (None, None) => system.remove_processor("p0").map(drop),
             }
         }
@@ -524,7 +520,7 @@ fn invalid_operation(random: &mut Random, system: &mut StreamSystem) -> Result<(
             .map(drop),
         // A timeline formula over points, or relabelling a derived stream.
         _ => match derived.first() {
-            Some(key) if random.chance(1, 2) => system.relabel(key.as_str(), "label"),
+            Some(id) if random.chance(1, 2) => system.relabel(id.as_str(), "label"),
             _ => system
                 .add_processor(Processor::new("fresh", "fresh", Formula::state(point)))
                 .map(drop),
@@ -574,9 +570,9 @@ fn every_refusal_leaves_the_system_as_it_was() {
         );
         system.update(valid).unwrap();
         let mut streams = empty_streams();
-        for key in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
+        for id in POINT_INPUTS.iter().chain(&TEXT_INPUTS).chain(&STATE_INPUTS) {
             streams
-                .insert_stream(*key, system.get(key).unwrap().clone())
+                .insert_stream(*id, system.get(id).unwrap().clone())
                 .unwrap();
         }
         derived_as_from_scratch(&system, &streams);

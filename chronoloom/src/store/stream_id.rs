@@ -3,7 +3,7 @@
 use core::borrow::Borrow;
 use core::fmt;
 
-/// What identifies a stream inside a [`StreamSystem`]: the key it is filed
+/// What identifies a stream inside a [`StreamSystem`]: the name it is filed
 /// under in the system's map of streams.
 ///
 /// A stream id is the stream's identity and its attribute is its description.
@@ -39,14 +39,14 @@ impl StreamId {
 }
 
 impl From<&str> for StreamId {
-    fn from(key: &str) -> Self {
-        Self(key.to_owned())
+    fn from(id: &str) -> Self {
+        Self(id.to_owned())
     }
 }
 
 impl From<String> for StreamId {
-    fn from(key: String) -> Self {
-        Self(key)
+    fn from(id: String) -> Self {
+        Self(id)
     }
 }
 

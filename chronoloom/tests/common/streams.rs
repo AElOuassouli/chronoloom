@@ -20,7 +20,7 @@ pub const POINT_INPUTS: [&str; 2] = ["p", "q"];
 pub const STATE_INPUTS: [&str; 2] = ["s", "t"];
 pub const TEXT_INPUTS: [&str; 1] = ["r"];
 
-/// The keys a formula may read, by what they hold.
+/// The streams a formula may read, by what they hold.
 struct Pools {
     states: Vec<String>,
     numbers: Vec<String>,
@@ -52,8 +52,8 @@ fn number_condition(random: &mut Random) -> Condition<i64> {
     }
 }
 
-fn pick(random: &mut Random, keys: &[String]) -> String {
-    keys[random.below(keys.len() as u64) as usize].clone()
+fn pick(random: &mut Random, ids: &[String]) -> String {
+    ids[random.below(ids.len() as u64) as usize].clone()
 }
 
 fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
@@ -118,7 +118,7 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
     let mut processors: Vec<Processor> = Vec::new();
 
     for index in 0..random.between(1, 5) {
-        let key = format!("x{index}");
+        let id = format!("x{index}");
         let (recipe, pool): (Recipe, _) = match random.below(5) {
             0 | 1 => (formula(random, &pools, 3).into(), &mut pools.states),
             4 => {
@@ -151,10 +151,10 @@ pub fn processors(random: &mut Random) -> Vec<Processor> {
         }
         processors.push(Processor::new(
             format!("p{}", 4 - index),
-            key.as_str(),
+            id.as_str(),
             recipe,
         ));
-        pool.push(key);
+        pool.push(id);
     }
 
     processors
@@ -186,7 +186,7 @@ pub fn stream(random: &mut Random) -> Stream {
     let from = random.between(DOMAIN_START, 10);
 
     let mut pending: BTreeMap<&'static str, Pending> = BTreeMap::new();
-    for key in POINT_INPUTS {
+    for id in POINT_INPUTS {
         let mut points: Vec<(i64, i64)> = (0..random.below(14))
             .map(|_| {
                 (
@@ -197,15 +197,15 @@ pub fn stream(random: &mut Random) -> Stream {
             .filter(|point| point.0 >= from)
             .collect();
         points.sort_by_key(|point| point.0);
-        pending.insert(key, Pending::Points(points));
+        pending.insert(id, Pending::Points(points));
     }
-    for key in TEXT_INPUTS {
+    for id in TEXT_INPUTS {
         let mut texts: Vec<(i64, String)> = (0..random.below(14))
             .map(|_| (random.between(DOMAIN_START, DOMAIN_END), word(random)))
             .filter(|point| point.0 >= from)
             .collect();
         texts.sort_by_key(|point| point.0);
-        pending.insert(key, Pending::Texts(texts));
+        pending.insert(id, Pending::Texts(texts));
     }
     let drawn = [
         extent(random)
@@ -218,41 +218,41 @@ pub fn stream(random: &mut Random) -> Stream {
             .map(TimeIntervalEvent::bounds)
             .collect(),
     ];
-    for (key, mut timeline) in STATE_INPUTS.into_iter().zip(drawn) {
+    for (id, mut timeline) in STATE_INPUTS.into_iter().zip(drawn) {
         timeline.retain(|bounds| bounds.0 >= from);
         timeline.sort_by_key(|bounds| bounds.0);
-        pending.insert(key, Pending::Spans(timeline));
+        pending.insert(id, Pending::Spans(timeline));
     }
 
-    let keys: Vec<&'static str> = pending.keys().copied().collect();
-    let mut marks: BTreeMap<&'static str, i64> = keys.iter().map(|&key| (key, from)).collect();
+    let ids: Vec<&'static str> = pending.keys().copied().collect();
+    let mut marks: BTreeMap<&'static str, i64> = ids.iter().map(|&id| (id, from)).collect();
     let mut ops = Vec::new();
     for _ in 0..STEPS {
-        let key = keys[random.below(keys.len() as u64) as usize];
-        let to = marks[key] + random.between(1, 9);
+        let id = ids[random.below(ids.len() as u64) as usize];
+        let to = marks[id] + random.between(1, 9);
         let ahead = if random.chance(1, 3) { to + 4 } else { to };
-        let batch = pending.get_mut(key).expect("every key has a stream");
+        let batch = pending.get_mut(id).expect("every id has a stream");
         match batch {
             Pending::Points(points) => {
                 while points.first().is_some_and(|point| point.0 < ahead) {
                     let (at, value) = points.remove(0);
-                    ops.push(Op::Point(key, at, value));
+                    ops.push(Op::Point(id, at, value));
                 }
             }
             Pending::Texts(texts) => {
                 while texts.first().is_some_and(|point| point.0 < ahead) {
                     let (at, value) = texts.remove(0);
-                    ops.push(Op::Text(key, at, value));
+                    ops.push(Op::Text(id, at, value));
                 }
             }
             Pending::Spans(timeline) => {
                 while timeline.first().is_some_and(|bounds| bounds.0 < ahead) {
                     let (start, end) = timeline.remove(0);
-                    ops.push(Op::Span(key, start, end));
+                    ops.push(Op::Span(id, start, end));
                 }
             }
         }
-        marks.insert(key, to);
+        marks.insert(id, to);
     }
 
     let horizon = marks.values().copied().max().unwrap_or(from) + random.between(0, 6);
@@ -262,19 +262,19 @@ pub fn stream(random: &mut Random) -> Stream {
 /// The streams the generator's processors read, empty.
 pub fn empty_streams() -> StreamSystem {
     let mut streams = StreamSystem::batch();
-    for key in POINT_INPUTS {
+    for id in POINT_INPUTS {
         streams
-            .insert_stream(key, TimePointSequence::<i64>::new(key))
+            .insert_stream(id, TimePointSequence::<i64>::new(id))
             .unwrap();
     }
-    for key in TEXT_INPUTS {
+    for id in TEXT_INPUTS {
         streams
-            .insert_stream(key, TimePointSequence::<String>::new(key))
+            .insert_stream(id, TimePointSequence::<String>::new(id))
             .unwrap();
     }
-    for key in STATE_INPUTS {
+    for id in STATE_INPUTS {
         streams
-            .insert_stream(key, TimeIntervalSequence::new(key))
+            .insert_stream(id, TimeIntervalSequence::new(id))
             .unwrap();
     }
     streams
@@ -284,14 +284,14 @@ pub fn empty_streams() -> StreamSystem {
 /// built twice: one for the system, one for the oracle.
 pub fn updates(random: &mut Random, stream: &Stream) -> Vec<(Update, Update)> {
     let fill = |update: &mut Update, op: &Op| match op {
-        Op::Point(key, timestamp, value) => {
-            update.points(*key, [TimePointEvent::new(*timestamp, *value)]);
+        Op::Point(id, timestamp, value) => {
+            update.points(*id, [TimePointEvent::new(*timestamp, *value)]);
         }
-        Op::Text(key, timestamp, value) => {
-            update.points(*key, [TimePointEvent::new(*timestamp, value.clone())]);
+        Op::Text(id, timestamp, value) => {
+            update.points(*id, [TimePointEvent::new(*timestamp, value.clone())]);
         }
-        Op::Span(key, start, end) => {
-            update.spans(*key, [span(*start, *end)]);
+        Op::Span(id, start, end) => {
+            update.spans(*id, [span(*start, *end)]);
         }
     };
 

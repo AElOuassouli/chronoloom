@@ -34,7 +34,7 @@ impl Between {
         // Each relevant point with whether it can open a span and whether it can
         // close one, in the order the state machine reads them.
         let (steps, observed, latest): (Vec<(Timestamp, bool, bool)>, Extent, Option<Timestamp>) =
-            if start.key == end.key {
+            if start.stream == end.stream {
                 let steps = opening
                     .points
                     .iter()

@@ -63,7 +63,7 @@
   (a `Timeline` formula or `Points` events) and the stream id of the one output
   it produces. `Processor::new(id, output, recipe)` builds one; `id`, `output`,
   `recipe` and `inputs` read it. A formula may read another processor's
-  output, and one reading its own output is `ProcessError::Cycle { keys }`.
+  output, and one reading its own output is `ProcessError::Cycle { streams }`.
   `Processor::evaluate` gives the output over a `StreamSystem` once, storing
   nothing.
 - Declared inputs and validation: `Processor::with_input(id, Input)` says what a
@@ -77,7 +77,7 @@
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
   data.
 - `AnyValue`, a point value whose type is known only at run time, read back
-  with `downcast_ref`.
+  with `downcast_ref` or `downcast` as one of the `PointValue` types.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode`, its streams by `StreamId` and its
   processors by `ProcessorId`.
@@ -86,7 +86,7 @@
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
   - Streams: `insert_stream`, `remove_stream`, `relabel` (a stream's attribute,
     kept apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
-    `is_empty`, `keys`, `streams` and `derived`.
+    `is_empty`, `stream_ids` (every id), `streams` and `derived`.
   - Processors: `add_processor` evaluates a processor and keeps its output, a
     derived stream, up to date; it refuses an id it holds
     (`UpdateError::ProcessorTaken`), an output already in use
@@ -125,7 +125,9 @@
     evaluation order. Derived streams are not stored but evaluated again on
     load over the saved streams, so a `slice`, whose derived streams are not
     what the processors give over its own streams, loads with different ones. A
-    processor that fails over the streams is the error of the load.
+    processor that fails over the streams is the error of the load. A
+    stream is its id, under `stream`, and its tagged `sequence`; a pattern
+    and a declared input name the stream they read under `stream` too.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans and extents are normalized, a span that ends
@@ -149,12 +151,16 @@
 - `sequence_system::Batch`, the recording buffer: it is now
   `stream_system::Update` (also at the crate root), and `Batch` is no longer at
   the crate root. `Update::points` and `Update::spans` take a stream id.
-- The `attribute` field of every `RecordError` variant, replaced by `key`.
+- The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
   trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
   `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.
+- Reading points back as a type that is not a `PointValue`:
+  `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
+  `downcast` of `AnyPointSequence` and `AnyValue` are bounded by `PointValue`,
+  so a wrong type is a compile error rather than `None`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

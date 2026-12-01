@@ -22,15 +22,15 @@ pub enum UpdateError {
         /// What went wrong.
         error: ProcessError,
     },
-    /// The key belongs to a derived stream, which is read-only.
+    /// The stream is a derived stream, which is read-only.
     Derived {
-        /// The key of the derived stream.
-        key: StreamId,
+        /// The id of the derived stream.
+        stream: StreamId,
     },
-    /// The key is already a stream, a derived stream or a processor's output.
+    /// The id is already a stream, a derived stream or a processor's output.
     Taken {
-        /// The key in use.
-        key: StreamId,
+        /// The id in use.
+        stream: StreamId,
     },
     /// The system already holds a processor with the id.
     ProcessorTaken {
@@ -47,10 +47,10 @@ pub enum UpdateError {
         /// The id of the processor whose derived stream has it.
         by: ProcessorId,
     },
-    /// The key is read by a processor, so it cannot be removed.
+    /// The stream is read by a processor, so it cannot be removed.
     Read {
-        /// The key that is read.
-        key: StreamId,
+        /// The stream that is read.
+        stream: StreamId,
         /// The id of a processor that reads it.
         by: ProcessorId,
     },
@@ -68,10 +68,10 @@ impl fmt::Display for UpdateError {
             Self::Process { processor, error } => {
                 write!(f, "the processor `{processor}` failed: {error}")
             }
-            Self::Derived { key } => {
-                write!(f, "`{key}` is a derived stream, which is read-only")
+            Self::Derived { stream } => {
+                write!(f, "`{stream}` is a derived stream, which is read-only")
             }
-            Self::Taken { key } => write!(f, "`{key}` is already in use in the system"),
+            Self::Taken { stream } => write!(f, "`{stream}` is already in use in the system"),
             Self::ProcessorTaken { id } => {
                 write!(f, "the system already holds a processor `{id}`")
             }
@@ -79,7 +79,7 @@ impl fmt::Display for UpdateError {
                 f,
                 "the derived stream of the processor `{by}` already has the label `{label}`"
             ),
-            Self::Read { key, by } => write!(f, "`{key}` is read by the processor `{by}`"),
+            Self::Read { stream, by } => write!(f, "`{stream}` is read by the processor `{by}`"),
             Self::UnknownProcessor { id } => write!(f, "the system holds no processor `{id}`"),
         }
     }

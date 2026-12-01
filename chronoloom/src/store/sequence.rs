@@ -97,8 +97,18 @@ impl Sequence {
 
     /// The point sequence, if this is one and its events carry values of type
     /// `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no point sequence
+    /// can carry does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{Sequence, TimePointSequence};
+    ///
+    /// let sequence = Sequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.as_time_point::<u8>();
+    /// ```
     #[must_use]
-    pub fn as_time_point<T: 'static>(&self) -> Option<&TimePointSequence<T>> {
+    pub fn as_time_point<T: PointValue>(&self) -> Option<&TimePointSequence<T>> {
         match self {
             Self::TimePoint(points) => points.downcast_ref(),
             Self::TimeInterval(_) => None,

@@ -46,8 +46,8 @@ fn numbers(label: &str, events: &[(i64, i64)]) -> TimePointSequence<i64> {
     )
 }
 
-fn word(key: &str, value: &str) -> Pattern {
-    Pattern::new(key, Condition::Equals(value.to_owned()))
+fn word(id: &str, value: &str) -> Pattern {
+    Pattern::new(id, Condition::Equals(value.to_owned()))
 }
 
 fn motion_between() -> Formula {
@@ -190,17 +190,17 @@ fn conditions_and_formulas_are_written_in_the_documented_notation() {
 }
 
 #[test]
-fn patterns_compare_by_key_value_type_and_condition() {
+fn patterns_compare_by_stream_value_type_and_condition() {
     let pattern = Pattern::new("count", Condition::Greater(5_i64));
     assert_eq!(pattern, pattern.clone());
     assert_ne!(pattern, Pattern::new("count", Condition::Greater(6_i64)));
     assert_ne!(pattern, Pattern::new("other", Condition::Greater(5_i64)));
     assert_ne!(pattern, Pattern::new("count", Condition::Greater(5.0_f64)));
-    assert_eq!(pattern.key().as_str(), "count");
+    assert_eq!(pattern.stream().as_str(), "count");
     assert_eq!(pattern.value_type_name(), "i64");
     assert_eq!(
         format!("{pattern:?}"),
-        "Pattern { key: StreamId(\"count\"), condition: Greater(5) }"
+        "Pattern { stream: StreamId(\"count\"), condition: Greater(5) }"
     );
 }
 
@@ -588,26 +588,32 @@ fn evaluation_names_what_went_wrong() {
 
     assert_eq!(
         Formula::state("nope").evaluate_over(&system),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
     assert_eq!(
         Formula::occurs(Pattern::new("nope", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
     assert_eq!(
         Formula::state("count").evaluate_over(&system),
         Err(ProcessError::NotATimeline {
-            key: "count".into()
+            stream: "count".into()
         })
     );
     assert_eq!(
         Formula::while_matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::NotPoints { key: "up".into() })
+        Err(ProcessError::NotPoints {
+            stream: "up".into()
+        })
     );
     assert_eq!(
         count(Condition::Equals(1.0_f64)).evaluate_over(&system),
         Err(ProcessError::ValueTypeMismatch {
-            key: "count".into(),
+            stream: "count".into(),
             expected: "i64",
             found: "f64",
         })
@@ -621,7 +627,7 @@ fn evaluation_names_what_went_wrong() {
         wrong_end.evaluate_over(&system),
         Err(ProcessError::ValueTypeMismatch { .. })
     ));
-    assert!(!ProcessError::UnknownKey { key: "x".into() }
+    assert!(!ProcessError::UnknownStream { stream: "x".into() }
         .to_string()
         .is_empty());
 }
@@ -686,7 +692,11 @@ fn nested_algebra_over_between_while_and_shift_matches_the_sequence_algebra() {
 fn an_error_inside_any_node_surfaces_unchanged() {
     let system = two_states();
     let missing = || Formula::state("nope");
-    let error = || Err(ProcessError::UnknownKey { key: "nope".into() });
+    let error = || {
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into(),
+        })
+    };
     let state = || Formula::state("a");
 
     assert_eq!(
@@ -728,7 +738,9 @@ fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
         Recipe::Timeline(Formula::state("nope"))
             .evaluate_over(&system)
             .map(|_| ()),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
 }
 
@@ -793,21 +805,23 @@ fn matching_and_between_report_what_cannot_be_read() {
 
     assert_eq!(
         Events::Matching(word("nothing", "x")).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: "nothing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "nothing".into()
         })
     );
     assert_eq!(
         Events::Matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::NotPoints { key: "up".into() })
+        Err(ProcessError::NotPoints {
+            stream: "up".into()
+        })
     );
     // Both patterns of a between are read, whichever fails.
     for (start, end) in [("nothing", "motion"), ("motion", "nothing")] {
         let formula = Formula::between(word(start, "start"), word(end, "stop"));
         assert_eq!(
             formula.evaluate_over(&system).map(|_| ()),
-            Err(ProcessError::UnknownKey {
-                key: "nothing".into()
+            Err(ProcessError::UnknownStream {
+                stream: "nothing".into()
             })
         );
     }
@@ -884,7 +898,7 @@ fn changes_report_what_cannot_be_read() {
 
     assert!(matches!(
         Events::changes("nothing").evaluate_over(&system),
-        Err(ProcessError::UnknownKey { .. })
+        Err(ProcessError::UnknownStream { .. })
     ));
     assert!(matches!(
         Events::changes("up").evaluate_over(&with_timeline),
@@ -938,15 +952,15 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
 /// The outputs of `processors` filed into `system`, all or nothing.
 fn apply(system: &mut StreamSystem, processors: &[Processor]) -> Result<(), ProcessError> {
     let derived = update::run(system, processors)?;
-    for key in derived.derived() {
-        let sequence = derived.get(key.as_str()).expect("listed").clone();
-        system.insert_stream(key.clone(), sequence).unwrap();
+    for id in derived.derived() {
+        let sequence = derived.get(id.as_str()).expect("listed").clone();
+        system.insert_stream(id.clone(), sequence).unwrap();
     }
     Ok(())
 }
 
 #[test]
-fn each_processor_files_its_output_under_its_key() {
+fn each_processor_files_its_output_under_its_id() {
     let mut system = system_with(words("motion", &[(10, "start"), (25, "end")]));
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
@@ -962,7 +976,7 @@ fn each_processor_files_its_output_under_its_key() {
     let derived = update::run(&system, &processor).unwrap();
     assert!(derived
         .derived()
-        .map(|key| key.as_str())
+        .map(|id| id.as_str())
         .eq(["active", "changes"]));
     assert_eq!(bounds(derived.intervals("active").unwrap()), [(10, 25)]);
     assert!(derived.points::<String>("changes").is_some());
@@ -978,8 +992,8 @@ fn outputs_that_read_no_other_output_see_the_system_as_it_was() {
 
     assert_eq!(
         update::run(&system, &processor).map(drop),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
 }
@@ -996,8 +1010,8 @@ fn a_failing_output_leaves_the_system_untouched() {
 
     assert_eq!(
         apply(&mut system, &processor),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
     assert_eq!(system, before);
@@ -1399,7 +1413,7 @@ fn point_outputs_can_read_point_outputs() {
 fn a_formula_that_reads_its_own_output_is_a_cycle() {
     let processor = Processor::new("a", "a", !Formula::state("a"));
     let cycle = ProcessError::Cycle {
-        keys: vec!["a".into()],
+        streams: vec!["a".into()],
     };
 
     assert_eq!(processor.check(), Err(cycle.clone()));
@@ -1439,8 +1453,8 @@ fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
 
     assert_eq!(
         apply(&mut system, &processor),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
     assert_eq!(system, untouched);

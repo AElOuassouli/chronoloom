@@ -24,7 +24,7 @@ use crate::store::{AnyPointSequence, PointValue, StreamId};
 ///
 /// [`Display`] writes the condition in the notation the documentation uses,
 /// about a subject called `value`: `value > 5`, `5 <= value < 10`,
-/// `value = "start"`. A [`Pattern`] writes the same about the key it reads.
+/// `value = "start"`. A [`Pattern`] writes the same about the stream it reads.
 ///
 /// ```
 /// use chronoloom::Condition;
@@ -250,7 +250,7 @@ fn matching_with<T: PointValue>(
     )
 }
 
-/// Which points a formula reads: those of the stream under `key` whose value
+/// Which points a formula reads: those of `stream` whose value
 /// satisfies a [`Condition`].
 ///
 /// The condition is over the value type of the stream it reads, and each
@@ -261,7 +261,7 @@ fn matching_with<T: PointValue>(
 /// where a mismatch is [`ProcessError::ValueTypeMismatch`], never a silent
 /// "no match". A pattern keeps `Debug`, `Clone` and `PartialEq` (patterns over
 /// different value types are never equal), and [`Display`] writes the
-/// condition about the key: `motion = "start"`, `5 <= count < 10`.
+/// condition about the stream: `motion = "start"`, `5 <= count < 10`.
 ///
 /// ```
 /// use chronoloom::{Condition, Pattern};
@@ -275,27 +275,27 @@ fn matching_with<T: PointValue>(
 /// [`Display`]: core::fmt::Display
 /// [`ProcessError::ValueTypeMismatch`]: super::ProcessError::ValueTypeMismatch
 pub struct Pattern {
-    pub(crate) key: StreamId,
+    pub(crate) stream: StreamId,
     pub(crate) condition: Box<dyn ErasedCondition>,
 }
 
 impl Pattern {
-    /// The points of the stream under `key` whose value satisfies `condition`.
+    /// The points of `stream` whose value satisfies `condition`.
     #[must_use]
     pub fn new<T: PointValue + PartialOrd>(
-        key: impl Into<StreamId>,
+        stream: impl Into<StreamId>,
         condition: Condition<T>,
     ) -> Self {
         Self {
-            key: key.into(),
+            stream: stream.into(),
             condition: Box::new(condition),
         }
     }
 
-    /// The key of the stream the pattern reads.
+    /// The id of the stream the pattern reads.
     #[must_use]
-    pub const fn key(&self) -> &StreamId {
-        &self.key
+    pub const fn stream(&self) -> &StreamId {
+        &self.stream
     }
 
     /// The name of the value type the condition is over, as
@@ -309,7 +309,7 @@ impl Pattern {
 impl Clone for Pattern {
     fn clone(&self) -> Self {
         Self {
-            key: self.key.clone(),
+            stream: self.stream.clone(),
             condition: self.condition.clone_box(),
         }
     }
@@ -319,7 +319,7 @@ impl fmt::Debug for Pattern {
     /// The typed condition's own `Debug`, as though it had never been erased.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Pattern")
-            .field("key", &self.key)
+            .field("stream", &self.stream)
             .field("condition", &self.condition)
             .finish()
     }
@@ -327,12 +327,12 @@ impl fmt::Debug for Pattern {
 
 impl PartialEq for Pattern {
     fn eq(&self, other: &Self) -> bool {
-        self.key == other.key && self.condition.equals(&*other.condition)
+        self.stream == other.stream && self.condition.equals(&*other.condition)
     }
 }
 
 impl fmt::Display for Pattern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.condition.write(self.key.as_str(), f)
+        self.condition.write(self.stream.as_str(), f)
     }
 }

@@ -8,7 +8,7 @@ use crate::store::{Sequence, StreamId};
 use super::errors::ProcessError;
 use super::kind::Kind;
 
-/// What a [`Processor`] expects of the stream it reads under a key: a
+/// What a [`Processor`] expects of a stream it reads: a
 /// timeline, or points of one value type.
 ///
 /// The value types are those of [`Kind`]: `bool`, `i64`, `f64` and `String`.
@@ -45,21 +45,25 @@ impl Input {
         })
     }
 
-    /// Whether `sequence`, the stream filed under `key`, is what the input
+    /// Whether `sequence`, the stream `stream`, is what the input
     /// declares.
-    pub(crate) fn check(&self, key: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
+    pub(crate) fn check(&self, stream: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
         let Some(expected) = self.value_type_name() else {
             return match sequence {
                 Sequence::TimeInterval(_) => Ok(()),
-                Sequence::TimePoint(_) => Err(ProcessError::NotATimeline { key: key.clone() }),
+                Sequence::TimePoint(_) => Err(ProcessError::NotATimeline {
+                    stream: stream.clone(),
+                }),
             };
         };
         let Sequence::TimePoint(points) = sequence else {
-            return Err(ProcessError::NotPoints { key: key.clone() });
+            return Err(ProcessError::NotPoints {
+                stream: stream.clone(),
+            });
         };
         if points.value_type_name() != expected {
             return Err(ProcessError::ValueTypeMismatch {
-                key: key.clone(),
+                stream: stream.clone(),
                 expected: points.value_type_name(),
                 found: expected,
             });

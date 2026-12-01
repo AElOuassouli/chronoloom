@@ -32,45 +32,45 @@ pub(super) type Streams = BTreeMap<StreamId, Sequence>;
 /// shape or value type, then the first timeline, in the order of its first
 /// push, that refuses its spans, starts or ends ([`RecordError::Timeline`]).
 pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
-    for (key, pending) in &update.chunks {
-        check(streams, key.as_str(), pending)?;
+    for (id, pending) in &update.chunks {
+        check(streams, id.as_str(), pending)?;
     }
 
     let mut points = Vec::new();
     let mut timelines: Vec<(StreamId, Vec<TimelineInput>)> = Vec::new();
-    for (key, pending) in update.chunks {
+    for (id, pending) in update.chunks {
         match pending {
-            Pending::Points(events) => points.push((key, events)),
+            Pending::Points(events) => points.push((id, events)),
             Pending::Timeline(inputs) => {
-                match timelines.iter_mut().find(|(known, _)| *known == key) {
+                match timelines.iter_mut().find(|(known, _)| *known == id) {
                     Some((_, gathered)) => gathered.extend(inputs),
-                    None => timelines.push((key, inputs)),
+                    None => timelines.push((id, inputs)),
                 }
             }
         }
     }
 
-    for (key, inputs) in &mut timelines {
+    for (id, inputs) in &mut timelines {
         sort_inputs(inputs);
         streams
-            .get(key.as_str())
+            .get(id.as_str())
             .and_then(Sequence::as_time_interval)
             .expect("every push was checked against its sequence above")
             .check_inputs(inputs)
             .map_err(|error| RecordError::Timeline {
-                key: key.as_str().to_owned(),
+                stream: id.as_str().to_owned(),
                 error,
             })?;
     }
 
-    for (key, events) in points {
-        let Some(Sequence::TimePoint(sequence)) = streams.get_mut(key.as_str()) else {
+    for (id, events) in points {
+        let Some(Sequence::TimePoint(sequence)) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
         events.record_into(sequence.as_erased_mut());
     }
-    for (key, inputs) in timelines {
-        let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(key.as_str()) else {
+    for (id, inputs) in timelines {
+        let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
         timeline.add_inputs(inputs);
@@ -79,19 +79,19 @@ pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
     Ok(())
 }
 
-/// Replace the attribute of the stream `key`, keeping its id and its data.
+/// Replace the attribute of the stream `id`, keeping its id and its data.
 ///
 /// # Errors
 ///
-/// [`RecordError::Unknown`] if no stream is under `key`; nothing changes.
+/// [`RecordError::Unknown`] if no stream is under `id`; nothing changes.
 pub(super) fn relabel(
     streams: &mut Streams,
-    key: &str,
+    id: &str,
     attribute: impl Into<String>,
 ) -> Result<(), RecordError> {
     streams
-        .get_mut(key)
-        .ok_or_else(|| unknown(key))?
+        .get_mut(id)
+        .ok_or_else(|| unknown(id))?
         .set_label(attribute.into());
     Ok(())
 }
@@ -102,8 +102,8 @@ pub(super) fn relabel(
 /// Derived streams are left as they were, so that evaluating their processors
 /// again compares the new outputs with the old ones.
 pub(super) fn observe(streams: &mut Streams, extent: &Extent, derived: &BTreeSet<StreamId>) {
-    for (key, stream) in streams.iter_mut() {
-        if derived.contains(key) {
+    for (id, stream) in streams.iter_mut() {
+        if derived.contains(id) {
             continue;
         }
         match stream {
@@ -117,13 +117,13 @@ pub(super) fn observe(streams: &mut Streams, extent: &Extent, derived: &BTreeSet
 pub(super) fn slice(streams: &Streams, bounds: (Bound<Timestamp>, Bound<Timestamp>)) -> Streams {
     streams
         .iter()
-        .map(|(key, stream)| (key.clone(), stream.slice(bounds)))
+        .map(|(id, stream)| (id.clone(), stream.slice(bounds)))
         .collect()
 }
 
-/// Whether `pending` could be recorded into the stream `key`.
-fn check(streams: &Streams, key: &str, pending: &Pending) -> Result<(), RecordError> {
-    let stream = streams.get(key).ok_or_else(|| unknown(key))?;
+/// Whether `pending` could be recorded into the stream `id`.
+fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordError> {
+    let stream = streams.get(id).ok_or_else(|| unknown(id))?;
 
     match (stream, pending) {
         (Sequence::TimePoint(points), Pending::Points(events)) => {
@@ -131,7 +131,7 @@ fn check(streams: &Streams, key: &str, pending: &Pending) -> Result<(), RecordEr
                 Ok(())
             } else {
                 Err(RecordError::ValueTypeMismatch {
-                    key: key.to_owned(),
+                    stream: id.to_owned(),
                     expected: points.value_type_name(),
                     found: events.value_type_name(),
                 })
@@ -139,13 +139,13 @@ fn check(streams: &Streams, key: &str, pending: &Pending) -> Result<(), RecordEr
         }
         (Sequence::TimeInterval(_), Pending::Timeline(_)) => Ok(()),
         _ => Err(RecordError::ShapeMismatch {
-            key: key.to_owned(),
+            stream: id.to_owned(),
         }),
     }
 }
 
-fn unknown(key: &str) -> RecordError {
+fn unknown(id: &str) -> RecordError {
     RecordError::Unknown {
-        key: key.to_owned(),
+        stream: id.to_owned(),
     }
 }

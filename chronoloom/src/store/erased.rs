@@ -17,7 +17,9 @@ use crate::sequences::TimePointSequence;
 /// so a processor, a saved document and a binding always know what they read.
 /// The trait is sealed: it is implemented for those types only, and cannot be
 /// implemented outside the crate. A [`TimePointSequence`] on its own may carry
-/// any value type; only joining a system asks for a `PointValue`.
+/// any value type; joining a system asks for a `PointValue`, and so does
+/// reading one back from a system, so a wrong type is a compile error rather
+/// than a `None`.
 ///
 /// ```
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
@@ -256,8 +258,18 @@ impl AnyValue {
     }
 
     /// The value, if it is of type `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no value can have
+    /// does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::AnyValue;
+    ///
+    /// let reading = AnyValue::new(21.5_f64);
+    /// let _ = reading.downcast_ref::<f32>();
+    /// ```
     #[must_use]
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&T> {
+    pub fn downcast_ref<T: PointValue>(&self) -> Option<&T> {
         self.0.as_any().downcast_ref()
     }
 
@@ -266,8 +278,15 @@ impl AnyValue {
     ///
     /// # Errors
     ///
-    /// Returns `self` when `T` is not the value's type.
-    pub fn downcast<T: 'static>(self) -> Result<T, Self> {
+    /// Returns `self` when `T` is not the value's type. `T` is a
+    /// [`PointValue`] type, as for [`downcast_ref`](AnyValue::downcast_ref):
+    ///
+    /// ```compile_fail
+    /// use chronoloom::AnyValue;
+    ///
+    /// let _ = AnyValue::new(1_i64).downcast::<u8>();
+    /// ```
+    pub fn downcast<T: PointValue>(self) -> Result<T, Self> {
         if self.0.as_any().is::<T>() {
             let typed = self
                 .0
@@ -381,8 +400,18 @@ impl AnyPointSequence {
     }
 
     /// The sequence, if its events carry values of type `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no sequence of a
+    /// system can carry does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{AnyPointSequence, TimePointSequence};
+    ///
+    /// let sequence = AnyPointSequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.downcast_ref::<u8>();
+    /// ```
     #[must_use]
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&TimePointSequence<T>> {
+    pub fn downcast_ref<T: PointValue>(&self) -> Option<&TimePointSequence<T>> {
         self.0.as_any().downcast_ref()
     }
 
@@ -391,8 +420,17 @@ impl AnyPointSequence {
     ///
     /// # Errors
     ///
-    /// Returns `self` when `T` is not the sequence's value type.
-    pub fn downcast<T: 'static>(self) -> Result<TimePointSequence<T>, Self> {
+    /// Returns `self` when `T` is not the sequence's value type. `T` is a
+    /// [`PointValue`] type, as for
+    /// [`downcast_ref`](AnyPointSequence::downcast_ref):
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{AnyPointSequence, TimePointSequence};
+    ///
+    /// let sequence = AnyPointSequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.downcast::<u8>();
+    /// ```
+    pub fn downcast<T: PointValue>(self) -> Result<TimePointSequence<T>, Self> {
         if self.0.as_any().is::<TimePointSequence<T>>() {
             let typed = self
                 .0

@@ -106,7 +106,7 @@ impl PointsPlan {
             Events::Matching(pattern) => {
                 PointsNode::Matching(Matching::new(pattern.clone(), label))
             }
-            Events::Changes { key } => PointsNode::Changes(Changes::new(key.clone(), label)),
+            Events::Changes { stream } => PointsNode::Changes(Changes::new(stream.clone(), label)),
         };
 
         Self { root }
@@ -136,7 +136,7 @@ impl PointsNode {
 impl Node {
     fn compile(formula: &Formula) -> Self {
         match formula {
-            Formula::State(key) => Self::State(State::new(key.clone())),
+            Formula::State(stream) => Self::State(State::new(stream.clone())),
             Formula::Occurs(pattern) => Self::Occurs(Occurs::new(pattern.clone())),
             Formula::Not(inner) => Self::Not(Not::new(Self::compile(inner))),
             Formula::And(formulas) => {

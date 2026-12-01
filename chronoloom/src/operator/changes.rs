@@ -9,20 +9,20 @@ use super::reading::points;
 
 #[derive(Debug, Clone)]
 pub(super) struct Changes {
-    key: StreamId,
+    stream: StreamId,
     label: String,
 }
 
 impl Changes {
-    pub(super) const fn new(key: StreamId, label: String) -> Self {
-        Self { key, label }
+    pub(super) const fn new(stream: StreamId, label: String) -> Self {
+        Self { stream, label }
     }
 
     pub(super) fn batch(
         &self,
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<AnyPointSequence, ProcessError> {
-        let mut changes = points(&self.key, inputs)?.changes();
+        let mut changes = points(&self.stream, inputs)?.changes();
         changes.set_attribute(self.label.clone());
 
         Ok(changes)

@@ -8,7 +8,7 @@ use crate::primitives::Timestamp;
 use crate::processing::ProcessError;
 use crate::processor::{Processor, ProcessorId};
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
-use crate::store::{RecordError, Sequence, StreamId};
+use crate::store::{PointValue, RecordError, Sequence, StreamId};
 
 use super::order::{affected, evaluate, evaluation_order, producer, readers, Processors};
 use super::streams::{self, Streams};
@@ -315,8 +315,18 @@ impl StreamSystem {
     }
 
     /// The point sequence under `id`, if it holds `T` values.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no stream can hold
+    /// does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::StreamSystem;
+    ///
+    /// let system = StreamSystem::new();
+    /// let _ = system.points::<u8>("count");
+    /// ```
     #[must_use]
-    pub fn points<T: 'static>(&self, id: &str) -> Option<&TimePointSequence<T>> {
+    pub fn points<T: PointValue>(&self, id: &str) -> Option<&TimePointSequence<T>> {
         self.get(id)?.as_time_point()
     }
 
@@ -345,7 +355,7 @@ impl StreamSystem {
     }
 
     /// Every id, streams and derived streams, in id order.
-    pub fn keys(&self) -> impl Iterator<Item = &StreamId> {
+    pub fn stream_ids(&self) -> impl Iterator<Item = &StreamId> {
         self.streams.keys()
     }
 
@@ -417,7 +427,7 @@ impl StreamSystem {
     fn update_batch(&mut self, update: Update) -> Result<Report, UpdateError> {
         let ids: BTreeSet<StreamId> = update.chunks.iter().map(|(id, _)| id.clone()).collect();
         if let Some(id) = ids.iter().find(|id| self.is_derived(id.as_str())) {
-            return Err(UpdateError::Derived { key: id.clone() });
+            return Err(UpdateError::Derived { stream: id.clone() });
         }
 
         self.change(Some(ids), |streams| streams::record_update(streams, update))
@@ -440,7 +450,7 @@ impl StreamSystem {
         self.writable(&id)?;
         if let Some(by) = self.reader_of(id.as_str()) {
             let by = by.id().clone();
-            return Err(UpdateError::Read { key: id, by });
+            return Err(UpdateError::Read { stream: id, by });
         }
 
         Ok(self.streams.remove(id.as_str()))
@@ -449,9 +459,9 @@ impl StreamSystem {
     fn add_processor_batch(&mut self, processor: Processor) -> Result<Report, UpdateError> {
         let id = processor.id().clone();
         let output = processor.output().clone();
-        let cycle = |keys| UpdateError::Process {
+        let cycle = |streams| UpdateError::Process {
             processor: id.clone(),
-            error: ProcessError::Cycle { keys },
+            error: ProcessError::Cycle { streams },
         };
         if processor.inputs().contains(&output) {
             return Err(cycle(vec![output]));
@@ -460,7 +470,7 @@ impl StreamSystem {
             return Err(UpdateError::ProcessorTaken { id });
         }
         if self.streams.contains_key(output.as_str()) || self.producer(output.as_str()).is_some() {
-            return Err(UpdateError::Taken { key: output });
+            return Err(UpdateError::Taken { stream: output });
         }
         let label = processor.recipe().to_string();
         if let Some(other) = self
@@ -496,7 +506,7 @@ impl StreamSystem {
         let output = processor.output();
         if let Some(reader) = self.reader_of(output.as_str()) {
             return Err(UpdateError::Read {
-                key: output.clone(),
+                stream: output.clone(),
                 by: reader.id().clone(),
             });
         }
@@ -547,7 +557,7 @@ impl StreamSystem {
     /// Refuse to write into `id` if it is derived or a processor's output.
     fn writable(&self, id: &StreamId) -> Result<(), UpdateError> {
         if self.is_derived(id.as_str()) {
-            return Err(UpdateError::Derived { key: id.clone() });
+            return Err(UpdateError::Derived { stream: id.clone() });
         }
         Ok(())
     }

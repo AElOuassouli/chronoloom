@@ -8,25 +8,25 @@ use crate::store::{Sequence, StreamId};
 
 #[derive(Debug, Clone)]
 pub(super) struct State {
-    key: StreamId,
+    stream: StreamId,
 }
 
 impl State {
-    pub(super) fn new(key: StreamId) -> Self {
-        Self { key }
+    pub(super) fn new(stream: StreamId) -> Self {
+        Self { stream }
     }
 
     pub(super) fn batch(
         &self,
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
-        match inputs.get(self.key.as_str()) {
+        match inputs.get(self.stream.as_str()) {
             Some(Sequence::TimeInterval(timeline)) => Ok(timeline.clone().into_closed()),
             Some(Sequence::TimePoint(_)) => Err(ProcessError::NotATimeline {
-                key: self.key.clone(),
+                stream: self.stream.clone(),
             }),
-            None => Err(ProcessError::UnknownKey {
-                key: self.key.clone(),
+            None => Err(ProcessError::UnknownStream {
+                stream: self.stream.clone(),
             }),
         }
     }

@@ -108,7 +108,7 @@ fn the_schema_accepts_a_pattern_of_every_value_type() {
 fn the_schema_refuses_what_a_reader_refuses() {
     let output = |formula: Json| json!({"format": 2, "id": "a", "output": "a", "formula": formula});
     let pattern = |extra: Json| {
-        let mut base = json!({"key": "k", "type": "i64", "condition": {"equals": 1}});
+        let mut base = json!({"stream": "k", "type": "i64", "condition": {"equals": 1}});
         base.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
@@ -124,28 +124,28 @@ fn the_schema_refuses_what_a_reader_refuses() {
         json!({"format": 2, "id": "a", "output": "a"}),
         json!({"format": 2, "id": "a", "formula": {"state": {"state": "b"}}}),
         json!({"format": 2, "id": "a", "output": 5, "formula": {"state": {"state": "a"}}}),
-        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": "points"}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": "points"}],
                "formula": {"state": {"state": "b"}}}),
-        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": {"points": "edge"}}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": {"points": "edge"}}],
                "formula": {"state": {"state": "b"}}}),
         output(json!({"state": {"nonsense": 1}})),
         pattern(json!({"type": "char"})),
         pattern(json!({"type": "value"})),
         pattern(json!({"type": "edge", "condition": {"equals": "start"}})),
-        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"key": "b", "input": "edges"}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": "edges"}],
                "formula": {"state": {"state": "b"}}}),
         json!({"format": 2, "id": "a", "output": "a", "formula": {"events": {"edges": {"state": "b"}}}}),
         pattern(json!({"condition": {"equals": "one"}})),
         pattern(json!({"condition": {"sideways": 1}})),
-        pattern(json!({"key": 7})),
+        pattern(json!({"stream": 7})),
         output(json!({"state": {"while": {
-            "pattern": {"key": "k", "type": "i64", "condition": "any"},
+            "pattern": {"stream": "k", "type": "i64", "condition": "any"},
             "timeout": "soon"
         }}})),
-        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "integer"}}})),
-        output(json!({"events": {"changes": {"key": 7}}})),
+        output(json!({"events": {"project": {"stream": "a", "path": "p", "into": "integer"}}})),
+        output(json!({"events": {"changes": {"stream": 7}}})),
         output(
-            json!({"per_entity": {"by": {"key": "r", "path": "id"}, "formula": {"state": "b"}}}),
+            json!({"per_entity": {"by": {"stream": "r", "path": "id"}, "formula": {"state": "b"}}}),
         ),
     ];
     for document in &refused {
@@ -156,7 +156,7 @@ fn the_schema_refuses_what_a_reader_refuses() {
     }
 
     // And the same document that is valid but for the one change.
-    let valid_changes = output(json!({"events": {"changes": {"key": "a"}}}));
+    let valid_changes = output(json!({"events": {"changes": {"stream": "a"}}}));
     assert_eq!(problems(&valid_changes), Vec::<String>::new());
 }
 

@@ -7,7 +7,7 @@ use crate::primitives::IntervalError;
 /// Why events could not be recorded into a [`StreamSystem`].
 ///
 /// Recording never creates a sequence: a sensor is declared with [`insert_stream`]
-/// before it reports, so a misspelt key is an error rather than a new,
+/// before it reports, so a misspelt id is an error rather than a new,
 /// silently separate sequence. Whatever the failure, nothing was recorded.
 ///
 /// [`insert_stream`]: crate::StreamSystem::insert_stream
@@ -15,24 +15,24 @@ use crate::primitives::IntervalError;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecordError {
-    /// The system records no sequence for `key`.
+    /// The system records no sequence for `stream`.
     Unknown {
-        /// The key nothing is recorded for.
-        key: String,
+        /// The stream nothing is recorded for.
+        stream: String,
     },
 
     /// Points were recorded into a timeline, or spans, starts or ends into a
     /// point sequence.
     ShapeMismatch {
         /// The sequence that holds the other shape.
-        key: String,
+        stream: String,
     },
 
     /// Points were recorded into a point sequence whose events carry another
     /// value type.
     ValueTypeMismatch {
         /// The sequence the points were meant for.
-        key: String,
+        stream: String,
         /// The value type the sequence holds.
         expected: &'static str,
         /// The value type the recorded points carried.
@@ -47,7 +47,7 @@ pub enum RecordError {
     /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
     Timeline {
         /// The timeline the spans, starts or ends were meant for.
-        key: String,
+        stream: String,
         /// Why the timeline refused them, naming the instant.
         error: IntervalError,
     },
@@ -56,20 +56,22 @@ pub enum RecordError {
 impl fmt::Display for RecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unknown { key } => write!(f, "no sequence for `{key}` in the system"),
-            Self::ShapeMismatch { key } => write!(
+            Self::Unknown { stream } => write!(f, "no sequence for `{stream}` in the system"),
+            Self::ShapeMismatch { stream } => write!(
                 f,
-                "the sequence for `{key}` holds the other shape of event from the one recorded"
+                "the sequence for `{stream}` holds the other shape of event from the one recorded"
             ),
             Self::ValueTypeMismatch {
-                key,
+                stream,
                 expected,
                 found,
             } => write!(
                 f,
-                "the sequence for `{key}` holds `{expected}` values, not `{found}`"
+                "the sequence for `{stream}` holds `{expected}` values, not `{found}`"
             ),
-            Self::Timeline { key, error } => write!(f, "the timeline for `{key}` refused: {error}"),
+            Self::Timeline { stream, error } => {
+                write!(f, "the timeline for `{stream}` refused: {error}")
+            }
         }
     }
 }

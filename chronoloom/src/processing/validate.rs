@@ -14,22 +14,22 @@ use crate::processor::Processor;
 enum Read<'a> {
     Timeline(&'a StreamId),
     Points {
-        key: &'a StreamId,
+        stream: &'a StreamId,
         value_type: Option<&'static str>,
     },
 }
 
 impl Read<'_> {
-    const fn key(&self) -> &StreamId {
+    const fn stream(&self) -> &StreamId {
         match self {
-            Self::Timeline(key) | Self::Points { key, .. } => key,
+            Self::Timeline(stream) | Self::Points { stream, .. } => stream,
         }
     }
 }
 
 fn pattern_read(pattern: &Pattern) -> Read<'_> {
     Read::Points {
-        key: &pattern.key,
+        stream: &pattern.stream,
         value_type: Some(pattern.condition.value_type_name()),
     }
 }
@@ -37,7 +37,7 @@ fn pattern_read(pattern: &Pattern) -> Read<'_> {
 /// The reads of a formula, in the order the tree is walked.
 fn formula_reads<'a>(formula: &'a Formula, reads: &mut Vec<Read<'a>>) {
     match formula {
-        Formula::State(key) => reads.push(Read::Timeline(key)),
+        Formula::State(stream) => reads.push(Read::Timeline(stream)),
         Formula::Between { start, end, .. } => {
             reads.push(pattern_read(start));
             reads.push(pattern_read(end));
@@ -58,8 +58,8 @@ fn formula_reads<'a>(formula: &'a Formula, reads: &mut Vec<Read<'a>>) {
 fn events_reads<'a>(events: &'a Events, reads: &mut Vec<Read<'a>>) {
     match events {
         Events::Matching(pattern) => reads.push(pattern_read(pattern)),
-        Events::Changes { key } => reads.push(Read::Points {
-            key,
+        Events::Changes { stream } => reads.push(Read::Points {
+            stream,
             value_type: None,
         }),
     }
@@ -76,18 +76,18 @@ fn output_reads(output: &Recipe) -> Vec<Read<'_>> {
 
 /// The first thing wrong with `read` of the declared `input`.
 fn check_read(read: &Read<'_>, input: &Input) -> Option<ProcessError> {
-    let key = read.key().clone();
+    let stream = read.stream().clone();
     match read {
         Read::Timeline(_) => {
-            (*input != Input::Timeline).then_some(ProcessError::NotATimeline { key })
+            (*input != Input::Timeline).then_some(ProcessError::NotATimeline { stream })
         }
         Read::Points { value_type, .. } => {
             let Some(expected) = input.value_type_name() else {
-                return Some(ProcessError::NotPoints { key });
+                return Some(ProcessError::NotPoints { stream });
             };
             value_type.filter(|found| *found != expected).map(|found| {
                 ProcessError::ValueTypeMismatch {
-                    key,
+                    stream,
                     expected,
                     found,
                 }
@@ -112,18 +112,20 @@ pub(crate) fn problems(
     let mut problems = Vec::new();
 
     let mut read = Vec::new();
-    recipe.read_keys(&mut read);
+    recipe.read_streams(&mut read);
     if read.contains(&output) {
         problems.push(ProcessError::Cycle {
-            keys: vec![output.clone()],
+            streams: vec![output.clone()],
         });
         if stop_at_first {
             return Err(problems);
         }
     }
-    for key in processor.declared_inputs().keys() {
-        if key == output {
-            problems.push(ProcessError::InputIsOutput { key: key.clone() });
+    for stream in processor.declared_inputs().keys() {
+        if stream == output {
+            problems.push(ProcessError::InputIsOutput {
+                stream: stream.clone(),
+            });
             if stop_at_first {
                 return Err(problems);
             }
@@ -131,15 +133,17 @@ pub(crate) fn problems(
     }
 
     for read in output_reads(recipe) {
-        let key = read.key();
-        if output == key {
+        let stream = read.stream();
+        if output == stream {
             continue;
         }
         let declared = processor.declared_inputs();
-        let problem = match declared.get(key) {
+        let problem = match declared.get(stream) {
             Some(input) => check_read(&read, input),
             None if declared.is_empty() => None,
-            None => Some(ProcessError::UnknownKey { key: key.clone() }),
+            None => Some(ProcessError::UnknownStream {
+                stream: stream.clone(),
+            }),
         };
         let found = problem.is_some();
         problems.extend(problem.map(|error| ProcessError::InOutput {

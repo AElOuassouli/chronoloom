@@ -1,4 +1,4 @@
-//! A [`StreamSystem`] as a document: its mode, its streams in key order and its
+//! A [`StreamSystem`] as a document: its mode, its streams in id order and its
 //! processors in the order they are evaluated in. Derived streams are not stored: loading
 //! evaluates the processors again.
 
@@ -28,12 +28,12 @@ pub(super) enum SequenceRef<'a> {
 }
 
 impl<'a> SequenceRef<'a> {
-    pub(super) fn of(key: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
+    pub(super) fn of(id: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
         let Sequence::TimePoint(points) = sequence else {
             return sequence
                 .as_time_interval()
                 .map(|timeline| Self::Intervals(IntervalsBodyRef::new(timeline)))
-                .ok_or_else(|| stream_error(key, "holds neither shape of sequence"));
+                .ok_or_else(|| stream_error(id, "holds neither shape of sequence"));
         };
 
         sequence
@@ -56,7 +56,7 @@ impl<'a> SequenceRef<'a> {
             })
             .ok_or_else(|| {
                 stream_error(
-                    key,
+                    id,
                     format_args!(
                         "holds `{}` values, which the format does not support: it supports \
                          {SUPPORTED}",
@@ -70,7 +70,7 @@ impl<'a> SequenceRef<'a> {
 #[derive(Serialize)]
 #[serde(rename = "Stream")]
 struct StreamRef<'a> {
-    key: &'a StreamId,
+    stream: &'a StreamId,
     sequence: SequenceRef<'a>,
 }
 
@@ -90,15 +90,15 @@ impl Serialize for StreamSystem {
     /// # Errors
     ///
     /// Refuses a point stream whose value type is outside the closed set, and
-    /// names its key.
+    /// names its id.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let streams = self
             .streams()
-            .map(|key| {
-                let recorded = self.get(key.as_str()).expect("every stream key is held");
+            .map(|id| {
+                let recorded = self.get(id.as_str()).expect("every stream is held");
                 Ok(StreamRef {
-                    key,
-                    sequence: SequenceRef::of(key, recorded).map_err(ser::Error::custom)?,
+                    stream: id,
+                    sequence: SequenceRef::of(id, recorded).map_err(ser::Error::custom)?,
                 })
             })
             .collect::<Result<_, S::Error>>()?;
@@ -143,7 +143,7 @@ impl SequenceBody {
 
 #[derive(Deserialize)]
 struct StreamBody {
-    key: StreamId,
+    stream: StreamId,
     sequence: SequenceBody,
 }
 
@@ -157,7 +157,7 @@ struct SystemBody {
 
 /// A stream of a document, built.
 struct Loaded {
-    key: StreamId,
+    id: StreamId,
     sequence: Sequence,
 }
 
@@ -166,26 +166,29 @@ fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Loaded>, 
     let mut seen = BTreeSet::new();
     let mut loaded = Vec::new();
     for stream in streams {
-        let StreamBody { key, sequence } = stream;
-        if !seen.insert(key.clone()) {
+        let StreamBody {
+            stream: id,
+            sequence,
+        } = stream;
+        if !seen.insert(id.clone()) {
             return Err(E::custom(format_args!(
-                "the key `{key}` appears twice in the system"
+                "the stream `{id}` appears twice in the system"
             )));
         }
 
         let sequence = sequence
             .build()
-            .map_err(|problem| E::custom(stream_error(&key, problem)))?
+            .map_err(|problem| E::custom(stream_error(&id, problem)))?
             .ok_or_else(|| {
                 E::custom(stream_error(
-                    &key,
+                    &id,
                     format_args!(
                         "holds values of a type the format does not support: it supports \
                          {SUPPORTED}"
                     ),
                 ))
             })?;
-        loaded.push(Loaded { key, sequence });
+        loaded.push(Loaded { id, sequence });
     }
     Ok(loaded)
 }
@@ -197,7 +200,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
     /// # Errors
     ///
     /// Refuses a document of an unknown mode, a stream that breaks an invariant,
-    /// naming its key, a key that appears twice, a processor that fails its own check, and a processor the system
+    /// naming its id, a stream that appears twice, a processor that fails its own check, and a processor the system
     /// refuses or that fails over the streams, naming its output.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
@@ -207,10 +210,10 @@ impl<'de> Deserialize<'de> for StreamSystem {
         let mut system = Self::batch();
 
         for stream in build_streams(body.streams)? {
-            let Loaded { key, sequence } = stream;
+            let Loaded { id, sequence } = stream;
             system
-                .insert_stream(key.clone(), sequence)
-                .map_err(|error| de::Error::custom(stream_error(&key, error)))?;
+                .insert_stream(id.clone(), sequence)
+                .map_err(|error| de::Error::custom(stream_error(&id, error)))?;
         }
 
         for processor in body.processors {

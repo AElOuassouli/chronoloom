@@ -531,10 +531,10 @@ fn random_systems_round_trip_losslessly() {
         let loaded: StreamSystem = serde_json::from_str(&text).unwrap();
 
         assert_eq!(loaded, system);
-        for key in system.keys() {
-            let key = key.as_str();
-            assert_eq!(loaded.get(key), system.get(key), "{key}");
-            assert_eq!(loaded.is_derived(key), system.is_derived(key), "{key}");
+        for id in system.stream_ids() {
+            let id = id.as_str();
+            assert_eq!(loaded.get(id), system.get(id), "{id}");
+            assert_eq!(loaded.is_derived(id), system.is_derived(id), "{id}");
         }
         assert_eq!(
             serde_json::to_string(&loaded).unwrap(),
@@ -548,7 +548,7 @@ fn random_systems_round_trip_losslessly() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|stream| stream["key"].as_str().unwrap())
+            .map(|stream| stream["stream"].as_str().unwrap())
             .collect();
         let streams: Vec<String> = system.streams().map(ToString::to_string).collect();
         assert_eq!(stored, streams);
@@ -623,10 +623,10 @@ fn a_loaded_system_keeps_behaving_like_the_original() {
     let mut wrong = Update::new();
     wrong.points("log", [TimePointEvent::new(3, 1_i64)]);
     assert!(loaded.update(wrong).is_err());
-    for key in loaded.derived().cloned().collect::<Vec<_>>() {
+    for id in loaded.derived().cloned().collect::<Vec<_>>() {
         let mut into_derived = Update::new();
-        into_derived.spans(key.as_str(), [span(0, 1)]);
-        assert!(loaded.update(into_derived).is_err(), "{key}");
+        into_derived.spans(id.as_str(), [span(0, 1)]);
+        assert!(loaded.update(into_derived).is_err(), "{id}");
     }
 }
 
@@ -659,14 +659,14 @@ fn a_system_document_has_a_stable_shape() {
             "mode": "batch",
             "streams": [
                 {
-                    "key": "count",
+                    "stream": "count",
                     "sequence": {
                         "type": "i64", "attribute": {"name": "count"},
                         "observed": everything, "events": [{"timestamp": 3, "value": 7}]
                     }
                 },
                 {
-                    "key": "up",
+                    "stream": "up",
                     "sequence": {
                         "type": "intervals", "attribute": {"name": "up"},
                         "transformation": [0, 0], "observed": everything, "spans": [[0, 5]]
@@ -706,7 +706,7 @@ fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() 
     let saved = serde_json::to_value(&system).unwrap();
     let streams = saved["streams"].as_array().unwrap();
     assert_eq!(streams.len(), 1);
-    assert_eq!(streams[0]["key"], "motion");
+    assert_eq!(streams[0]["stream"], "motion");
     assert_eq!(
         streams[0]["sequence"]["events"].as_array().unwrap().len(),
         3
@@ -720,8 +720,8 @@ fn a_cleaned_stream_is_saved_as_recorded_and_its_clean_stream_evaluated_again() 
     assert!(loaded.is_derived("motion.clean"));
 }
 
-fn stream(key: &str, sequence: Json) -> Json {
-    json!({"key": key, "sequence": sequence})
+fn stream(id: &str, sequence: Json) -> Json {
+    json!({"stream": id, "sequence": sequence})
 }
 
 fn points(kind: &str, events: Json) -> Json {
@@ -738,7 +738,7 @@ fn rules(output: &str, formula: Json) -> Json {
 }
 
 #[test]
-fn a_stream_of_an_unknown_value_type_is_refused_by_key() {
+fn a_stream_of_an_unknown_value_type_is_refused_by_id() {
     let message = refusal::<StreamSystem>(&system_of(
         vec![
             stream("good", points("i64", json!([]))),
@@ -754,7 +754,7 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_key() {
 }
 
 #[test]
-fn a_stream_of_record_values_is_refused_by_key() {
+fn a_stream_of_record_values_is_refused_by_id() {
     let message = refusal::<StreamSystem>(&system_of(
         vec![stream(
             "records",
@@ -770,7 +770,7 @@ fn a_stream_of_record_values_is_refused_by_key() {
 }
 
 #[test]
-fn a_stream_with_data_outside_its_extent_is_refused_by_key() {
+fn a_stream_with_data_outside_its_extent_is_refused_by_id() {
     let mut outside = stream("p", points("i64", json!([{"timestamp": 50, "value": 1}])));
     outside["sequence"]["observed"] = json!([[0, 10]]);
 
@@ -782,7 +782,7 @@ fn a_stream_with_data_outside_its_extent_is_refused_by_key() {
 }
 
 #[test]
-fn a_key_that_appears_twice_is_refused() {
+fn a_stream_that_appears_twice_is_refused() {
     let message = refusal::<StreamSystem>(&system_of(
         vec![
             stream("p", points("i64", json!([]))),
@@ -818,6 +818,25 @@ fn a_system_round_trips_with_its_mode() {
 }
 
 #[test]
+fn a_stream_pattern_or_input_named_under_key_is_refused() {
+    let system = json!({"format": 2, "mode": "batch",
+        "streams": [{"key": "p", "sequence": points("i64", json!([]))}]});
+    let message = refusal::<StreamSystem>(&system);
+    assert!(message.contains("missing field `stream`"), "{message}");
+
+    let pattern = json!({"key": "p", "type": "i64", "condition": "any"});
+    let message = serde_json::from_value::<Pattern>(pattern)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("missing field `stream`"), "{message}");
+
+    let processor = json!({"format": 2, "id": "a", "output": "a",
+        "formula": {"state": {"state": "b"}}, "inputs": [{"key": "b", "input": "timeline"}]});
+    let message = refusal::<Processor>(&processor);
+    assert!(message.contains("missing field `stream`"), "{message}");
+}
+
+#[test]
 fn a_system_document_of_an_unknown_mode_or_none_is_refused() {
     let unknown = json!({"format": 2, "mode": "streaming", "streams": []});
     let message = refusal::<StreamSystem>(&unknown);
@@ -850,7 +869,7 @@ fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
     assert_eq!(system.intervals("second").unwrap().len(), 1);
     assert_eq!(system.processors().len(), 2);
 
-    // A processor that reads a key nobody holds.
+    // A processor that reads a stream nobody holds.
     let missing = system_of(
         streams.clone(),
         vec![rules("out", json!({"state": {"state": "nowhere"}}))],
@@ -880,7 +899,7 @@ fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
         streams.clone(),
         vec![
             json!({"id": "out", "output": "out", "formula": {"state": {"state": "up"}},
-            "inputs": [{"key": "up", "input": "timeline"}, {"key": "up", "input": "timeline"}]}),
+            "inputs": [{"stream": "up", "input": "timeline"}, {"stream": "up", "input": "timeline"}]}),
         ],
     );
     assert!(refusal::<StreamSystem>(&invalid).contains("twice"));
@@ -994,8 +1013,8 @@ fn condition(random: &mut Random) -> Condition<i64> {
 }
 
 fn pattern(random: &mut Random) -> Pattern {
-    let key = if random.chance(1, 2) { "p" } else { "q" };
-    Pattern::new(key, condition(random))
+    let id = if random.chance(1, 2) { "p" } else { "q" };
+    Pattern::new(id, condition(random))
 }
 
 fn leaf(random: &mut Random) -> Formula {
@@ -1031,7 +1050,7 @@ fn formula(random: &mut Random, depth: u32) -> Formula {
 
 fn world(random: &mut Random) -> StreamSystem {
     let mut system = StreamSystem::batch();
-    for key in ["p", "q"] {
+    for id in ["p", "q"] {
         let events = (0..random.below(8))
             .map(|_| {
                 TimePointEvent::new(
@@ -1042,16 +1061,16 @@ fn world(random: &mut Random) -> StreamSystem {
             .collect();
         system
             .insert_stream(
-                key,
-                TimePointSequence::from_events(key, events).with_observed(extent(random)),
+                id,
+                TimePointSequence::from_events(id, events).with_observed(extent(random)),
             )
             .unwrap();
     }
-    for key in ["s", "t"] {
+    for id in ["s", "t"] {
         system
             .insert_stream(
-                key,
-                TimeIntervalSequence::from_spans(key, spans(random, 4))
+                id,
+                TimeIntervalSequence::from_spans(id, spans(random, 4))
                     .with_observed(extent(random)),
             )
             .unwrap();
@@ -1157,8 +1176,8 @@ fn a_processor_document_has_a_stable_shape() {
             "id": "detector",
             "output": "motion",
             "formula": {"state": {"between": {
-                "start": {"key": "door", "type": "text", "condition": {"equals": "open"}},
-                "end": {"key": "count", "type": "i64", "condition": {"less": 3}},
+                "start": {"stream": "door", "type": "text", "condition": {"equals": "open"}},
+                "end": {"stream": "count", "type": "i64", "condition": {"less": 3}},
                 "open": "extent"
             }}}
         })
@@ -1180,7 +1199,7 @@ fn a_processor_that_reads_its_own_output_is_a_cycle_and_is_refused() {
 
 #[test]
 fn a_formula_of_a_kind_that_was_removed_is_refused() {
-    let by = json!({"key": "r", "path": "id"});
+    let by = json!({"stream": "r", "path": "id"});
     for kind in ["per_entity", "any_entity", "count_entities"] {
         let document = processor_of("a", json!({kind: {"by": by, "formula": {"state": "b"}}}));
         let message = refusal::<Processor>(&document);
@@ -1191,7 +1210,7 @@ fn a_formula_of_a_kind_that_was_removed_is_refused() {
 #[test]
 fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
     let pattern = |extra: Json| {
-        let mut base = json!({"key": "k", "type": "f64", "condition": "any"});
+        let mut base = json!({"stream": "k", "type": "f64", "condition": "any"});
         for (name, value) in extra.as_object().unwrap() {
             base[name] = value.clone();
         }
@@ -1220,7 +1239,7 @@ fn a_timeout_that_holds_nothing_is_refused() {
         processor_of(
             "a",
             json!({"state": {"while": {
-                "pattern": {"key": "k", "type": "i64", "condition": "any"},
+                "pattern": {"stream": "k", "type": "i64", "condition": "any"},
                 "timeout": timeout
             }}}),
         )
@@ -1249,9 +1268,9 @@ fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
     assert_eq!(
         document["inputs"],
         json!([
-            {"key": "floats", "input": {"points": "float"}},
-            {"key": "log", "input": {"points": "text"}},
-            {"key": "timeline", "input": "timeline"},
+            {"stream": "floats", "input": {"points": "float"}},
+            {"stream": "log", "input": {"points": "text"}},
+            {"stream": "timeline", "input": "timeline"},
         ])
     );
     assert_eq!(round_trip(&processor), processor);
@@ -1266,8 +1285,8 @@ fn an_input_declared_twice_is_refused() {
     let message = refusal::<Processor>(&json!({
         "format": 2,
         "inputs": [
-            {"key": "a", "input": "timeline"},
-            {"key": "a", "input": {"points": "bool"}},
+            {"stream": "a", "input": "timeline"},
+            {"stream": "a", "input": {"points": "bool"}},
         ],
         "id": "o",
         "output": "o",

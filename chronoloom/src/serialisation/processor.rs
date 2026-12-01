@@ -1,4 +1,4 @@
-//! A [`Processor`] as a document: its id, its output key, its declared inputs in key
+//! A [`Processor`] as a document: its id, its output id, its declared inputs in id
 //! order, and its formula.
 
 use std::collections::BTreeSet;
@@ -13,7 +13,7 @@ use super::{Document, Format};
 
 #[derive(Serialize)]
 struct InputRef<'a> {
-    key: &'a StreamId,
+    stream: &'a StreamId,
     input: &'a Input,
 }
 
@@ -28,7 +28,7 @@ pub(super) struct ProcessorBodyRef<'a> {
 
 #[derive(Deserialize)]
 struct InputBody {
-    key: StreamId,
+    stream: StreamId,
     input: Input,
 }
 
@@ -49,7 +49,7 @@ impl<'a> ProcessorBodyRef<'a> {
             inputs: processor
                 .declared_inputs()
                 .iter()
-                .map(|(key, input)| InputRef { key, input })
+                .map(|(stream, input)| InputRef { stream, input })
                 .collect(),
             formula: processor.recipe(),
         }
@@ -61,13 +61,13 @@ impl ProcessorBody {
     pub(super) fn build(self) -> Result<Processor, String> {
         let mut declared = BTreeSet::new();
         let mut processor = Processor::new(self.id, self.output, self.formula);
-        for InputBody { key, input } in self.inputs {
-            if !declared.insert(key.clone()) {
+        for InputBody { stream, input } in self.inputs {
+            if !declared.insert(stream.clone()) {
                 return Err(format!(
-                    "the input `{key}` is declared twice in the processor"
+                    "the input `{stream}` is declared twice in the processor"
                 ));
             }
-            processor = processor.with_input(key, input);
+            processor = processor.with_input(stream, input);
         }
         processor.check().map_err(|error| error.to_string())?;
 

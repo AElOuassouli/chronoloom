@@ -16,15 +16,19 @@ pub(super) struct Marks<'a> {
     pub(super) observed: &'a Extent,
 }
 
-/// The point sequence of the stream `key`.
+/// The point sequence of `stream`.
 pub(super) fn points<'a>(
-    key: &StreamId,
+    stream: &StreamId,
     system: &'a BTreeMap<StreamId, Sequence>,
 ) -> Result<&'a AnyPointSequence, ProcessError> {
-    match system.get(key.as_str()) {
+    match system.get(stream.as_str()) {
         Some(Sequence::TimePoint(points)) => Ok(points),
-        Some(Sequence::TimeInterval(_)) => Err(ProcessError::NotPoints { key: key.clone() }),
-        None => Err(ProcessError::UnknownKey { key: key.clone() }),
+        Some(Sequence::TimeInterval(_)) => Err(ProcessError::NotPoints {
+            stream: stream.clone(),
+        }),
+        None => Err(ProcessError::UnknownStream {
+            stream: stream.clone(),
+        }),
     }
 }
 
@@ -32,7 +36,7 @@ pub(super) fn points<'a>(
 /// `points` carries.
 pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessError {
     ProcessError::ValueTypeMismatch {
-        key: pattern.key.clone(),
+        stream: pattern.stream.clone(),
         expected: points.value_type_name(),
         found: pattern.condition.value_type_name(),
     }
@@ -43,7 +47,7 @@ pub(super) fn read<'a>(
     pattern: &Pattern,
     system: &'a BTreeMap<StreamId, Sequence>,
 ) -> Result<Marks<'a>, ProcessError> {
-    let points = points(&pattern.key, system)?;
+    let points = points(&pattern.stream, system)?;
     let marks = pattern
         .condition
         .marks(points)

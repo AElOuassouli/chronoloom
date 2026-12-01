@@ -1,10 +1,10 @@
-//! The streams of a stream system: keys, labels, recording and slicing.
+//! The streams of a stream system: ids, labels, recording and slicing.
 
 use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
 use chronoloom::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
-use chronoloom::stream_system::{AnyPointSequence, RecordError, Sequence, StreamId};
+use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
 use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
 
 /// A span that is known to be valid.
@@ -23,20 +23,20 @@ fn points<T>(attribute: &str, events: impl IntoIterator<Item = (i64, T)>) -> Tim
     )
 }
 
-/// Add `sequence` to `system` as the stream under `key`.
-fn insert(system: &mut StreamSystem, key: &str, sequence: impl Into<Sequence>) {
+/// Add `sequence` to `system` as the stream under `id`.
+fn insert(system: &mut StreamSystem, id: &str, sequence: impl Into<Sequence>) {
     system
-        .insert_stream(key, sequence)
+        .insert_stream(id, sequence)
         .expect("a system with no processor takes any stream");
 }
 
 /// An update of one push of points.
 fn points_update<T: chronoloom::stream_system::PointValue>(
-    key: &str,
+    id: &str,
     events: impl IntoIterator<Item = TimePointEvent<T>>,
 ) -> Update {
     let mut update = Update::new();
-    update.points(key, events);
+    update.points(id, events);
     update
 }
 
@@ -55,35 +55,35 @@ fn machine() -> StreamSystem {
     machine
 }
 
-/// The timestamps the point sequence for `key` holds, in order.
-fn timestamps<T: 'static>(system: &StreamSystem, key: &str) -> Vec<i64> {
+/// The timestamps the point sequence for `id` holds, in order.
+fn timestamps<T: PointValue>(system: &StreamSystem, id: &str) -> Vec<i64> {
     system
-        .points::<T>(key)
+        .points::<T>(id)
         .expect("the sequence exists with this value type")
         .iter()
         .map(TimePointEvent::timestamp)
         .collect()
 }
 
-/// The bounds the timeline for `key` holds, in order.
-fn bounds(system: &StreamSystem, key: &str) -> Vec<(i64, i64)> {
+/// The bounds the timeline for `id` holds, in order.
+fn bounds(system: &StreamSystem, id: &str) -> Vec<(i64, i64)> {
     system
-        .intervals(key)
+        .intervals(id)
         .expect("the timeline exists")
         .iter()
         .map(TimeIntervalEvent::bounds)
         .collect()
 }
 
-fn unknown(key: &str) -> UpdateError {
+fn unknown(id: &str) -> UpdateError {
     UpdateError::Record(RecordError::Unknown {
-        key: key.to_owned(),
+        stream: id.to_owned(),
     })
 }
 
-fn shape_mismatch(key: &str) -> UpdateError {
+fn shape_mismatch(id: &str) -> UpdateError {
     UpdateError::Record(RecordError::ShapeMismatch {
-        key: key.to_owned(),
+        stream: id.to_owned(),
     })
 }
 
@@ -93,7 +93,7 @@ fn a_new_system_holds_nothing() {
 
     assert!(system.is_empty());
     assert_eq!(system.len(), 0);
-    assert_eq!(system.keys().count(), 0);
+    assert_eq!(system.stream_ids().count(), 0);
     assert_eq!(system, StreamSystem::default());
 }
 
@@ -109,15 +109,15 @@ fn streams_of_both_shapes_and_several_value_types_sit_together() {
 }
 
 #[test]
-fn iteration_is_in_key_order_however_the_system_was_built() {
+fn iteration_is_in_id_order_however_the_system_was_built() {
     let system = machine();
-    let keys: Vec<&str> = system.keys().map(StreamId::as_str).collect();
+    let ids: Vec<&str> = system.stream_ids().map(StreamId::as_str).collect();
 
-    assert_eq!(keys, ["log", "temperature", "up"]);
+    assert_eq!(ids, ["log", "temperature", "up"]);
 }
 
 #[test]
-fn typed_reads_refuse_the_wrong_type_shape_or_key() {
+fn typed_reads_refuse_the_wrong_type_shape_or_id() {
     let system = machine();
 
     assert!(system.points::<i64>("temperature").is_none());
@@ -128,7 +128,7 @@ fn typed_reads_refuse_the_wrong_type_shape_or_key() {
 }
 
 #[test]
-fn a_stream_is_found_under_the_key_it_was_inserted_with() {
+fn a_stream_is_found_under_the_id_it_was_inserted_with() {
     let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)]);
     let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)]);
 
@@ -152,7 +152,7 @@ fn a_stream_is_found_under_the_key_it_was_inserted_with() {
 }
 
 #[test]
-fn streams_with_one_label_and_different_keys_coexist() {
+fn streams_with_one_label_and_different_ids_coexist() {
     let mut system = StreamSystem::batch();
     insert(
         &mut system,
@@ -175,23 +175,23 @@ fn streams_with_one_label_and_different_keys_coexist() {
 }
 
 #[test]
-fn iteration_follows_the_keys_whatever_the_labels() {
+fn iteration_follows_the_ids_whatever_the_labels() {
     let mut system = StreamSystem::batch();
     insert(&mut system, "b", TimeIntervalSequence::new("a"));
     insert(&mut system, "a", TimeIntervalSequence::new("z"));
 
     let labels: Vec<(&str, String)> = system
-        .keys()
-        .map(|key| {
-            let sequence = system.get(key.as_str()).expect("the key is listed");
-            (key.as_str(), sequence.label())
+        .stream_ids()
+        .map(|id| {
+            let sequence = system.get(id.as_str()).expect("the id is listed");
+            (id.as_str(), sequence.label())
         })
         .collect();
     assert_eq!(labels, [("a", String::from("z")), ("b", String::from("a"))]);
 }
 
 #[test]
-fn relabel_changes_the_label_and_keeps_the_key_and_the_data() -> Result<(), UpdateError> {
+fn relabel_changes_the_label_and_keeps_the_id_and_the_data() -> Result<(), UpdateError> {
     let mut system = machine();
     system.update(points_update(
         "temperature",
@@ -220,7 +220,7 @@ fn relabel_changes_the_label_and_keeps_the_key_and_the_data() -> Result<(), Upda
 }
 
 #[test]
-fn relabelling_an_unknown_key_changes_nothing() {
+fn relabelling_an_unknown_id_changes_nothing() {
     let mut system = machine();
     let before = system.clone();
 
@@ -232,7 +232,7 @@ fn relabelling_an_unknown_key_changes_nothing() {
 }
 
 #[test]
-fn equality_compares_keys_and_labels() {
+fn equality_compares_ids_and_labels() {
     let mut one = StreamSystem::batch();
     insert(&mut one, "x", points("a", [(10, 1)]));
     let mut other_key = StreamSystem::batch();
@@ -246,7 +246,7 @@ fn equality_compares_keys_and_labels() {
 }
 
 #[test]
-fn inserting_under_a_recorded_key_replaces_the_stream() {
+fn inserting_under_a_recorded_id_replaces_the_stream() {
     let mut system = StreamSystem::batch();
     insert(
         &mut system,
@@ -309,7 +309,7 @@ fn recorded_spans_merge() -> Result<(), UpdateError> {
 }
 
 #[test]
-fn recording_for_an_unknown_key_creates_nothing() {
+fn recording_for_an_unknown_id_creates_nothing() {
     let mut system = machine();
     let before = system.clone();
 
@@ -350,7 +350,7 @@ fn recording_the_wrong_value_type_is_refused() {
     assert_eq!(
         refused,
         Err(UpdateError::Record(RecordError::ValueTypeMismatch {
-            key: String::from("temperature"),
+            stream: String::from("temperature"),
             expected: std::any::type_name::<f64>(),
             found: std::any::type_name::<i64>(),
         }))
@@ -361,7 +361,7 @@ fn recording_the_wrong_value_type_is_refused() {
 #[test]
 fn record_errors_describe_themselves() {
     let unknown = RecordError::Unknown {
-        key: String::from("humidity"),
+        stream: String::from("humidity"),
     };
 
     assert_eq!(
@@ -479,7 +479,7 @@ fn equality_ignores_insertion_order() {
 }
 
 #[test]
-fn same_key_with_another_value_type_is_not_equal() {
+fn same_id_with_another_value_type_is_not_equal() {
     let mut floats = StreamSystem::batch();
     insert(
         &mut floats,

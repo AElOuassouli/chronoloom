@@ -1,5 +1,5 @@
 //! A system shaped like a real sensor dataset: one building, sensors filed under
-//! id-like keys with their descriptions in the attributes. Each test checks
+//! id-like stream ids with their descriptions in the attributes. Each test checks
 //! one way such a dataset is built or used.
 //!
 //! The clock is in seconds from the start of the recording, which spans
@@ -145,7 +145,7 @@ fn motion_edges_become_a_timeline_observed_like_the_events() {
     // Inactive and unknown differ: the sensor watched [0, 600).
     assert!(!active.contains(300) && active.is_observed(300));
     assert!(!active.contains(700) && !active.is_observed(700));
-    // The labels live in the attributes, the keys stay the sensor ids, and a
+    // The labels live in the attributes, the stream ids stay the sensor ids, and a
     // derived member is labelled with the formula it came from.
     assert_eq!(system.get(MOTION).unwrap().label(), "motion events");
     assert_eq!(
@@ -208,14 +208,14 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
         .unwrap();
 
     // Every member ends at the stop, whatever it observed before.
-    for key in system.keys() {
-        let observed = system.get(key.as_str()).unwrap().observed();
-        assert!(observed.contains(stopped_at - 1), "{key} stops too early");
-        assert!(!observed.contains(stopped_at), "{key} outlives the stop");
+    for id in system.stream_ids() {
+        let observed = system.get(id.as_str()).unwrap().observed();
+        assert!(observed.contains(stopped_at - 1), "{id} stops too early");
+        assert!(!observed.contains(stopped_at), "{id} outlives the stop");
         assert_eq!(
             observed.as_slice().last().map(|span| span.bounds().1),
             Some(stopped_at),
-            "{key}"
+            "{id}"
         );
     }
 
@@ -255,7 +255,7 @@ fn a_relabel_changes_only_the_description() {
     assert_eq!(
         system.relabel(CROWDED, "busy room"),
         Err(UpdateError::Derived {
-            key: CROWDED.into()
+            stream: CROWDED.into()
         })
     );
 
@@ -273,17 +273,17 @@ fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
 
     let window = system.slice(100..400);
 
-    assert!(window.keys().eq(system.keys()));
-    for key in system.keys() {
-        let key = key.as_str();
+    assert!(window.stream_ids().eq(system.stream_ids()));
+    for id in system.stream_ids() {
+        let id = id.as_str();
         assert_eq!(
-            window.get(key).unwrap().label(),
-            system.get(key).unwrap().label(),
-            "{key}"
+            window.get(id).unwrap().label(),
+            system.get(id).unwrap().label(),
+            "{id}"
         );
         // Every member is observed over the window and nowhere else.
-        let observed = window.get(key).unwrap().observed();
-        assert_eq!(extent_bounds(observed), [(100, 400)], "{key}");
+        let observed = window.get(id).unwrap().observed();
+        assert_eq!(extent_bounds(observed), [(100, 400)], "{id}");
     }
 
     assert_eq!(

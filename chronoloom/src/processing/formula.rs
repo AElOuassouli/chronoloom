@@ -52,9 +52,9 @@ pub enum OpenEnd {
 ///
 /// | Variant | Active | Written |
 /// |---|---|---|
-/// | `State(key)` | wherever the timeline `key` is, as is | `up` |
+/// | `State(stream)` | wherever the timeline `stream` is, as is | `up` |
 /// | `Between { start, end, open }` | from a point matching `start` until the next one matching `end` | `between(motion = "start", motion = "end")` |
-/// | `While { pattern, timeout }` | while the last sample of `pattern.key` matches (sample and hold), for at most `timeout` ticks after it if there is one | `while(count > 5)`, `while(count > 5, within 30)` |
+/// | `While { pattern, timeout }` | while the last sample of `pattern.stream` matches (sample and hold), for at most `timeout` ticks after it if there is one | `while(count > 5)`, `while(count > 5, within 30)` |
 /// | `Occurs(pattern)` | on `[t, t + 1)` for each matching point | `occurs(door = "open")` |
 /// | `Not(f)` | where `f` is observed and not active | `¬f` |
 /// | `And(fs)` / `Or(fs)` | where all / any of the `fs` are | `f ∧ g`, `f ∨ g` |
@@ -227,27 +227,27 @@ pub enum Formula {
 }
 
 impl Formula {
-    /// Every key the formula reads, with repeats, in the order the tree is
+    /// Every stream the formula reads, with repeats, in the order the tree is
     /// walked.
-    pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a StreamId>) {
+    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
         match self {
-            Self::State(key) => keys.push(key),
-            Self::Between { start, end, .. } => keys.extend([&start.key, &end.key]),
-            Self::While { pattern, .. } | Self::Occurs(pattern) => keys.push(&pattern.key),
-            Self::Not(inner) => inner.read_keys(keys),
+            Self::State(stream) => streams.push(stream),
+            Self::Between { start, end, .. } => streams.extend([&start.stream, &end.stream]),
+            Self::While { pattern, .. } | Self::Occurs(pattern) => streams.push(&pattern.stream),
+            Self::Not(inner) => inner.read_streams(streams),
             Self::And(formulas) | Self::Or(formulas) => {
                 for formula in formulas {
-                    formula.read_keys(keys);
+                    formula.read_streams(streams);
                 }
             }
-            Self::Shift { formula, .. } => formula.read_keys(keys),
+            Self::Shift { formula, .. } => formula.read_streams(streams),
         }
     }
 
-    /// The timeline stream under `key`, as it is.
+    /// The timeline `stream`, as it is.
     #[must_use]
-    pub fn state(key: impl Into<StreamId>) -> Self {
-        Self::State(key.into())
+    pub fn state(stream: impl Into<StreamId>) -> Self {
+        Self::State(stream.into())
     }
 
     /// Active from a point matching `start` until the next one matching `end`,
@@ -466,7 +466,7 @@ impl fmt::Display for Formula {
     /// leaving them out would change what it means.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::State(key) => write!(f, "{key}"),
+            Self::State(stream) => write!(f, "{stream}"),
             Self::Between {
                 start,
                 end,

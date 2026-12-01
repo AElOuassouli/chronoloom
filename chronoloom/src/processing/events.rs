@@ -12,7 +12,7 @@ use super::condition::Pattern;
 /// - `Matching(pattern)` is the points of the pattern's stream whose value
 ///   matches, values kept and extent unchanged, so a filter over any value
 ///   type is available without a conversion.
-/// - `Changes { key }` is the points of the stream under `key` with the repeats
+/// - `Changes { stream }` is the points of `stream` with the repeats
 ///   dropped: a point is kept when its value differs (by `PartialEq`) from the
 ///   sample before it, and the first sample of each run of the extent is kept,
 ///   since what came before a run is unknown. Where several points share an
@@ -38,22 +38,24 @@ pub enum Events {
     /// sample before it.
     Changes {
         /// The stream of points to read.
-        key: StreamId,
+        stream: StreamId,
     },
 }
 
 impl Events {
-    /// The points of the stream under `key` with the repeats dropped.
+    /// The points of `stream` with the repeats dropped.
     #[must_use]
-    pub fn changes(key: impl Into<StreamId>) -> Self {
-        Self::Changes { key: key.into() }
+    pub fn changes(stream: impl Into<StreamId>) -> Self {
+        Self::Changes {
+            stream: stream.into(),
+        }
     }
 
-    /// Every key the events read, with repeats.
-    pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a StreamId>) {
+    /// Every stream the events read, with repeats.
+    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
         match self {
-            Self::Matching(pattern) => keys.push(&pattern.key),
-            Self::Changes { key } => keys.push(key),
+            Self::Matching(pattern) => streams.push(&pattern.stream),
+            Self::Changes { stream } => streams.push(stream),
         }
     }
 }
@@ -62,7 +64,7 @@ impl fmt::Display for Events {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Matching(pattern) => write!(f, "matching({pattern})"),
-            Self::Changes { key } => write!(f, "changes({key})"),
+            Self::Changes { stream } => write!(f, "changes({stream})"),
         }
     }
 }

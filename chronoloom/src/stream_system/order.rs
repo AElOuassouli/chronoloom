@@ -32,7 +32,7 @@ pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorI
         let producers: BTreeSet<&ProcessorId> = processor
             .inputs()
             .into_iter()
-            .filter_map(|key| producers.get(key).copied())
+            .filter_map(|stream| producers.get(stream).copied())
             .collect();
         waiting.insert(id, producers.len());
         for producer in producers {
@@ -70,24 +70,27 @@ pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorI
         .collect())
 }
 
-/// The processor whose output is `key`, if one is.
-pub(super) fn producer<'a>(processors: &'a Processors, key: &str) -> Option<&'a Processor> {
+/// The processor whose output is `stream`, if one is.
+pub(super) fn producer<'a>(processors: &'a Processors, stream: &str) -> Option<&'a Processor> {
     processors
         .values()
-        .find(|processor| processor.output().as_str() == key)
+        .find(|processor| processor.output().as_str() == stream)
 }
 
-/// The processors that read `key`, in id order.
+/// The processors that read `stream`, in id order.
 pub(super) fn readers<'a>(
     processors: &'a Processors,
-    key: &'a str,
+    stream: &'a str,
 ) -> impl Iterator<Item = &'a Processor> + 'a {
-    processors
-        .values()
-        .filter(move |processor| processor.inputs().iter().any(|read| read.as_str() == key))
+    processors.values().filter(move |processor| {
+        processor
+            .inputs()
+            .iter()
+            .any(|read| read.as_str() == stream)
+    })
 }
 
-/// The ids, in `order`, of the processors that read a key of `changed`,
+/// The ids, in `order`, of the processors that read a stream of `changed`,
 /// directly or through the output of another affected processor.
 pub(super) fn affected(
     processors: &Processors,
@@ -100,7 +103,11 @@ pub(super) fn affected(
     let mut affected = Vec::new();
     for id in order {
         let processor = &processors[id];
-        if processor.inputs().iter().any(|key| moved.contains(key)) {
+        if processor
+            .inputs()
+            .iter()
+            .any(|stream| moved.contains(stream))
+        {
             moved.insert(processor.output());
             affected.push(id.clone());
         }
@@ -113,7 +120,7 @@ pub(super) fn affected(
 /// one it wrote before, labelled with its formula written out. Returns the
 /// derived streams whose content changed.
 ///
-/// With `updated`, the keys of the streams that were just changed, a processor
+/// With `updated`, the ids of the streams that were just changed, a processor
 /// runs only if one of its inputs is among them or is a stream a processor
 /// before it changed.
 ///
@@ -130,7 +137,8 @@ pub(super) fn evaluate(
         let processor = &processors[id];
         let output = processor.output();
         if let Some(updated) = updated {
-            let moved = |key: &StreamId| updated.contains(key) || report.changed.contains(key);
+            let moved =
+                |stream: &StreamId| updated.contains(stream) || report.changed.contains(stream);
             if !processor.inputs().into_iter().any(moved) {
                 continue;
             }

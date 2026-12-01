@@ -107,9 +107,11 @@
 //! # Shapes
 //!
 //! - An [`Extent`] and the spans of a timeline are lists of `[start, end]`
-//!   pairs. Names are lower case with underscores, and an enum is a string when
-//!   it holds nothing and a one-key object when it does: `"any"`,
-//!   `{"equals": 5}`.
+//!   pairs. The end of an open span of a timeline is written `null`, and read
+//!   back as open, as is an end of `i64::MAX`; an extent writes its bounds as
+//!   numbers. An interval event writes an open `end` as `null` too. Names are
+//!   lower case with underscores, and an enum is a string when it holds
+//!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 1, "mode": "batch", .. }` with its
 //!   `streams` in key order and its `processors` in the order they are
 //!   evaluated in. A stream is its key and its tagged `sequence`. The derived
@@ -168,6 +170,10 @@
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
 //!
+//! Within format 1, an open span of a timeline is written with a `null` end. A
+//! document holding one cannot be read by a version of the crate older than
+//! open spans, which wrote the same span with the end `i64::MAX`; this version
+//! reads both.
 //!
 //! [`Edge`]: crate::Edge
 //! [`Extent`]: crate::Extent
@@ -193,7 +199,7 @@ mod schema;
 mod sequences;
 mod stream_system;
 
-pub(crate) use extent::spans;
+pub(crate) use extent::timeline_spans;
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
 

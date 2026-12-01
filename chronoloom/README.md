@@ -112,15 +112,15 @@ timeline a canonical, disjoint description of which instants are covered.
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
 
 let mut uptime = TimeIntervalSequence::new("uptime");
-uptime.insert(TimeIntervalEvent::span(0, 5).unwrap());
-uptime.insert(TimeIntervalEvent::span(20, 30).unwrap());
+uptime.insert(TimeIntervalEvent::span(0, 5).unwrap()).unwrap();
+uptime.insert(TimeIntervalEvent::span(20, 30).unwrap()).unwrap();
 
 // Touching [0, 5) leaves no instant between them, so they merge.
-uptime.insert(TimeIntervalEvent::span(5, 9).unwrap());
+uptime.insert(TimeIntervalEvent::span(5, 9).unwrap()).unwrap();
 assert_eq!(uptime[0].bounds(), (0, 9));
 
 // A span reaching across the gap swallows both.
-uptime.insert(TimeIntervalEvent::span(7, 25).unwrap());
+uptime.insert(TimeIntervalEvent::span(7, 25).unwrap()).unwrap();
 assert_eq!(uptime.len(), 1);
 assert!(uptime.contains(12));
 ```
@@ -129,6 +129,23 @@ Because the timeline is normalized, `len` counts the spans left after merging â€
 not the number inserted â€” and two timelines of the same state are equal exactly
 when they cover the same instants, however they were built. `covers_same` asks
 about the coverage alone, for timelines that describe themselves differently.
+
+The last span of a timeline may be open: it has started and not ended yet, so
+its `end()` is `None`, and nothing can be inserted after it.
+
+```rust
+use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+
+let mut uptime = TimeIntervalSequence::new("uptime");
+uptime.insert(TimeIntervalEvent::span(0, 5).unwrap()).unwrap();
+uptime.insert(TimeIntervalEvent::open_span(20).unwrap()).unwrap();
+
+assert_eq!(uptime[1].end(), None);
+assert!(uptime.contains(1_000_000));
+
+// Nothing can start once the last span is open.
+assert!(uptime.insert(TimeIntervalEvent::span(30, 40).unwrap()).is_err());
+```
 
 Two timelines combine with the usual set algebra. Both operands are borrowed and
 left untouched; each operation returns a new sequence. Since both are already
@@ -234,7 +251,7 @@ assert!(either.contains(23) && !either.is_observed(15));
 
 // An event outside the extent grows it, since it proves the instant was seen.
 let mut up = up;
-up.insert(span(40, 45));
+up.insert(span(40, 45)).unwrap();
 assert!(up.is_observed(42));
 ```
 

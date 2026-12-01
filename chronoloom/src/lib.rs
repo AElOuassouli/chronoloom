@@ -56,9 +56,9 @@
 //! use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
 //!
 //! let mut uptime = TimeIntervalSequence::new("uptime");
-//! uptime.insert(TimeIntervalEvent::span(0, 5)?);
-//! uptime.insert(TimeIntervalEvent::span(20, 30)?);
-//! uptime.insert(TimeIntervalEvent::span(5, 25)?);
+//! uptime.insert(TimeIntervalEvent::span(0, 5)?)?;
+//! uptime.insert(TimeIntervalEvent::span(20, 30)?)?;
+//! uptime.insert(TimeIntervalEvent::span(5, 25)?)?;
 //!
 //! // The last span bridged the gap, so all three are one.
 //! assert_eq!(uptime.len(), 1);

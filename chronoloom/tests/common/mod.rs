@@ -48,7 +48,7 @@ impl InstantSet {
     pub fn from_spans<'a>(spans: impl IntoIterator<Item = &'a TimeIntervalEvent<()>>) -> Self {
         let instants = spans
             .into_iter()
-            .flat_map(|span| span.start()..span.end())
+            .flat_map(|span| span.start()..span.end_or_max())
             .collect();
         Self { instants }
     }

@@ -32,7 +32,7 @@ fn edges_of(timeline: &TimeIntervalSequence, label: &str) -> AnyPointSequence {
         .flat_map(|span| {
             [
                 TimePointEvent::new(span.start(), Edge::Start),
-                TimePointEvent::new(span.end(), Edge::End),
+                TimePointEvent::new(span.end_or_max(), Edge::End),
             ]
         })
         .collect();

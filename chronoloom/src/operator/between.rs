@@ -82,9 +82,9 @@ impl Between {
 
         for (timestamp, opens, closes) in steps {
             // Leaving a run abandons its state, closing a span left open.
-            while run < runs.len() && runs[run].end() <= timestamp {
+            while run < runs.len() && runs[run].end_or_max() <= timestamp {
                 if let Some(from) = opened.take() {
-                    spans.push(TimeIntervalEvent::raw(from, runs[run].end()));
+                    spans.push(TimeIntervalEvent::raw(from, runs[run].end_or_max()));
                 }
                 run += 1;
             }
@@ -104,7 +104,7 @@ impl Between {
             }
         }
         if let (Some(from), Some(last)) = (opened, runs.get(run)) {
-            spans.push(TimeIntervalEvent::raw(from, last.end()));
+            spans.push(TimeIntervalEvent::raw(from, last.end_or_max()));
         }
 
         Ok(TimeIntervalSequence::from_parts(

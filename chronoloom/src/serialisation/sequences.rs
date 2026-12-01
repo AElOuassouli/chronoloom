@@ -8,7 +8,7 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 
-use super::{spans, Document, Format};
+use super::{timeline_spans, Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
 #[derive(Deserialize)]
@@ -68,7 +68,7 @@ pub(super) struct IntervalsBody {
     transformation: (Timestamp, Timestamp),
     #[serde(default)]
     observed: Extent,
-    #[serde(with = "spans")]
+    #[serde(with = "timeline_spans")]
     spans: Vec<TimeIntervalEvent<()>>,
 }
 
@@ -78,7 +78,7 @@ pub(super) struct IntervalsBodyRef<'a> {
     attribute: &'a Attribute,
     transformation: (Timestamp, Timestamp),
     observed: &'a Extent,
-    #[serde(with = "spans")]
+    #[serde(with = "timeline_spans")]
     spans: &'a [TimeIntervalEvent<()>],
 }
 
@@ -99,12 +99,12 @@ impl IntervalsBody {
         let spans = normalize(self.spans);
         if let Some(span) = spans
             .iter()
-            .find(|span| !self.observed.covers(span.start(), span.end()))
+            .find(|span| !self.observed.covers(span.start(), span.end_or_max()))
         {
             return Err(format!(
                 "the span [{}, {}) lies outside the extent the sequence was observed over",
                 span.start(),
-                span.end()
+                span.end_or_max()
             ));
         }
 

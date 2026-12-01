@@ -1,7 +1,7 @@
 //! Changing a timeline, each method restoring the normalized invariant
 //! and the covered total before it returns.
 
-use crate::primitives::TimeIntervalEvent;
+use crate::primitives::{IntervalError, TimeIntervalEvent};
 
 use super::normalization::{span_ticks, OVERFLOW, UNDERFLOW};
 use super::TimeIntervalSequence;
@@ -23,27 +23,42 @@ impl TimeIntervalSequence {
     /// [`active_duration`] grows by the instants this span newly covers, so
     /// re-inserting covered ground leaves it alone.
     ///
+    /// # Errors
+    ///
+    /// Returns [`IntervalError::AfterOpenSpan`] when the timeline ends with an
+    /// open span and `span` is open too or starts at or after that span's
+    /// start: only the last span may be open. Nothing is changed then.
+    ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
     /// use chronoloom::sequences::TimeIntervalSequence;
     ///
     /// let mut uptime = TimeIntervalSequence::new("uptime");
-    /// uptime.insert(TimeIntervalEvent::span(0, 5)?);
-    /// uptime.insert(TimeIntervalEvent::span(20, 30)?);
+    /// uptime.insert(TimeIntervalEvent::span(0, 5)?)?;
+    /// uptime.insert(TimeIntervalEvent::span(20, 30)?)?;
     ///
     /// // Touching the first span: no instant separates them, so they merge.
-    /// uptime.insert(TimeIntervalEvent::span(5, 9)?);
+    /// uptime.insert(TimeIntervalEvent::span(5, 9)?)?;
     /// assert_eq!(uptime[0].bounds(), (0, 9));
     ///
     /// // A span reaching across the gap swallows both.
-    /// uptime.insert(TimeIntervalEvent::span(7, 25)?);
+    /// uptime.insert(TimeIntervalEvent::span(7, 25)?)?;
     /// assert_eq!(uptime.len(), 1);
     /// assert_eq!(uptime[0].bounds(), (0, 30));
     /// # Ok::<(), chronoloom::primitives::IntervalError>(())
     /// ```
     ///
     /// [`active_duration`]: TimeIntervalSequence::active_duration
-    pub fn insert(&mut self, span: TimeIntervalEvent<()>) {
+    pub fn insert(&mut self, span: TimeIntervalEvent<()>) -> Result<(), IntervalError> {
+        if let Some(open) = self.spans.last().filter(|last| last.is_open()) {
+            if span.is_open() || span.start() >= open.start() {
+                return Err(IntervalError::AfterOpenSpan {
+                    open: open.start(),
+                    start: span.start(),
+                });
+            }
+        }
+
         // An event is evidence that its instants were observed.
         self.observed.grow(&[span]);
 
@@ -52,10 +67,10 @@ impl TimeIntervalSequence {
         // between these two indices a contiguous run.
         let absorb_from = self
             .spans
-            .partition_point(|existing| existing.end() < span.start());
+            .partition_point(|existing| existing.end_or_max() < span.start());
         let absorb_to = self
             .spans
-            .partition_point(|existing| existing.start() <= span.end());
+            .partition_point(|existing| existing.start() <= span.end_or_max());
 
         if absorb_from == absorb_to {
             // The span landed in a gap, so all of it is newly covered.
@@ -64,11 +79,13 @@ impl TimeIntervalSequence {
                 .checked_add(span_ticks(&span))
                 .expect(OVERFLOW);
             self.spans.insert(absorb_from, span);
-            return;
+            return Ok(());
         }
 
         let start = self.spans[absorb_from].start().min(span.start());
-        let end = self.spans[absorb_to - 1].end().max(span.end());
+        let end = self.spans[absorb_to - 1]
+            .end_or_max()
+            .max(span.end_or_max());
         let merged = TimeIntervalEvent::raw(start, end);
 
         // The merged span covers everything the absorbed run did and possibly
@@ -88,6 +105,7 @@ impl TimeIntervalSequence {
             .expect(OVERFLOW);
 
         self.spans.splice(absorb_from..absorb_to, [merged]);
+        Ok(())
     }
 
     /// Remove the span at position `index` and return it.

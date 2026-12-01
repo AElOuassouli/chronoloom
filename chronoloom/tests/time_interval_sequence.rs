@@ -37,7 +37,7 @@ fn from_spans(bounds: impl IntoIterator<Item = (i64, i64)>) -> TimeIntervalSeque
 fn inserted(bounds: impl IntoIterator<Item = (i64, i64)>) -> TimeIntervalSequence {
     let mut sequence = TimeIntervalSequence::new(ATTRIBUTE);
     for (start, end) in bounds {
-        sequence.insert(span(start, end));
+        sequence.insert(span(start, end)).unwrap();
         assert_normalized(&sequence);
     }
 
@@ -114,7 +114,7 @@ fn assert_all_operations(a: &TimeIntervalSequence, b: &TimeIntervalSequence) {
 fn assert_normalized(sequence: &TimeIntervalSequence) {
     for pair in sequence.as_slice().windows(2) {
         assert!(
-            pair[0].end() < pair[1].start(),
+            pair[0].end_or_max() < pair[1].start(),
             "spans {:?} and {:?} should have merged",
             pair[0].bounds(),
             pair[1].bounds(),
@@ -685,19 +685,19 @@ fn inserting_adds_only_what_was_not_covered() {
     assert_eq!(uptime.active_duration(), 10);
 
     // Into a gap: all of it is new.
-    uptime.insert(span(30, 40));
+    uptime.insert(span(30, 40)).unwrap();
     assert_eq!(uptime.active_duration(), 20);
 
     // Overlapping: only the part past the existing end.
-    uptime.insert(span(5, 15));
+    uptime.insert(span(5, 15)).unwrap();
     assert_eq!(uptime.active_duration(), 25);
 
     // Wholly covered: nothing new at all.
-    uptime.insert(span(2, 8));
+    uptime.insert(span(2, 8)).unwrap();
     assert_eq!(uptime.active_duration(), 25);
 
     // Bridging the gap adds the gap itself, and nothing more.
-    uptime.insert(span(15, 30));
+    uptime.insert(span(15, 30)).unwrap();
     assert_eq!(uptime.len(), 1);
     assert_eq!(uptime.active_duration(), 40);
     assert_normalized(&uptime);
@@ -708,7 +708,7 @@ fn a_span_swallowing_several_trades_them_for_the_whole() {
     let mut uptime = inserted([(0, 10), (20, 30), (40, 50)]);
     assert_eq!(uptime.active_duration(), 30);
 
-    uptime.insert(span(5, 45));
+    uptime.insert(span(5, 45)).unwrap();
 
     assert_eq!(bounds(&uptime), [(0, 50)]);
     assert_eq!(uptime.active_duration(), 50);
@@ -791,7 +791,7 @@ fn duration_is_exact_where_a_single_span_would_saturate() {
 
     // And putting it back restores the total, through the merge branch.
     let mut restored = carved;
-    restored.insert(span(-1, 1));
+    restored.insert(span(-1, 1)).unwrap();
     assert_same_coverage(&restored, &widest);
     assert_eq!(restored.active_duration(), u64::MAX);
 }
@@ -938,4 +938,172 @@ fn equality_ignores_the_duration_and_stays_coverage_equality() {
     let elsewhere = from_spans([(20, 25), (30, 35)]);
     assert_eq!(shifted.active_duration(), elsewhere.active_duration());
     assert_ne!(shifted, elsewhere);
+}
+
+/// An open span, for tests where the start is known good.
+fn open(start: i64) -> TimeIntervalEvent<()> {
+    TimeIntervalEvent::open_span(start).expect("test starts are below the end of time")
+}
+
+#[test]
+fn an_open_last_span_is_kept_and_reads_without_an_end() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.insert(span(0, 5)).unwrap();
+    up.insert(open(10)).unwrap();
+    assert_normalized(&up);
+
+    assert_eq!(up.len(), 2);
+    assert_eq!(up[0].end(), Some(5));
+    assert_eq!(up[1].end(), None);
+    assert!(up.last().is_some_and(TimeIntervalEvent::is_open));
+    assert!(up.contains(i64::MAX - 1));
+    assert!(!up.contains(7));
+}
+
+#[test]
+fn a_second_open_span_is_refused_and_changes_nothing() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.insert(open(10)).unwrap();
+    let before = up.clone();
+
+    for start in [0, 10, 20] {
+        assert_eq!(
+            up.insert(open(start)),
+            Err(IntervalError::AfterOpenSpan { open: 10, start })
+        );
+    }
+    assert_eq!(up, before);
+}
+
+#[test]
+fn a_span_starting_inside_the_open_span_is_refused() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE).with_observed(
+        chronoloom::sequences::Extent::from_spans(vec![span(0, 100)]),
+    );
+    up.insert(open(10)).unwrap();
+    let before = up.clone();
+
+    assert_eq!(
+        up.insert(span(10, 20)),
+        Err(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 10
+        })
+    );
+    assert_eq!(
+        up.insert(span(150, 200)),
+        Err(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 150
+        })
+    );
+    // Refused before anything is recorded, the extent included.
+    assert_eq!(up, before);
+}
+
+#[test]
+fn a_span_starting_before_the_open_span_merges_into_it() {
+    let mut up = inserted([(0, 2)]);
+    up.insert(open(10)).unwrap();
+
+    up.insert(span(5, 20)).unwrap();
+    assert_eq!(bounds(&up), [(0, 2), (5, i64::MAX)]);
+    assert!(up[1].is_open());
+
+    up.insert(span(1, 5)).unwrap();
+    assert_eq!(bounds(&up), [(0, i64::MAX)]);
+    assert_normalized(&up);
+}
+
+#[test]
+fn an_open_span_swallows_the_closed_spans_after_its_start() {
+    let mut up = inserted([(0, 5), (20, 30), (40, 50)]);
+    up.insert(open(25)).unwrap();
+
+    assert_eq!(bounds(&up), [(0, 5), (20, i64::MAX)]);
+    assert!(up[1].is_open());
+}
+
+#[test]
+fn a_closed_span_touching_an_open_one_merges_with_it() {
+    let built = from_spans([(0, 10), (10, i64::MAX)]);
+    let mut up = inserted([(0, 10)]);
+    up.insert(open(10)).unwrap();
+
+    assert_eq!(bounds(&built), [(0, i64::MAX)]);
+    assert_eq!(up, built);
+    assert!(built[0].is_open());
+}
+
+#[test]
+fn slicing_cuts_an_open_span_into_a_closed_one_at_the_cut() {
+    let up = from_spans([(0, 5), (10, i64::MAX)]);
+
+    let before = up.slice(..50);
+    assert_eq!(bounds(&before), [(0, 5), (10, 50)]);
+    assert_eq!(before[1].end(), Some(50));
+
+    let after = up.slice(20..);
+    assert_eq!(bounds(&after), [(20, i64::MAX)]);
+    assert!(after[0].is_open());
+}
+
+#[test]
+fn set_operations_keep_an_open_span_open() {
+    let open_up = from_spans([(10, i64::MAX)]);
+    let closed = from_spans([(0, 20), (30, 40)]);
+
+    assert_eq!(bounds(&open_up.union(&closed)), [(0, i64::MAX)]);
+    assert_eq!(bounds(&open_up.intersection(&closed)), [(10, 20), (30, 40)]);
+    assert_eq!(
+        bounds(&open_up.difference(&closed)),
+        [(20, 30), (40, i64::MAX)]
+    );
+    assert!(open_up.difference(&closed)[1].is_open());
+    assert_all_operations(&open_up, &closed);
+}
+
+#[test]
+fn the_complement_of_an_open_last_span_is_everything_before_it() {
+    let up = from_spans([(0, 5), (10, i64::MAX)]);
+
+    assert_eq!(bounds(&up.complement()), [(i64::MIN, 0), (5, 10)]);
+    assert!(up.complement().complement().covers_same(&up));
+}
+
+#[test]
+fn transforming_keeps_an_open_span_open() {
+    let up = from_spans([(10, i64::MAX)]);
+
+    let shifted = up.transform(5, 0).unwrap();
+    assert_eq!(bounds(&shifted), [(15, i64::MAX)]);
+    assert!(shifted[0].is_open());
+}
+
+#[test]
+fn extend_merges_open_spans_into_one_open_last_span() {
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.extend([open(10), open(5), span(20, 30)]);
+    assert_normalized(&up);
+
+    assert_eq!(bounds(&up), [(5, i64::MAX)]);
+    assert!(up[0].is_open());
+}
+
+#[test]
+fn from_spans_merges_two_open_spans_into_one() {
+    let up = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![open(30), span(0, 5), open(10)]);
+    assert_normalized(&up);
+
+    assert_eq!(bounds(&up), [(0, 5), (10, i64::MAX)]);
+    assert!(up[1].is_open());
+}
+
+#[test]
+fn a_narrower_extent_closes_an_open_span_at_its_end() {
+    let up = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![open(10)])
+        .with_observed(chronoloom::sequences::Extent::from_spans(vec![span(0, 50)]));
+
+    assert_eq!(bounds(&up), [(10, 50)]);
+    assert_eq!(up[0].end(), Some(50));
 }

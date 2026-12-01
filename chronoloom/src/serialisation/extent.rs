@@ -9,7 +9,7 @@ use crate::sequences::Extent;
 ///
 /// Reading refuses a pair with `start >= end` and leaves the order and the
 /// overlaps to the caller, which normalizes.
-pub(crate) mod spans {
+mod spans {
     use super::{de, Deserialize, Deserializer, Serializer, TimeIntervalEvent, Timestamp};
 
     pub(crate) fn serialize<S: Serializer>(
@@ -25,6 +25,38 @@ pub(crate) mod spans {
         Vec::<(Timestamp, Timestamp)>::deserialize(deserializer)?
             .into_iter()
             .map(|(start, end)| TimeIntervalEvent::span(start, end).map_err(de::Error::custom))
+            .collect()
+    }
+}
+
+/// The spans of a timeline as a list of `[start, end]` pairs, the end of an
+/// open span written `null`, for `#[serde(with = ..)]`.
+///
+/// Reading takes `null`, and also the end [`Timestamp::MAX`], as open, refuses
+/// a pair with `start >= end` and leaves the order and the overlaps to the
+/// caller, which normalizes.
+pub(crate) mod timeline_spans {
+    use super::{de, Deserialize, Deserializer, Serializer, TimeIntervalEvent, Timestamp};
+
+    pub(crate) fn serialize<S: Serializer>(
+        spans: &[TimeIntervalEvent<()>],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(spans.iter().map(|span| (span.start(), span.end())))
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<TimeIntervalEvent<()>>, D::Error> {
+        Vec::<(Timestamp, Option<Timestamp>)>::deserialize(deserializer)?
+            .into_iter()
+            .map(|(start, end)| {
+                end.map_or_else(
+                    || TimeIntervalEvent::open_span(start),
+                    |end| TimeIntervalEvent::span(start, end),
+                )
+                .map_err(de::Error::custom)
+            })
             .collect()
     }
 }
@@ -53,18 +85,23 @@ impl<T: Serialize> Serialize for TimeIntervalEvent<T> {
 }
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for TimeIntervalEvent<T> {
-    /// Refuses an event whose `end` is not after its `start`.
+    /// Reads an `end` of `null` as open, and refuses an event whose `end` is
+    /// not after its `start`.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(rename = "TimeIntervalEvent", deny_unknown_fields)]
         struct Fields<T> {
             start: Timestamp,
-            end: Timestamp,
+            end: Option<Timestamp>,
             value: T,
         }
 
         let Fields { start, end, value } = Fields::deserialize(deserializer)?;
 
-        Self::new(start, end, value).map_err(de::Error::custom)
+        match end {
+            Some(end) => Self::new(start, end, value),
+            None => Self::open(start, value),
+        }
+        .map_err(de::Error::custom)
     }
 }

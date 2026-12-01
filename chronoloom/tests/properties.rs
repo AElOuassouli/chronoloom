@@ -145,7 +145,7 @@ fn building_twice_gives_identical_output() {
 fn generated_inputs_stay_in_the_domain() {
     for_each_seed(property_cases(), |random, _| {
         for span in spans(random, SPAN_COUNT) {
-            assert!(span.start() >= 0 && span.end() <= DOMAIN_END);
+            assert!(span.start() >= 0 && span.end_or_max() <= DOMAIN_END);
         }
         for event in point_events(random, SPAN_COUNT) {
             assert!((0..DOMAIN_END).contains(&event.timestamp()));

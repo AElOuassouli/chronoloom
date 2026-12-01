@@ -136,15 +136,15 @@ impl TimeIntervalSequence {
     /// use chronoloom::sequences::TimeIntervalSequence;
     ///
     /// let mut uptime = TimeIntervalSequence::new("uptime");
-    /// uptime.insert(TimeIntervalEvent::span(0, 10)?);
+    /// uptime.insert(TimeIntervalEvent::span(0, 10)?)?;
     /// assert_eq!(uptime.active_duration(), 10);
     ///
     /// // Overlapping: only the five new ticks count.
-    /// uptime.insert(TimeIntervalEvent::span(5, 15)?);
+    /// uptime.insert(TimeIntervalEvent::span(5, 15)?)?;
     /// assert_eq!(uptime.active_duration(), 15);
     ///
     /// // Already covered: nothing to add.
-    /// uptime.insert(TimeIntervalEvent::span(2, 8)?);
+    /// uptime.insert(TimeIntervalEvent::span(2, 8)?)?;
     /// assert_eq!(uptime.active_duration(), 15);
     /// # Ok::<(), chronoloom::primitives::IntervalError>(())
     /// ```
@@ -223,7 +223,7 @@ impl TimeIntervalSequence {
 
         self.spans
             .get(candidate)
-            .filter(|span| span.end() > timestamp)
+            .filter(|span| span.end_or_max() > timestamp)
     }
 
     /// Whether the state was active at `timestamp`.

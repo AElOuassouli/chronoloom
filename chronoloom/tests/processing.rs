@@ -306,6 +306,16 @@ fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
 }
 
 #[test]
+fn a_span_left_open_over_an_unbounded_run_is_an_open_span() {
+    let system = system_with(words("motion", &[(4, "start")]));
+    let active = motion_between().evaluate_over(&system).unwrap();
+
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].end(), None);
+    assert!(active[0].is_open());
+}
+
+#[test]
 fn an_open_span_up_to_the_head_is_unknown_from_the_head_on() {
     let head = |events: &[(i64, &'static str)], extent: Extent| {
         let system = system_with(words("motion", events).with_observed(extent));
@@ -783,6 +793,31 @@ fn edges_are_a_start_and_an_end_for_each_span() {
     );
     assert_eq!(points.label(), "edges(up)");
     assert_eq!(points.observed(), &window(0, 50));
+}
+
+#[test]
+fn the_edges_of_an_open_span_end_at_the_end_of_time() {
+    let mut system = StreamSystem::new();
+    system
+        .insert_stream(
+            "up",
+            TimeIntervalSequence::from_spans(
+                "up",
+                vec![chronoloom::TimeIntervalEvent::open_span(10).unwrap()],
+            ),
+        )
+        .unwrap();
+    let edges = Events::Edges(Formula::state("up"))
+        .evaluate_over(&system)
+        .unwrap();
+
+    let listed: Vec<(i64, Edge)> = edges
+        .as_time_point::<Edge>()
+        .unwrap()
+        .iter()
+        .map(|event| (event.timestamp(), *event.value()))
+        .collect();
+    assert_eq!(listed, [(10, Edge::Start), (i64::MAX, Edge::End)]);
 }
 
 #[test]

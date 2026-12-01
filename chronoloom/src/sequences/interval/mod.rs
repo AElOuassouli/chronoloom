@@ -47,6 +47,39 @@ mod transform;
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///
+/// # An open last span
+///
+/// The state may still be active: the last span of a timeline may be
+/// [open](TimeIntervalEvent#open-spans), started and not ended yet. It is the
+/// only one that can be, since it covers every instant from its start on.
+/// [`insert`] refuses a second open span, and any span starting at or after
+/// the open one's start; a span starting before it merges into it as usual.
+/// [`from_spans`], [`extend`] and loading a saved timeline normalise instead of
+/// refusing: their open spans, and every span after one, merge into a single
+/// open last span.
+/// Every operation reads the open span as reaching [`Timestamp::MAX`], so
+/// merging, the set operations and [`complement`] keep it open when nothing
+/// cuts it, and [`slice`] or a narrower [`observed`] extent cut it into a
+/// closed span at their end.
+///
+/// ```
+/// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
+/// use chronoloom::sequences::TimeIntervalSequence;
+///
+/// let mut up = TimeIntervalSequence::new("up");
+/// up.insert(TimeIntervalEvent::open_span(10)?)?;
+/// assert_eq!(up.last().and_then(TimeIntervalEvent::end), None);
+///
+/// assert_eq!(
+///     up.insert(TimeIntervalEvent::span(20, 30)?),
+///     Err(IntervalError::AfterOpenSpan { open: 10, start: 20 }),
+/// );
+///
+/// // Cut at 50, the open span is closed there.
+/// assert_eq!(up.slice(..50)[0].end(), Some(50));
+/// # Ok::<(), IntervalError>(())
+/// ```
+///
 /// # What the timeline describes
 ///
 /// No span carries a value, because every span means the same thing: the value
@@ -146,15 +179,19 @@ mod transform;
 /// [`attribute`]: TimeIntervalSequence::attribute
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
+/// [`extend`]: Extend::extend
+/// [`from_spans`]: TimeIntervalSequence::from_spans
+/// [`insert`]: TimeIntervalSequence::insert
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
 /// [`len`]: TimeIntervalSequence::len
+/// [`slice`]: TimeIntervalSequence::slice
 /// [`transform`]: TimeIntervalSequence::transform
 /// [`transformation`]: TimeIntervalSequence::transformation
 #[derive(Debug, Clone)]
 pub struct TimeIntervalSequence {
     /// Normalized: sorted by start, pairwise disjoint, and never touching — so
-    /// `spans[i].end() < spans[i + 1].start()` strictly, for every adjacent
+    /// `spans[i].end_or_max() < spans[i + 1].start()` strictly, for every adjacent
     /// pair. Every method restores this before returning.
     spans: Vec<TimeIntervalEvent<()>>,
     /// Total ticks covered by `spans`. Disjointness makes this their plain sum,

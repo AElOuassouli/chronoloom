@@ -2,6 +2,15 @@
 
 ## Added
 
+- Open spans: a span is a start and an optional end. `TimeIntervalEvent::open`
+  and `open_span` build one, `is_open` asks, and `end()` now returns
+  `Option<Timestamp>`, `None` while the span is open; `end_or_max` reads the
+  stored bound. The layout is unchanged: an open span is stored with the end
+  `i64::MAX`, so a span made with that end is open. Only the last span of a
+  `TimeIntervalSequence` may be open: `insert` now returns a `Result` and
+  refuses a second open span, or a span starting at or after the open one's
+  start, with `IntervalError::AfterOpenSpan`. A timeline document writes an
+  open span's end as `null` and reads `null` as open.
 - `StreamSystem` is a `serde` document, `{ "format": 1, "mode": "batch",
   streams, processors }`: the recorded streams and the processors in order. Derived streams are not stored but evaluated again on load over the
   saved streams, so a `slice`, whose derived streams are not what the

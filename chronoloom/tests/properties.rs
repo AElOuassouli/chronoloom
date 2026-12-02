@@ -729,6 +729,47 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
     });
 }
 
+#[test]
+fn extend_is_inserting_one_by_one_the_spans_insert_accepts() {
+    for_each_seed(property_cases(), |random, _| {
+        let mut timeline = TimeIntervalSequence::from_spans("a", spans(random, SPAN_COUNT))
+            .with_observed(extent(random));
+        // Open two times in three, at or after the end of the last span.
+        let open = random.chance(2, 3).then(|| {
+            let after = timeline.last().map_or(DOMAIN_START, |last| last.end());
+            let at = after + random.between(0, 8);
+            timeline.start_at(at).unwrap();
+            at
+        });
+
+        let fed = spans(random, SPAN_COUNT);
+        let mut extended = timeline.clone();
+        extended.extend(fed.clone());
+
+        let mut inserted = timeline.clone();
+        for each in fed {
+            match inserted.insert(each) {
+                Ok(()) => {}
+                Err(
+                    IntervalError::AfterOpenSpan { .. } | IntervalError::StartBeforeLastEnd { .. },
+                ) => {
+                    assert!(timeline.is_open(), "only an open timeline refuses a span");
+                }
+                Err(other) => panic!("an unexpected refusal: {other}"),
+            }
+        }
+        assert_eq!(extended, inserted);
+
+        // Ending both alike keeps them equal: what was skipped is not known.
+        if let Some(at) = open {
+            let end = at + random.between(1, 40);
+            extended.end_at(end).unwrap();
+            inserted.end_at(end).unwrap();
+            assert_eq!(extended, inserted);
+        }
+    });
+}
+
 /// The timelines the closing property reads.
 const ONGOING_KEYS: [&str; 3] = ["a", "b", "c"];
 
@@ -757,7 +798,8 @@ fn observed_until(random: &mut Random, common: i64, end: i64) -> Extent {
 ///
 /// Open two times in three: observed with no gap from `common` to `horizon`,
 /// opened at or after `common`, at the end of the last span one time in two,
-/// and one time in two with a span inserted across the open instant.
+/// and one time in two with a span inserted up to the open instant, merging
+/// into the open span.
 /// Closed otherwise, with what it says from `horizon` on already its last
 /// word: observed up to an instant at or before `horizon`, unknown after, or
 /// to the end of time, inactive or active.
@@ -781,11 +823,8 @@ fn ongoing_input(
         };
         timeline.start_at(at).unwrap();
         if random.chance(1, 2) {
-            let across = span(
-                random.between(common - 8, common),
-                random.between(at + 1, horizon + 1),
-            );
-            timeline.insert(across).unwrap();
+            let touching = span(random.between(common - 8, common), at);
+            timeline.insert(touching).unwrap();
         }
         return (timeline, Some(at));
     }

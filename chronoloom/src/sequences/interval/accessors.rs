@@ -255,8 +255,8 @@ impl TimeIntervalSequence {
         }
     }
 
-    /// The instant the open span was (re-)opened, and the end of what spans
-    /// inserted across that instant recorded after it, `None` when every span
+    /// The instant the open span was (re-)opened, and the end of what was
+    /// recorded across that instant after it, `None` when every span
     /// is closed. How a saved timeline keeps them.
     #[cfg(feature = "serde")]
     pub(crate) fn open_since(&self) -> Option<(Timestamp, Timestamp)> {

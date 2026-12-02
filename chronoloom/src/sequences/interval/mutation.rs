@@ -29,12 +29,21 @@ impl TimeIntervalSequence {
     ///
     /// # Errors
     ///
-    /// Returns [`IntervalError::AfterOpenSpan`] when the timeline ends with an
-    /// open span and `span` starts at or after the instant it was (re-)opened:
-    /// only the last span may be open. Nothing is changed then. A span
-    /// starting before it merges into it, and the extent it grows extends the
-    /// open span. What such a span covers after that instant stays covered
-    /// when [`end_at`] closes the open span earlier.
+    /// When the timeline ends with an open span, `span` must end at or before
+    /// the instant it was (re-)opened, whichever way the inputs are cut into
+    /// calls or updates: the error is the one an [update] holding both the
+    /// start and the span gives. Nothing is changed when it returns one of
+    /// these:
+    ///
+    /// - [`IntervalError::AfterOpenSpan`] when `span` starts after that
+    ///   instant: only the last span may be open;
+    /// - [`IntervalError::StartBeforeLastEnd`] when `span` starts at or before
+    ///   that instant and ends after it: in time order the span comes first,
+    ///   and the start is then before its end, as [`start_at`] refuses it.
+    ///
+    /// A span ending at or before that instant is accepted; one touching or
+    /// overlapping the open span merges into it, and the extent it grows
+    /// extends the open span.
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
@@ -56,16 +65,24 @@ impl TimeIntervalSequence {
     /// ```
     ///
     /// [`active_duration`]: TimeIntervalSequence::active_duration
-    /// [`end_at`]: TimeIntervalSequence::end_at
+    /// [`start_at`]: TimeIntervalSequence::start_at
+    /// [update]: crate::stream_system::Update
     pub fn insert(&mut self, span: TimeIntervalEvent<()>) -> Result<(), IntervalError> {
-        if let Some(open) = &mut self.open {
-            if span.start() >= open.since {
-                return Err(IntervalError::AfterOpenSpan {
+        if let Some(open) = self.open.filter(|open| span.end() > open.since) {
+            // The error an update holding both the start and the span gives:
+            // in time order, a span starting at the open instant or before
+            // comes first, and the start is then before its end.
+            return Err(if span.start() > open.since {
+                IntervalError::AfterOpenSpan {
                     open: open.since,
                     start: span.start(),
-                });
-            }
-            open.record(&span);
+                }
+            } else {
+                IntervalError::StartBeforeLastEnd {
+                    end: span.end(),
+                    start: open.since,
+                }
+            });
         }
 
         // An event is evidence that its instants were observed.
@@ -203,8 +220,8 @@ impl TimeIntervalSequence {
     /// it, so an end past the extent is accepted, and it covers a gap the
     /// start left unknown. Ending at
     /// [`Timestamp::MAX`] closes the span too, covered until the end of time.
-    /// The spans recorded before it stay as they were, the parts of spans
-    /// inserted from before it that reach past `at` included.
+    /// The spans recorded before it stay as they were, and so does what a
+    /// derived or loaded open span recorded past `at`.
     ///
     /// # Errors
     ///
@@ -303,10 +320,10 @@ impl TimeIntervalSequence {
         }
     }
 
-    /// Restore the open span's invariant after the extent narrowed: what spans
-    /// inserted across the open instant recorded after it lies inside the
-    /// extent, up to the end of the observed run holding that instant, and the
-    /// start follows the spans that are left.
+    /// Restore the open span's invariant after the extent narrowed: what was
+    /// recorded across the open instant lies inside the extent, up to the end
+    /// of the observed run holding that instant, and the start follows the
+    /// spans that are left.
     pub(super) fn fit_open_span(&mut self) {
         let Some(open) = &mut self.open else {
             return;

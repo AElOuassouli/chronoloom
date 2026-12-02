@@ -36,8 +36,7 @@ pub enum IntervalError {
     },
 
     /// A span was inserted into a timeline that ends with an open span, and
-    /// the new span starts at or after the instant the open span was
-    /// (re-)opened.
+    /// the new span starts after the instant the open span was (re-)opened.
     ///
     /// Only the last span of a timeline may be open, so nothing can follow it.
     /// Raised by [`TimeIntervalSequence::insert`], and by
@@ -54,13 +53,17 @@ pub enum IntervalError {
     },
 
     /// A start came before the end of the timeline's last span: starts arrive
-    /// in time order. Raised by [`TimeIntervalSequence::start_at`].
+    /// in time order. Raised by [`TimeIntervalSequence::start_at`], and by
+    /// [`TimeIntervalSequence::insert`] for a span starting at or before the
+    /// instant the open span was (re-)opened and ending after it: in time
+    /// order that span comes first, and the start is then before its end.
     ///
+    /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
     /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
     StartBeforeLastEnd {
-        /// The end of the timeline's last span.
+        /// The end of the timeline's last span, or of the refused span.
         end: Timestamp,
-        /// The refused start.
+        /// The refused start, or the instant the open span was (re-)opened.
         start: Timestamp,
     },
 

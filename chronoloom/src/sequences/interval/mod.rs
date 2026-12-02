@@ -78,10 +78,10 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// same extent when the start left nothing unknown. [`active_duration`]
 /// counts the open span up to the end of its run.
 ///
-/// Only the last span may be open. [`insert`] refuses a span starting at or
-/// after the instant the open span was opened; a span starting before it
-/// merges into it as usual, and what it covers after that instant stays
-/// covered when [`end_at`] closes the open span earlier. A start at the end of
+/// Only the last span may be open. [`insert`] refuses a span ending after the
+/// instant the open span was opened, whether the start came in an earlier
+/// call or update or in the same update; a span ending at or before it is
+/// accepted, and merges into the open span when it touches it. A start at the end of
 /// the last span re-opens it: the two read as one span, but [`end_at`] refuses
 /// an end at or before the start, so the span recorded before is never cut.
 /// A closed span reaching [`Timestamp::MAX`] is not open.
@@ -103,8 +103,8 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// The derived open span is opened at that instant, which may be later than
 /// the instants its operands were opened at: it cannot be closed before its
 /// own start, although an operand can. What the operands record whatever the
-/// end, their closed spans and what spans inserted across their open
-/// instants recorded, is what the result records from its open instant on, so
+/// end, their closed spans and what they recorded across their open
+/// instants, is what the result records from its open instant on, so
 /// closing it keeps it. That is one block from the open instant at most: when
 /// it is more, a span apart from the open one that an end would cut off, the
 /// result is closed. [`slice`], [`observe`], [`with_observed`] and loading a
@@ -283,10 +283,13 @@ pub struct TimeIntervalSequence {
 /// recorded before. The spans from `since` on are exactly the observed
 /// instants from it on.
 ///
-/// A span inserted from before `since` and reaching past it is evidence that
-/// the state was active over `[since, recorded_until)`: an end before
-/// `recorded_until` keeps that part. It lies inside the extent, and is empty,
-/// `recorded_until == since`, when no such span was inserted.
+/// A saved or derived timeline may know the state active over
+/// `[since, recorded_until)` whatever the end: an end before `recorded_until`
+/// keeps that part. It lies inside the extent, and is empty,
+/// `recorded_until == since`, otherwise. [`insert`] never adds to it, since it
+/// refuses a span reaching past `since`.
+///
+/// [`insert`]: TimeIntervalSequence::insert
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OpenSpan {
     start: Timestamp,
@@ -301,14 +304,6 @@ impl OpenSpan {
             start: at,
             since: at,
             recorded_until: at,
-        }
-    }
-
-    /// Take in `span`, inserted into the timeline: it records the instants
-    /// it covers after `since` when it starts before.
-    fn record(&mut self, span: &TimeIntervalEvent<()>) {
-        if span.start() < self.since {
-            self.recorded_until = self.recorded_until.max(span.end());
         }
     }
 }

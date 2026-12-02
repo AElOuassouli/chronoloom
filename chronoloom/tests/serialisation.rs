@@ -154,9 +154,13 @@ fn a_re_opened_span_is_written_from_the_instant_it_was_opened_and_round_trips() 
 
 #[test]
 fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
-    let mut up = TimeIntervalSequence::new("up");
-    up.start_at(10).unwrap();
-    up.insert(span(5, 20)).unwrap();
+    let mut opened = TimeIntervalSequence::new("up");
+    opened.start_at(10).unwrap();
+    // Derived: `insert` refuses a span reaching across the open instant.
+    let up = opened.union(
+        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)])
+            .with_observed(Extent::from_spans(vec![span(i64::MIN, 20)])),
+    );
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[5, 10], [10, 20], [10, null]]));
@@ -169,10 +173,14 @@ fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
 
 #[test]
 fn a_recorded_span_starting_at_the_open_instant_round_trips() {
-    let mut up =
+    let mut opened =
         TimeIntervalSequence::new("up").with_observed(Extent::from_spans(vec![span(0, 100)]));
-    up.start_at(10).unwrap();
-    up.insert(span(5, 20)).unwrap();
+    opened.start_at(10).unwrap();
+    // Derived: `insert` refuses a span reaching across the open instant.
+    let up = opened.union(
+        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)])
+            .with_observed(Extent::from_spans(vec![span(0, 100)])),
+    );
 
     // Sliced from the open instant: nothing closed before it.
     let sliced = up.slice(10..);

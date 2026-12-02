@@ -53,22 +53,25 @@ impl PartialEq for TimeIntervalSequence {
 impl Eq for TimeIntervalSequence {}
 
 impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
-    /// Mark every span as covered, merging into what is already there. A span
-    /// starting at or after the instant an open span was opened is absorbed
-    /// into it; one reaching across that instant is kept when the span ends,
-    /// as [`insert`] keeps it.
+    /// Mark every span as covered, merging into what is already there, as
+    /// inserting them one by one with [`insert`] does.
+    ///
+    /// Extending cannot fail, so the spans [`insert`] would refuse are
+    /// skipped: on a timeline ending with an open span, those ending after
+    /// the instant it was (re-)opened. They change nothing, the extent
+    /// included, as though they had not been fed.
     ///
     /// [`insert`]: TimeIntervalSequence::insert
     fn extend<I: IntoIterator<Item = TimeIntervalEvent<()>>>(&mut self, spans: I) {
         // Appending and renormalizing beats inserting one at a time: it shifts
         // the tail once rather than once per span.
         let mut combined = std::mem::take(&mut self.spans);
-        let existing = combined.len();
-        combined.extend(spans);
-        if let Some(open) = &mut self.open {
-            for span in &combined[existing..] {
-                open.record(span);
+        match self.open {
+            // The one comparison `insert` refuses by, the two errors together.
+            Some(open) => {
+                combined.extend(spans.into_iter().filter(|span| span.end() <= open.since))
             }
+            None => combined.extend(spans),
         }
 
         // Marking more of a state covered does not change which state it is, so

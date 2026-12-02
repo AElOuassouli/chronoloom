@@ -977,30 +977,140 @@ fn starts_and_ends_give_the_timeline_of_the_same_spans_however_the_updates_are_c
     });
 }
 
-/// Pins a known difference: a span reaching across the instant a span was
-/// opened is accepted while that span is open, but in one update with the
-/// start it comes first, and the start is then before its end.
 #[test]
-fn a_span_reaching_across_a_start_is_accepted_only_after_the_start() {
+fn a_span_reaching_across_a_start_is_refused_however_the_updates_are_cut() {
+    for (start, end) in [(5, 15), (10, 15)] {
+        let refusal = UpdateError::Record(RecordError::Timeline {
+            stream: "up".into(),
+            error: IntervalError::StartBeforeLastEnd { end, start: 10 },
+        });
+
+        // The start in an earlier update.
+        let mut cut = up_system();
+        let mut update = Update::new();
+        update.starts("up", [10]);
+        cut.update(update).unwrap();
+        let before = cut.clone();
+        let mut update = Update::new();
+        update.spans("up", [span(start, end)]);
+        assert_eq!(cut.update(update).unwrap_err(), refusal);
+        assert_eq!(cut, before);
+
+        // In one update with the start.
+        let mut whole = up_system();
+        let mut update = Update::new();
+        update.starts("up", [10]).spans("up", [span(start, end)]);
+        assert_eq!(whole.update(update).unwrap_err(), refusal);
+        assert_eq!(whole, up_system());
+    }
+}
+
+/// Pins a known difference: a span starting inside a span that a start and an
+/// end closed is refused in the update holding them, where it comes while the
+/// span is open, but accepted in a later update.
+#[test]
+fn a_span_inside_a_closed_span_is_accepted_only_after_its_end() {
     let mut cut = up_system();
     let mut update = Update::new();
-    update.starts("up", [10]);
+    update.starts("up", [0]).ends("up", [10]);
     cut.update(update).unwrap();
     let mut update = Update::new();
     update.spans("up", [span(5, 15)]);
     cut.update(update).unwrap();
-    assert_eq!(bounds(cut.intervals("up").unwrap()), [(5, 100)]);
+    assert_eq!(bounds(cut.intervals("up").unwrap()), [(0, 15)]);
 
     let mut whole = up_system();
     let mut update = Update::new();
-    update.starts("up", [10]).spans("up", [span(5, 15)]);
+    update
+        .starts("up", [0])
+        .ends("up", [10])
+        .spans("up", [span(5, 15)]);
     assert_eq!(
         whole.update(update).unwrap_err(),
         UpdateError::Record(RecordError::Timeline {
             stream: "up".into(),
-            error: IntervalError::StartBeforeLastEnd { end: 15, start: 10 },
+            error: IntervalError::AfterOpenSpan { open: 0, start: 5 },
         })
     );
+    assert_eq!(whole, up_system());
+}
+
+#[test]
+fn spans_around_a_start_give_the_same_result_however_the_update_is_cut() {
+    for_each_seed(property_cases(), |random, _| {
+        // Starts and ends in time order, the last start left open two times in
+        // three.
+        let pieces = spans_in_time_order(random, 6);
+        let leave_open = !pieces.is_empty() && random.chance(2, 3);
+        let closed = if leave_open {
+            &pieces[..pieces.len() - 1]
+        } else {
+            &pieces[..]
+        };
+        let open = leave_open.then(|| pieces[pieces.len() - 1].0);
+        let mut inputs = Vec::new();
+        for &(start, end) in closed {
+            inputs.push(Input::Start(start));
+            inputs.push(Input::End(end));
+        }
+        inputs.extend(open.map(Input::Start));
+
+        // Whole spans after the last closed one, ending before the open
+        // instant, at it, across it or starting at or after it.
+        let last_end = closed.last().map_or(DOMAIN_START - 4, |&(_, end)| end);
+        let horizon = open.unwrap_or(last_end + 10) + 10;
+        let count = random.below(4);
+        let mut refused = 0;
+        for _ in 0..count {
+            let start = random.between(last_end, horizon);
+            let end = random.between(start + 1, horizon + 10);
+            inputs.push(Input::Span(start, end));
+            if open.is_some_and(|open| end > open) {
+                refused += 1;
+            }
+        }
+
+        // In the order they become known, cut at random positions.
+        inputs.sort_by_key(|input| input.arrival());
+        let update_of = |inputs: &[Input]| {
+            let mut update = Update::new();
+            for input in inputs {
+                match *input {
+                    Input::Span(start, end) => update.spans("up", [span(start, end)]),
+                    Input::Start(at) => update.starts("up", [at]),
+                    Input::End(at) => update.ends("up", [at]),
+                };
+            }
+            update
+        };
+        let mut whole = up_system();
+        let whole_result = whole.update(update_of(&inputs)).map(|_| ());
+
+        let mut cut = up_system();
+        let mut cut_result = Ok(());
+        let mut rest = inputs.as_slice();
+        while cut_result.is_ok() && !rest.is_empty() {
+            let at = 1 + random.below(rest.len() as u64) as usize;
+            let (piece, after) = rest.split_at(at);
+            rest = after;
+            cut_result = cut.update(update_of(piece)).map(|_| ());
+        }
+
+        match whole_result {
+            Ok(()) => {
+                assert_eq!(cut_result, Ok(()), "{inputs:?}");
+                assert_eq!(cut, whole, "{inputs:?}");
+            }
+            Err(error) => {
+                assert_eq!(whole, up_system());
+                let cut_error = cut_result.expect_err("the cut updates should be refused too");
+                // One span refused: both cuts name it alike.
+                if refused == 1 {
+                    assert_eq!(cut_error, error, "{inputs:?}");
+                }
+            }
+        }
+    });
 }
 
 #[test]
@@ -1246,6 +1356,17 @@ impl Input {
         match self {
             Self::End(at) => (at, 0),
             Self::Span(start, _) => (start, 1),
+            Self::Start(at) => (at, 2),
+        }
+    }
+
+    /// The order the inputs become known in: a start or an end at its
+    /// instant, a span at its end, and at one instant a span before an end
+    /// before a start.
+    fn arrival(self) -> (i64, u8) {
+        match self {
+            Self::Span(_, end) => (end, 0),
+            Self::End(at) => (at, 1),
             Self::Start(at) => (at, 2),
         }
     }

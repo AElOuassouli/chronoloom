@@ -35,10 +35,8 @@
   open span covers the run of the extent holding its start, from the start on,
   and is unknown after it, so its stored part stops there, `active_duration`
   counts it up to there, and narrowing the extent (`observe`, `slice`) keeps it
-  open. `insert` now returns a `Result` and
-  refuses a span starting at or after the instant the open span was opened
-  with `IntervalError::AfterOpenSpan`; what a span inserted across that
-  instant covers stays covered when the open span ends earlier.
+  open. `insert` now returns a `Result` and refuses a span ending after the
+  instant the open span was opened.
 - Open spans in derived timelines: a result is open when it is ongoing because
   an input is. `union` is open when an operand is open and neither is known
   active to the end of time, `intersection` when both are open or one is open
@@ -156,6 +154,14 @@
 
 ## Fixed
 
+- A span reaching the instant a span was opened is refused however the updates
+  are cut: with a span open since 10, `insert` of `[5, 15)` is refused with
+  `IntervalError::StartBeforeLastEnd`, as an update holding both the start and
+  the span refuses it, rather than accepted and merged into the open span. A
+  span starting at that instant is refused the same way, and one starting
+  after it with `IntervalError::AfterOpenSpan`. `extend` skips the spans
+  `insert` refuses, rather than absorbing those starting after the open
+  instant, so ending the open span no longer reads them as inactive.
 - An open span no longer claims what was not observed. On the default extent,
   everything, `start_at(t)` cuts the extent at `t`, so the open span is known
   at `t` only: `active_duration` is finite, and `complement` and `Not` are

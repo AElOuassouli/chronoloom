@@ -97,9 +97,9 @@ impl<'a> IntervalsBodyRef<'a> {
 /// the end `null` in place of its stored parts, which loading rebuilds from the
 /// extent.
 ///
-/// The closed spans are cut at that instant, and what spans inserted across it
-/// recorded after it is written as a closed span starting there, which loading
-/// reads back as recorded.
+/// The closed spans are cut at that instant, and what was recorded across it
+/// is written as a closed span starting there, which loading reads back as
+/// recorded.
 fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Timestamp>)> {
     let open = timeline.open_since();
     let mut spans: Vec<(Timestamp, Option<Timestamp>)> = timeline
@@ -124,8 +124,7 @@ impl IntervalsBody {
     ///
     /// A span with the end `null` is the open span, opened at its start; with
     /// several, the earliest is. A closed span holding that start is recorded
-    /// across it, as an insert from before records it; the other spans after
-    /// it are absorbed into the open span.
+    /// across it; the other spans after it are absorbed into the open span.
     pub(super) fn build(self) -> Result<TimeIntervalSequence, String> {
         let mut open_start: Option<Timestamp> = None;
         let mut closed = Vec::with_capacity(self.spans.len());

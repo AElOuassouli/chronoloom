@@ -1195,12 +1195,17 @@ fn a_span_starting_inside_the_open_span_is_refused() {
     let mut up = open_over_a_window(10);
     let before = up.clone();
 
-    for start in [10, 20, 150] {
+    for start in [11, 20, 150] {
         assert_eq!(
             up.insert(span(start, start + 10)),
             Err(IntervalError::AfterOpenSpan { open: 10, start })
         );
     }
+    // Starting at the open instant, it comes before the start in time order.
+    assert_eq!(
+        up.insert(span(10, 20)),
+        Err(IntervalError::StartBeforeLastEnd { end: 20, start: 10 })
+    );
     // Refused before anything is recorded, the extent included.
     assert_eq!(up, before);
 }
@@ -1210,12 +1215,13 @@ fn a_span_starting_before_the_open_span_merges_into_it() {
     let mut up = inserted([(0, 2)]);
     up.start_at(10).unwrap();
 
-    up.insert(span(5, 20)).unwrap();
-    assert_eq!(bounds(&up), [(0, 2), (5, 20)]);
+    // Ending at the open instant: touching the open span, it merges into it.
+    up.insert(span(5, 10)).unwrap();
+    assert_eq!(bounds(&up), [(0, 2), (5, 11)]);
     assert_eq!(up.open_start(), Some(5));
 
     up.insert(span(1, 5)).unwrap();
-    assert_eq!(bounds(&up), [(0, 20)]);
+    assert_eq!(bounds(&up), [(0, 11)]);
     assert_eq!(up.open_start(), Some(0));
     assert_normalized(&up);
 
@@ -1224,13 +1230,29 @@ fn a_span_starting_before_the_open_span_merges_into_it() {
 }
 
 #[test]
-fn extend_absorbs_the_spans_after_the_open_start() {
+fn extend_skips_the_spans_insert_refuses() {
     let mut up = open_over_a_window(10);
-    up.extend([span(0, 5), span(20, 30), span(200, 210)]);
+    let before = up.clone();
+    up.extend([span(0, 5), span(5, 20), span(20, 30), span(200, 210)]);
     assert_normalized(&up);
 
-    assert_eq!(bounds(&up), [(0, 5), (10, 100), (200, 210)]);
+    // Only `[0, 5)` ends at or before the open instant.
+    let mut inserted_one_by_one = before.clone();
+    inserted_one_by_one.insert(span(0, 5)).unwrap();
+    assert_eq!(up, inserted_one_by_one);
+    assert_eq!(bounds(&up), [(0, 5), (10, 100)]);
     assert_eq!(up.open_start(), Some(10));
+
+    // `[200, 210)` was not fed: an end leaves 205 unknown, as before it.
+    let mut fed = open_over_a_window(10);
+    fed.extend([span(200, 210)]);
+    assert_eq!(fed, before);
+    fed.end_at(150).unwrap();
+    let mut not_fed = before;
+    not_fed.end_at(150).unwrap();
+    assert_eq!(fed, not_fed);
+    assert_eq!(bounds(&fed), [(10, 150)]);
+    assert!(!fed.is_observed(205));
 }
 
 #[test]
@@ -1376,10 +1398,8 @@ fn closing_a_derived_open_union_keeps_what_the_other_operand_covers() {
     assert_eq!(union, a.union(&c));
     assert_eq!(bounds(&union), [(10, 30)]);
 
-    // A span the operand recorded across the instant it was opened.
-    let mut d = TimeIntervalSequence::new(ATTRIBUTE);
-    d.start_at(20).unwrap();
-    d.insert(span(10, 40)).unwrap();
+    // What an operand recorded across the instant it was opened.
+    let mut d = open_over_a_hundred().union(&from_spans([(10, 40)]));
     let empty = TimeIntervalSequence::new(ATTRIBUTE);
     let mut union = d.union(&empty);
     union.end_at(25).unwrap();
@@ -1456,16 +1476,16 @@ fn inserting_inside_the_extent_before_the_open_span_keeps_it_settled() {
     up.start_at(10).unwrap();
 
     // Inside the extent: the open start follows the merge.
-    up.insert(span(5, 12)).unwrap();
+    up.insert(span(5, 10)).unwrap();
     assert_eq!(bounds(&up), [(5, 20)]);
     assert_eq!(up.open_start(), Some(5));
     assert_eq!(up.active_duration(), 15);
     assert_normalized(&up);
 
-    // Growing the extent: the open span covers what it grew by.
-    up.insert(span(0, 30)).unwrap();
-    assert_eq!(bounds(&up), [(0, 30)]);
-    assert_eq!(up.open_start(), Some(0));
+    // Growing the extent before the open span: the open start follows.
+    up.insert(span(-10, 6)).unwrap();
+    assert_eq!(bounds(&up), [(-10, 20)]);
+    assert_eq!(up.open_start(), Some(-10));
     assert_eq!(up.active_duration(), 30);
     assert_normalized(&up);
 }
@@ -1698,25 +1718,49 @@ fn a_span_before_the_instant_a_span_was_re_opened_is_accepted() {
 
     // Before 10, though inside the span it reads as.
     up.insert(span(5, 8)).unwrap();
-    up.insert(span(5, 15)).unwrap();
+    up.insert(span(5, 10)).unwrap();
+    let before = up.clone();
+    assert_eq!(
+        up.insert(span(5, 15)),
+        Err(IntervalError::StartBeforeLastEnd { end: 15, start: 10 })
+    );
     assert_eq!(
         up.insert(span(10, 12)),
-        Err(IntervalError::AfterOpenSpan {
-            open: 10,
-            start: 10
-        })
+        Err(IntervalError::StartBeforeLastEnd { end: 12, start: 10 })
     );
+    assert_eq!(up, before);
     assert_eq!(up.open_start(), Some(0));
 
     up.end_at(12).unwrap();
-    assert_eq!(bounds(&up), [(0, 15)]);
-    assert_eq!(up.active_duration(), 15);
+    assert_eq!(bounds(&up), [(0, 12)]);
+    assert_eq!(up.active_duration(), 12);
 }
 
 #[test]
-fn an_end_keeps_what_a_span_inserted_across_the_open_instant_recorded() {
-    let mut up = open_over_a_window(10);
-    up.insert(span(5, 20)).unwrap();
+fn a_span_reaching_across_the_open_instant_is_refused() {
+    for open in [
+        open_over_a_window(10),
+        open_everywhere(TimeIntervalSequence::new(ATTRIBUTE), 10),
+    ] {
+        let mut up = open.clone();
+        for (start, end) in [(5, 11), (5, 20), (9, 200), (10, 11), (i64::MIN, i64::MAX)] {
+            assert_eq!(
+                up.insert(span(start, end)),
+                Err(IntervalError::StartBeforeLastEnd { end, start: 10 })
+            );
+        }
+        // Refused before anything is recorded, the extent included.
+        assert_eq!(up, open);
+
+        // Ending at the open instant, it merges into the open span.
+        up.insert(span(5, 10)).unwrap();
+        assert_eq!(up.open_start(), Some(5));
+    }
+}
+
+#[test]
+fn an_end_keeps_what_a_derived_open_span_recorded_across_its_open_instant() {
+    let mut up = open_over_a_window(10).union(&from_spans([(5, 20)]).with_observed(window(0, 100)));
     assert_eq!(up.open_start(), Some(5));
 
     // Before the open instant: refused, the inserted span kept whole.
@@ -1739,20 +1783,8 @@ fn an_end_keeps_what_a_span_inserted_across_the_open_instant_recorded() {
 }
 
 #[test]
-fn extend_records_a_span_reaching_across_the_open_instant() {
-    let mut up = open_over_a_window(10);
-    up.extend([span(5, 20), span(30, 40)]);
-    assert_eq!(bounds(&up), [(5, 100)]);
-
-    // `[30, 40)` started after the open instant, so it was absorbed.
-    up.end_at(15).unwrap();
-    assert_eq!(bounds(&up), [(5, 20)]);
-}
-
-#[test]
 fn narrowing_the_extent_cuts_what_was_recorded_across_the_open_instant() {
-    let mut up = open_over_a_window(10);
-    up.insert(span(5, 50)).unwrap();
+    let mut up = open_over_a_window(10).union(&from_spans([(5, 50)]).with_observed(window(0, 100)));
     up.observe(&window(0, 30));
 
     // Growing the extent back does not bring back what narrowing cut.
@@ -1764,8 +1796,7 @@ fn narrowing_the_extent_cuts_what_was_recorded_across_the_open_instant() {
 
     // Cut before the open instant: nothing recorded after it is left, and
     // the instants growing the extent brings back before it are inactive.
-    let mut up = open_over_a_window(10);
-    up.insert(span(5, 50)).unwrap();
+    let up = open_over_a_window(10).union(&from_spans([(5, 50)]).with_observed(window(0, 100)));
     let cut = up.slice(..8);
     assert_eq!(cut.open_start(), Some(10));
     let mut cut = cut.with_observed(window(0, 100));

@@ -267,9 +267,12 @@ out of the extent, since the span may have ended in the gap before them. The
 default extent, everything, is no claim about the future: a start cuts it at
 its own instant, so the open span is known there only. Narrowing the extent
 (`observe`, `slice`) keeps the open span open, covering only the first run past
-its start where the narrowing splits it. While it is open, a span starting at
-or after the instant it was opened is refused, and what a span inserted across
-that instant covers stays covered when the open span ends earlier.
+its start where the narrowing splits it. While it is open, `insert` refuses a
+span ending after the instant it was opened, with the error an update holding
+both the start and the span gives (`IntervalError::StartBeforeLastEnd` for a
+span starting at or before that instant, `IntervalError::AfterOpenSpan` after
+it), so for such a span the result does not depend on how updates are cut;
+`extend` skips such spans.
 
 Closing it with `end_at`, even past the extent, covers what inserting the
 whole span covers, and grows the extent to the end: over one run of the extent,
@@ -857,9 +860,11 @@ What is open:
 - The complement of an open span, inactive until an end that is not known yet,
   is closed, known up to the end of the extent: nested negations of an open
   timeline lose that it is ongoing.
-- With a span open since 10, a span `[5, 15)` is accepted in a later update
-  (the timeline becomes open from 5) but refused in the update that holds the
-  start, so for such a span the result depends on how the updates are cut.
+- A span starting inside a span that a start and an end closed is refused in
+  the update holding that end, since in time order it comes while the span is
+  open, but accepted in a later update: with a start at 0 and an end at 10,
+  `[5, 15)` then gives `[0, 15)`. For such a span the result depends on how
+  the updates are cut.
 
 ## Python
 

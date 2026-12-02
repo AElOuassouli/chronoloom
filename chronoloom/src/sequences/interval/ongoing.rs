@@ -42,8 +42,8 @@ impl TimeIntervalSequence {
     }
 
     /// The spans this timeline holds whatever an open span's end: the closed
-    /// spans before the instant it was opened, and what spans inserted across
-    /// that instant recorded after it.
+    /// spans before the instant it was opened, and what was recorded across
+    /// that instant after it.
     pub(super) fn recorded(&self) -> Vec<TimeIntervalEvent<()>> {
         let Some(open) = self.open else {
             return self.spans.clone();

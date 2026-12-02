@@ -1195,6 +1195,7 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
 
 // ------------------------------------------------------------ processors
 
+#[cfg(feature = "json-schema")]
 fn condition(random: &mut Random) -> Condition<i64> {
     let bound = random.between(0, 4);
     match random.below(7) {
@@ -1214,11 +1215,13 @@ fn condition(random: &mut Random) -> Condition<i64> {
     }
 }
 
+#[cfg(feature = "json-schema")]
 fn pattern(random: &mut Random) -> Pattern {
     let id = if random.chance(1, 2) { "p" } else { "q" };
     Pattern::new(id, condition(random))
 }
 
+#[cfg(feature = "json-schema")]
 fn leaf(random: &mut Random) -> Formula {
     match random.below(6) {
         0 => Formula::state(if random.chance(1, 2) { "s" } else { "t" }),
@@ -1230,6 +1233,7 @@ fn leaf(random: &mut Random) -> Formula {
     }
 }
 
+#[cfg(feature = "json-schema")]
 fn formula(random: &mut Random, depth: u32) -> Formula {
     if depth == 0 || random.chance(1, 3) {
         return leaf(random);

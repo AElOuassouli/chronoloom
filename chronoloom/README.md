@@ -31,6 +31,10 @@ Two event shapes make up the vocabulary, both generic over the value they carry
   validated, so `end` is always strictly after `start` and a span is never
   empty.
 
+Instants are `Timestamp`s, an `i64` count of ticks in a unit `chronoloom` never
+interprets: it only compares and subtracts them, and negative values are
+ordinary.
+
 ```rust
 use chronoloom::{TimeIntervalEvent, TimePointEvent};
 
@@ -164,6 +168,12 @@ assert!(up.union(&maintenance).covers_same(&up));
 
 `symmetric_difference` is the XOR: the instants covered by exactly one of the
 two timelines.
+
+What a sequence describes is its `Attribute`: one given outright, like `up`, or
+the expression a set operation, a `transform` or a `complement` built from its
+operands' attributes, each combination of two timelines naming its
+`SetOperation`. A derived timeline so carries the expression it came from, and
+`label` writes it out, as in `up ∩ maintenance` above.
 
 ## Moving a timeline in time
 
@@ -354,9 +364,10 @@ Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline does not happen on the sequence types, which hold
 data, extent and the set algebra and nothing else. It happens in a
 `StreamSystem`, which holds streams under their `StreamId`s, and a `Processor`
-evaluated over it. A `Processor` is one recipe: an id of its own, a formula,
-and the stream id of the one output it produces;
-`Processor::new(id, output, formula)` builds one. A `Formula` is data: it can be
+evaluated over it. A `Processor` is one recipe: an id of its own (a
+`ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
+`Events` formula, which gives points), and the stream id of the one output it
+produces; `Processor::new(id, output, recipe)` builds one from either. A `Formula` is data: it can be
 compared, printed, evaluated against any stream system and saved.
 `Processor::evaluate` gives the output over a system, without changing the
 system; `insert_stream` then files it under the output id, as a stream like any

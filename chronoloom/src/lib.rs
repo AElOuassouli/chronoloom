@@ -90,7 +90,7 @@
 //!
 //! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject by
 //! [`StreamId`]. A stream is a timeline or points of one [`PointValue`] type
-//! (`bool`, `i64`, `f64` or `String`). Live mode is a placeholder for now,
+//! (`bool`, `i64`, `f64` or `String`), whose [`Kind`] names it as data. Live mode is a placeholder for now,
 //! behaving exactly as batch mode. An [`update`](StreamSystem::update) records
 //! into the streams, all or nothing. A recorded stream is never rewritten:
 //! cleaning one is evaluating a processor and inserting its output as a new

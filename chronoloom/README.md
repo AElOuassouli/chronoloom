@@ -385,33 +385,15 @@ let present = Formula::between(
     Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
 );
 
-// The output is evaluated over the system, then filed under its id.
+// Evaluating leaves the system as it was.
 let detector = Processor::new("presence-detector", "present", present);
 let output = detector.evaluate(&room).unwrap();
+assert_eq!(output.as_time_interval().unwrap()[0].bounds(), (10, 25));
+assert!(!room.contains("present"));
+
+// Inserted under the output id, the result is a stream like any other.
 room.insert_stream(detector.output().clone(), output).unwrap();
 assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
-```
-
-Evaluated once, a processor leaves the system as it was:
-
-```rust
-use chronoloom::{Condition, Formula, Pattern, Processor, StreamSystem};
-use chronoloom::{TimePointEvent, TimePointSequence};
-
-let mut room = StreamSystem::batch();
-room.insert_stream("motion", TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start".to_owned()),
-    TimePointEvent::new(25, "motion_end".to_owned()),
-])).unwrap();
-
-let present = Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
-    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
-);
-
-let sequence = Processor::new("present", "present", present).evaluate(&room).unwrap();
-assert_eq!(sequence.as_time_interval().unwrap()[0].bounds(), (10, 25));
-assert!(!room.contains("present"));
 ```
 
 `While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
@@ -485,9 +467,10 @@ assert_eq!(spans, [(10, 15), (30, 33)]);
 ```
 
 A formula may name the output of another processor, once that output is
-inserted as a stream: a processor reads only what the system holds, so
-processors that read each other are evaluated in the order they depend on each
-other. A formula reading its own output is `ProcessError::Cycle`.
+inserted as a stream: a processor reads only what the system holds, and the
+system runs none of them, so processors that read each other are evaluated, and
+their outputs inserted, in the order they depend on each other. A formula
+reading its own output is `ProcessError::Cycle`.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -606,7 +589,11 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 ### Declared inputs
 
 A processor may say what it expects of the streams it reads, with
-`Processor::with_input(id, Input)`: a timeline, or points of a value type.
+`Processor::with_input(id, Input)`: a timeline, or points of a value type named
+by its `Kind`. `Kind` is the value type as data: `Bool`, `Integer`, `Float` or
+`Text`, for `bool`, `i64`, `f64` and `String`. It is one type, at the crate
+root and in `sequences` (and `processing`), and it is `#[non_exhaustive]`, so a
+`match` on it needs a wildcard arm.
 `Processor::validate` then lists every problem without a system, in a stable
 order (the cycle first, then the reads of the formula), and evaluating it over a
 `StreamSystem` refuses a stream that contradicts a declaration. Without declarations, a
@@ -642,6 +629,8 @@ one subject over a stretch of time. Each piece answers one question.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
+  `AnyPointSequence::kind` names it as a `Kind`, and `PointValue::KIND` does
+  for a type.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
 - **`slice`** cuts every stream to a window of time, keeping ids and labels,
@@ -718,10 +707,12 @@ it. Live mode is a placeholder for now: it behaves exactly as batch mode.
 
 In either mode, an `Update`, points, spans, starts and ends by stream id, is
 recorded all or nothing: if any stream refuses what the update brings it (an
-unknown id, another shape or value type), no stream changes.
+unknown id, another shape or value type), no stream changes. The `RecordError`
+inside the `UpdateError` says which stream refused and why; for another value
+type, it names the `Kind` the stream holds and the one it was brought.
 
 ```rust
-use chronoloom::{StreamSystem, Update};
+use chronoloom::{Kind, RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::live();
@@ -740,6 +731,18 @@ wrong.points("motion", [TimePointEvent::new(30, "start".to_owned())]);
 wrong.points("door", [TimePointEvent::new(30, "open".to_owned())]);
 assert!(room.update(wrong).is_err());
 assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
+
+// The motion stream holds text, so numbers for it are refused too.
+let mut numbers = Update::new();
+numbers.points("motion", [TimePointEvent::new(30, 1.5)]);
+assert!(matches!(
+    room.update(numbers),
+    Err(UpdateError::Record(RecordError::ValueTypeMismatch {
+        expected: Kind::Text,
+        found: Kind::Float,
+        ..
+    }))
+));
 ```
 
 ## Saving and loading
@@ -830,9 +833,10 @@ assert!(schema["properties"]["inputs"].is_object());
 
 What is open:
 
-- A `StreamSystem` holds its data whole and evaluates its processors over it,
-  in either mode: there is no live processing, no incremental evaluation as
-  data arrives.
+- A `StreamSystem` runs no processors: each is evaluated once over the data
+  the system holds, with `Processor::evaluate`, and its output inserted by
+  hand. Nothing is re-evaluated as data arrives, in either mode: there is no
+  live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

@@ -105,14 +105,16 @@
   description): two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
   data.
-- `Sequence`, `AnyPointSequence`, `PointValue` and `Kind` in module
-  `sequences`, their canonical paths. The paths they had (`stream_system`,
-  `processing::Kind` and the crate root) still name them.
-- `AnyPointSequence::kind()` and `PointValue::KIND`: the `Kind` of a point
-  sequence and of a value type. `Kind` is `#[non_exhaustive]`, so more kinds
-  can be added without a breaking change. `RecordError::ValueTypeMismatch`
-  carries its `expected` and `found` value types as `Kind`s, and its message
+- `Kind`, the value type of a point sequence as data (`Bool`, `Integer`,
+  `Float`, `Text`), in module `sequences` and at the crate root (also
+  `processing::Kind`, the same type): what `Input::Points` declares,
+  `PointValue::KIND` for a value type and `AnyPointSequence::kind()` for a
+  sequence. `Kind` is `#[non_exhaustive]`, so more kinds can be added without
+  a breaking change. `RecordError::ValueTypeMismatch` carries its `expected`
+  and `found` value types as `Kind`s rather than type names, and its message
   prints them (`holds float values, not text`).
+- `Sequence`, `AnyPointSequence` and `PointValue` live in module `sequences`;
+  they are still at the crate root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -128,8 +130,9 @@
     `observe(&extent)` narrows every stream at once. `UpdateError` is
     `Record` or `Taken`, which no method returns for now: `insert_stream`
     replaces the stream under an id it already holds.
-  - A recorded stream stays as it was recorded: cleaning one is evaluating a
-    processor and inserting its output as a new stream.
+  - The system runs no processors, and a recorded stream stays as it was
+    recorded: deriving or cleaning one is evaluating a processor
+    (`Processor::evaluate`) and inserting its output as a new stream.
 - The optional `serde` feature (the only dependency, off by default, which
   leaves the default build with none): `Serialize` and `Deserialize` for
   sequences, extents, formulas, processors and systems, with the
@@ -156,18 +159,9 @@
 
 ## Removed
 
-- Processors held and run by a system: `StreamSystem` no longer holds
-  processors or derived streams kept up to date (`add_processor`,
-  `remove_processor`, `processor`, `processors`, `producer`, `derived`,
-  `is_derived`), `update`, `insert_stream` and `observe` return `()` rather
-  than a `Report`, `Report` is gone, and so are the `UpdateError` variants
-  `Process`, `Derived`, `ProcessorTaken`, `LabelTaken`, `Read` and
-  `UnknownProcessor`. A processor is evaluated with `Processor::evaluate`, and
-  its output inserted as a stream. A saved system no longer has `processors`.
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
-  a `StreamSystem` holds, records into and reads the streams. `Sequence`,
-  `AnyPointSequence`, `PointValue` and `RecordError` stay at the crate root and
-  are also in `stream_system`, as is the new `StreamId`.
+  a `StreamSystem` holds, records into and reads the streams. `RecordError`
+  stays at the crate root and is also in `stream_system`.
 - `sequence_system::Batch`, the recording buffer: it is now
   `stream_system::Update` (also at the crate root), and `Batch` is no longer at
   the crate root. `Update::points` and `Update::spans` take a stream id.

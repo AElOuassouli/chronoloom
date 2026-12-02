@@ -853,9 +853,6 @@ What is open:
   live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
-- A `TimePointSequence<f64>` saved as a document of its own, outside a
-  system, writes its values as `serde` writes an `f64`, so `serde_json` writes
-  a NaN or an infinity as `null`, which does not load.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

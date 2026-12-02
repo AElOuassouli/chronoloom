@@ -114,8 +114,11 @@
 //! tag is an error naming the tag, the kinds the format reads, and the stream.
 //! A timeline stream is tagged `"intervals"`. A sequence that is a document on
 //! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
-//! `T`, and carries no tag: its values are written as `serde` writes `T`, so
-//! `serde_json` writes a float that is not finite in it as `null`.
+//! `T` that borrows nothing (`T: 'static`), and carries no tag. Its values are
+//! written as `serde` writes `T`, but for an `f64`, written and read as in a
+//! system, a NaN or an infinity as text. A float nested in another `T`, such as
+//! an `Option<f64>`, is written as `serde` writes it, which `serde_json` writes
+//! as `null` when it is not finite.
 //!
 //! # Shapes
 //!

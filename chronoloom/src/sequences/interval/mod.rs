@@ -107,9 +107,12 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// instants, is what the result records from its open instant on, so
 /// closing it keeps it. That is one block from the open instant at most: when
 /// it is more, a span apart from the open one that an end would cut off, the
-/// result is closed. [`slice`], [`observe`], [`with_observed`] and loading a
-/// saved timeline keep an open span open; every other operation on closed
-/// timelines gives a closed one.
+/// result is closed. Openness is decided by each operation from its operands,
+/// so two expressions with the same spans and extent may differ in it:
+/// `a.union(&a.union(&b))` may be open where `a.union(&b)` is closed.
+/// [`slice`], [`observe`], [`with_observed`] and loading a saved timeline keep
+/// an open span open; every other operation on closed timelines gives a closed
+/// one.
 ///
 /// ```
 /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};

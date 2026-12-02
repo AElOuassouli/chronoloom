@@ -432,6 +432,71 @@ fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
 }
 
 #[test]
+fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
+    // `b` holds `[150, 160)` after the instant `a` was opened, apart from the
+    // open span: an end of the `Or` would cut it off, so the `Or` is closed
+    // although `a` is still ongoing.
+    let mut a = TimeIntervalSequence::new("a").with_observed(window(0, 100));
+    a.start_at(20).unwrap();
+    let b =
+        TimeIntervalSequence::from_spans("b", vec![span(150, 160)]).with_observed(window(0, 200));
+    let mut system = StreamSystem::batch();
+    system.insert_stream("a", a).unwrap();
+    system.insert_stream("b", b).unwrap();
+
+    let either = Formula::state("a")
+        .or(Formula::state("b"))
+        .evaluate_over(&system)
+        .unwrap();
+    assert!(!either.is_open());
+    assert_eq!(bounds(&either), [(20, 100), (150, 160)]);
+}
+
+#[test]
+fn openness_depends_on_how_the_formula_is_written() {
+    // `a` open since 93 with closed spans apart from it, `b` open since 10.
+    let mut a = TimeIntervalSequence::from_spans("a", vec![span(62, 63), span(72, 82)])
+        .with_observed(window(0, 100));
+    a.start_at(93).unwrap();
+    let mut b = TimeIntervalSequence::new("b").with_observed(window(0, 100));
+    b.start_at(10).unwrap();
+    let mut system = StreamSystem::batch();
+    system.insert_stream("a", a).unwrap();
+    system.insert_stream("b", b).unwrap();
+    let evaluate = |formula: Formula| formula.evaluate_over(&system).unwrap();
+
+    let flat = evaluate(Formula::state("a").or(Formula::state("b")));
+    let nested = evaluate(
+        Formula::state("a").or(Formula::Or(vec![Formula::state("a"), Formula::state("b")])),
+    );
+    let grouped = evaluate(Formula::Or(vec![
+        Formula::Or(vec![Formula::state("a"), Formula::state("a")]),
+        Formula::state("b"),
+    ]));
+
+    // The same spans and extent, three times.
+    for result in [&nested, &grouped] {
+        assert!(result.covers_same(&flat));
+        assert_eq!(result.observed(), flat.observed());
+    }
+    // But `a ∨ b` is closed by the spans of `a` apart from its open block,
+    // while the outer `Or` of `a ∨ (a ∨ b)` is open since `a` is.
+    assert_eq!(flat.open_start(), None);
+    assert_eq!(grouped.open_start(), None);
+    assert_eq!(nested.open_start(), Some(10));
+    assert_ne!(nested, flat);
+
+    // The normal form keeps spans and extent, not openness.
+    let normal = evaluate(
+        Formula::state("a")
+            .or(Formula::Or(vec![Formula::state("a"), Formula::state("b")]))
+            .conjunctive_normal_form(),
+    );
+    assert!(normal.covers_same(&nested));
+    assert_eq!(normal.observed(), nested.observed());
+}
+
+#[test]
 fn between_reads_each_run_of_the_extent_by_itself() {
     let seen = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
     let system = system_with(

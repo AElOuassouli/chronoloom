@@ -113,13 +113,31 @@ use super::condition::Pattern;
 ///   to the extent's end and unknown after, so nothing about it is ongoing.
 ///
 /// A result is opened at the instant the list above gives, which may be later
-/// than the instants its inputs were opened at, and it cannot be
-/// closed before that instant, although its inputs can. Closing it keeps what
-/// the closed spans of its inputs give from that instant on; where that is not
-/// one block from it, the result is closed, as an end would cut it off.
-/// `Between` is open when a start has no end,
-/// `Shift` closes its result, and `While` and `Occurs`, which read points, are
-/// closed.
+/// than the instants its inputs were opened at. Closing it keeps what the
+/// closed spans of its inputs give from that instant on; where that is not
+/// one block from it, the result is closed, as an end would cut it off. So an
+/// `Or` of an open `State` and a closed one with a span after the open instant,
+/// apart from the open span, is closed: a state still active reads as ended.
+/// `Between` is open when a start has no end, `Shift` closes its result, and
+/// `While` and `Occurs`, which read points, are closed.
+///
+/// Openness is decided operation by operation, from what each operand says,
+/// so formulas with the same spans and extent may differ in it. For one,
+/// `a ∨ (a ∨ b)` may be open where `a ∨ b` is closed. The closed spans of `a`
+/// after the instant `a ∨ b` opens at, not one block with it, close `a ∨ b`.
+/// The outer `Or`, open from the later instant `a` was opened at, finds one
+/// block from there in what the closed `a ∨ b` covers, and reads as one span
+/// with the block before it. Compare such results with
+/// [`covers_same`](TimeIntervalSequence::covers_same) and
+/// [`observed`](TimeIntervalSequence::observed) rather than `==`, which
+/// includes openness.
+///
+/// Do not end a derived timeline by hand. Closing it before its own open
+/// instant is refused although its inputs accept that end, and
+/// [`end_at`](TimeIntervalSequence::end_at) inside its extent makes the
+/// instants after the end known inactive, where evaluating again from the
+/// closed inputs says unknown. A [`StreamSystem`] never ends a derived stream:
+/// ends go to the recorded streams it reads.
 ///
 /// Closing the open inputs with [`end_at(t)`](TimeIntervalSequence::end_at)
 /// then evaluating gives what evaluating then closing the result at `t` gives
@@ -176,9 +194,11 @@ use super::condition::Pattern;
 ///
 /// [`conjunctive_normal_form`] rewrites a formula as an `And` of `Or`s of
 /// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
-/// the same timeline, extent included. It pushes every `Not` inward and
-/// distributes `Or` over `And`, which three-valued logic allows because it is
-/// Kleene's: its "and" and "or" are distributive and `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// the same spans and extent; whether it is open may differ, since openness
+/// is decided operation by operation (see open spans above). It pushes every
+/// `Not` inward and distributes `Or` over `And`, which three-valued logic
+/// allows because it is Kleene's: its "and" and "or" are distributive and
+/// `¬(a ∧ b)` is `¬a ∨ ¬b`.
 /// A `Shift` is an atom, since a complement does not commute with it, but the
 /// formula inside it is normalized too. This is one more way to write a state,
 /// not a separate mechanism.
@@ -374,8 +394,8 @@ impl Formula {
         }
     }
 
-    /// An `And` of `Or`s of literals that denotes the same timeline as this
-    /// formula, extent included.
+    /// An `And` of `Or`s of literals that denotes the same spans and extent as
+    /// this formula; whether it is open may differ.
     ///
     /// A literal is a leaf (`State`, `Between`, `While`, `Occurs`) or a
     /// `Shift`, plain or under one `Not`. The result is always an `And`, of one

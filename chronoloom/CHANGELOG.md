@@ -45,11 +45,15 @@
   end of time. Closing a derived open span keeps what the operands' closed
   spans give after it, and a result whose closed part there is not one block
   from its open instant is closed; a derived open span may start later than
-  its operands' and refuses an end before its own start. `complement`,
+  its operands' and refuses an end before its own start. Openness is decided
+  operation by operation, so results with the same spans and extent may differ
+  in it (`a ∪ (a ∪ b)` may be open where `a ∪ b` is closed). `complement`,
   `transform` and a closed span reaching `i64::MAX` are closed. The formulas
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
   operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
-  gives an open span for a start that no end follows.
+  gives an open span for a start that no end follows. A derived timeline is
+  not meant to be ended by hand: a `StreamSystem` sends ends to the recorded
+  streams only.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
@@ -60,8 +64,8 @@
   `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
   `Shift` rather than a variant, and panics unless `ticks` is at least one.
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
-  literals denoting the same timeline. `Events` (`Matching`, `Changes`) are the
-  formulas whose result is points.
+  literals denoting the same spans and extent, its openness aside. `Events`
+  (`Matching`, `Changes`) are the formulas whose result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes read with sample and hold. `Formula::while_within(pattern, timeout)`
   is a `While` whose sample stops holding `timeout` ticks after it was taken,

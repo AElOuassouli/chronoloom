@@ -319,9 +319,11 @@ difference when the open operand is set against one known inactive to the end
 of time. Closing a derived open span keeps what the closed spans of its operands
 give after it; where that would leave a span apart from the open one, the result
 is closed instead. A derived open span may start later than its operands' and
-cannot be closed before its own start. `complement` and `transform` give closed
-timelines: the complement of an open span is inactive until an end not known
-yet and unknown after it, which no open span says.
+cannot be closed before its own start. Openness is decided operation by
+operation, so two expressions with the same spans and extent may differ in it.
+`complement` and `transform` give closed timelines: the complement of an open
+span is inactive until an end not known yet and unknown after it, which no open
+span says.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
@@ -456,8 +458,9 @@ what `complement`, `intersection`, `union` and `transform` mean, three-valued
 extents included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
-that denotes the same timeline, and `Events::Matching` and `Events::changes` are
-the outputs that are points rather than a timeline.
+that denotes the same spans and extent (whether it is open may differ), and
+`Events::Matching` and `Events::changes` are the outputs that are points rather
+than a timeline.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};

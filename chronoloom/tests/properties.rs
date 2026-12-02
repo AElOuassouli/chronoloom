@@ -407,6 +407,17 @@ const POINT_KEYS: [&str; 2] = ["p", "q"];
 const STATE_KEYS: [&str; 2] = ["s", "t"];
 
 fn world(random: &mut Random) -> World {
+    drawn_world(random, false)
+}
+
+/// A world whose timelines are open two times in three, at or after the end
+/// of their last span. The knowledge of an open timeline is not the oracle's,
+/// so only properties that do not read it use this world.
+fn world_with_open_timelines(random: &mut Random) -> World {
+    drawn_world(random, true)
+}
+
+fn drawn_world(random: &mut Random, open: bool) -> World {
     let mut system = StreamSystem::batch();
     let points = POINT_KEYS.map(|id| {
         let drawn = random.below(SPAN_COUNT + 1);
@@ -418,7 +429,11 @@ fn world(random: &mut Random) -> World {
         sequence
     });
     let states = STATE_KEYS.map(|id| {
-        let (timeline, knowledge) = observed_timeline(random, id);
+        let (mut timeline, knowledge) = observed_timeline(random, id);
+        if open && random.chance(2, 3) {
+            let after = timeline.last().map_or(DOMAIN_START, |last| last.end());
+            timeline.start_at(after + random.between(0, 8)).unwrap();
+        }
         system.insert_stream(id, timeline).unwrap();
         knowledge
     });
@@ -625,9 +640,10 @@ fn is_conjunctive_normal_form(formula: &Formula) -> bool {
 }
 
 #[test]
-fn the_conjunctive_normal_form_denotes_the_same_timeline() {
+fn the_conjunctive_normal_form_denotes_the_same_spans_and_extent() {
     for_each_seed(property_cases(), |random, _| {
-        let world = world(random);
+        // Over open timelines too: openness may differ, spans and extent not.
+        let world = world_with_open_timelines(random);
         let (formula, _) = formula(random, &world, 3);
         let normal = formula.conjunctive_normal_form();
 
@@ -698,12 +714,20 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         let (start, _) = pieces[pieces.len() - 1];
         let active = ended.union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
         let knowledge = Knowledge::new(observed.clone(), &active);
-        // A span it re-opened reads as one span with it.
-        let re_opened = closed.last().filter(|last| last.end() == start);
-        assert_eq!(
-            fed.open_start(),
-            Some(re_opened.map_or(start, |last| last.start()))
-        );
+        // A span it re-opened reads as one span with it, and with the spans
+        // before that touch it in turn.
+        let opened_from = closed
+            .iter()
+            .rev()
+            .try_fold(start, |from, piece| {
+                if piece.end() == from {
+                    Ok(piece.start())
+                } else {
+                    Err(from)
+                }
+            })
+            .unwrap_or_else(|from| from);
+        assert_eq!(fed.open_start(), Some(opened_from));
         assert_knows(&fed, &knowledge, "open");
         assert_knows(&fed.complement(), &knowledge.complement(), "complement");
         assert!(!fed.complement().is_open());

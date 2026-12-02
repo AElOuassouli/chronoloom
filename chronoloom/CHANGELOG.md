@@ -2,60 +2,6 @@
 
 ## Added
 
-- `StreamSystem<Batch>` is a `serde` document, `{ "format": 1, "mode": "batch",
-  metadata, streams, processors }`: the recorded streams (a transformed stream
-  as it was recorded) with their metadata and schema, and the processors in
-  order. Derived streams are not stored but evaluated again on load over the
-  saved streams, so a `slice` or a drained part, whose derived streams are not
-  what the processors give over its own streams, loads with different ones. A
-  processor that fails over the streams is the error of the load.
-- `StreamSystem<Live>` is a `serde` checkpoint: the batch document with
-  `"mode": "live"`, `from`, a `frontier` per stream, the running state of each
-  processor and the derived streams as made. A restored system goes on exactly
-  as one that never stopped, also after a `drain`. A document of the other mode
-  and one whose parts contradict each other (a state of another kind than its
-  processor, derived streams that disagree with the entities seen, a frontier
-  before `from`, a stream observed past its frontier) are refused.
-- `StreamSystem<Live>`, made by `StreamSystem::live(from)`: a system with a
-  frontier per stream whose processors run incrementally over what became
-  final, on the data held once in the system. `insert_stream`, `add_processor`
-  (which runs the processor over what is final already), `update`, `advance`,
-  `advance_all` and `frontier` work on it; it does not run transforms yet
-  (`UpdateError::LiveTransform`). `Update::advance` and `Update::advance_all`
-  carry watermarks: a batch system refuses them (`UpdateError::Watermark`), and
-  a live one refuses an event before the frontier of its stream with nothing
-  recorded (`UpdateError::Late`). Its `update` returns a `LiveReport`, the
-  newly final `Chunk` of each derived stream that made progress (`range`,
-  `sequence`, `edges`) and the frontier of every derived stream. `finish(horizon)`
-  ends it: every stream becomes final to the end of time, what lies at or after
-  the horizon is dropped, and the processors flush what they held back, so the
-  derived streams are the batch result over the streams as they are. `drain`
-  hands the final part of every stream and derived stream over as a
-  `StreamSystem<Batch>` and keeps only what is not final, so a live system's
-  memory stays bounded over a stream that does not end; a processor added later
-  starts over what is still held. `StreamSystem::into_live(from)` goes the other
-  way: the streams are cut to what lies before `from` and the processors start
-  by stepping over it.
-- Transformed streams in a `StreamSystem`: a processor whose output key is a
-  stream it reads rewrites that stream, and several chain in the order they are
-  added. `get` gives the last version and every other processor reads it;
-  `StreamSystem::raw` gives the recorded data, which updates record into;
-  `transforms` lists the chain and `is_transformed` tells. A transform that
-  changes the shape of its stream is `ProcessError::TransformShape`, and one
-  added after a processor reads the stream is `UpdateError::Read`.
-  `remove_processor` takes the last transform of a stream away, and `producer`
-  gives the last transform of a transformed stream. The version each reader
-  reads is not tracked.
-- `Processor::evaluate`, the output of a processor over a `StreamSystem`, once:
-  nothing is stored and the system is not changed. It refuses what
-  `add_processor` would refuse on its own (a per-entity output reading a member
-  under it), evaluates a transform over the last version of its stream, and
-  holds the system to the declared inputs. `Processor::validate` and `check`
-  accept a transform.
-- `StreamSystem::len` and `StreamSystem::is_empty`, the number of streams and
-  derived streams it holds.
-- `Report::evaluated`, the outputs of the processors a change evaluated again,
-  whether or not their content changed.
 - `Extent`, the instants a sequence was observed over, as normalized spans.
   Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
   to everything, so existing behaviour is unchanged. `observed()`,
@@ -64,165 +10,185 @@
   grows it. Equality includes the extent; `covers_same` does not.
 - The set operations and `transform` of `TimeIntervalSequence` follow
   three-valued logic: a result is known wherever it can be decided from what is
-  known, and its extent says where.
-- `TimeIntervalSequence::complement`, the observed instants that are not
-  active, and `Attribute::Complement` for its label `¬A`.
+  known, and its extent says where. `TimeIntervalSequence::complement` is the
+  observed instants that are not active, labelled `¬A` (`Attribute::Complement`).
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
-  `StreamSystem`: the data and extent inside the range, with labels,
-  metadata and the output a derived stream came from kept. A reversed range gives an empty, unobserved result.
-- `Key`, the identity of a stream, kept apart from its attribute (its
-  description). Two streams may share an attribute under different keys, and
-  `StreamSystem::relabel` replaces a stream's attribute in place, keeping its
-  key and data. `StreamSystem::observe` narrows every stream's extent at once.
-- Opaque `Metadata` (string maps) on a `StreamSystem` and on each stream:
-  `metadata`, `metadata_mut`, `member_metadata` and `member_metadata_mut`.
-  Inserting starts a member with empty metadata, replacing or removing drops it,
-  and equality includes it.
+  `StreamSystem`: the data and extent inside the range, with labels and the
+  processor a derived stream came from kept. A reversed range gives an empty,
+  unobserved result.
+- Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
+  new last span and `end_at(t)` closes it, in time order. A start is refused
+  while a span is open (`IntervalError::AfterOpenSpan`) or before the end of
+  the last span (`IntervalError::StartBeforeLastEnd`); an end is refused with
+  `IntervalError::NoOpenSpan` when no span is open or `t` is not after the
+  instant the span was (re-)opened, and `end_at(i64::MAX)` closes it too. A
+  start at the end of the last span re-opens it, reading as one span with it,
+  and an end at or before that start is refused, on the sequence as in one or
+  several updates, so the span recorded before is never cut. A start grows the
+  observed extent by its own instant only and an end grows it to the closed
+  span, so a start then an end cover what inserting the whole span covers, and
+  over one run of the extent give the same timeline, extent included.
+- Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
+  started and not ended yet, its end unknown. Openness is held by the timeline
+  (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
+  both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
+  open span is known only where it was observed: it covers the run of the
+  extent holding its start, from the start on, so its stored part and
+  `active_duration` stop at the end of that run, and the runs after it are left
+  out of the extent, unknown, since the span may have ended in a gap. On the
+  default extent, everything, a start cuts the extent at its own instant, so
+  the open span is known there only and `complement` is unknown after it.
+  Narrowing the extent (`observe`, `slice`, `with_observed`) and loading a
+  saved timeline keep the span open and cut the runs after its own the same
+  way; `with_observed(Extent::everything())` cuts it at the open instant.
+- `insert` now returns a `Result`. While a span is open it refuses a span
+  ending after the instant the span was opened, with the error an update
+  holding both the start and the span gives, so the result does not depend on
+  how updates are cut: `IntervalError::StartBeforeLastEnd` for a span starting
+  at or before that instant, `IntervalError::AfterOpenSpan` after it. `extend`
+  skips the spans `insert` refuses.
+- Open spans in derived timelines: a result is open when it is ongoing because
+  an input is. `union` is open when an operand is open and neither is known
+  active to the end of time, `intersection` when both are open or one is open
+  and the other known active to the end of time, and `difference` and
+  `symmetric_difference` when the open operand meets one known inactive to the
+  end of time. Closing a derived open span keeps what the operands' closed
+  spans give after it, and a result whose closed part there is not one block
+  from its open instant is closed; a derived open span may start later than
+  its operands' and refuses an end before its own start. Openness is decided
+  operation by operation, so results with the same spans and extent may differ
+  in it (`a ∪ (a ∪ b)` may be open where `a ∪ b` is closed). `complement`,
+  `transform` and a closed span reaching `i64::MAX` are closed. The formulas
+  follow: `State` keeps the stream's open span, `And` and `Or` are the set
+  operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
+  gives an open span for a start that no end follows, read as a start on a
+  timeline is: known over the run of the extent holding it, the later runs
+  unknown, and known at its start only over the default extent. A `Between`
+  span runs from its start to its end across a gap in the extent too. A
+  derived timeline is
+  not meant to be ended by hand: a `StreamSystem` sends ends to the recorded
+  streams only.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
-  `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s, a key and a
-  `Condition` on the values of that member, and evaluated three-valued with an
-  extent. A `Shift` never fails, keeping bounds at the ends of time and
-  saturating the others. `Between` takes an `OpenEnd` (`Extent` or `Head`) for a
-  span that no end event closes. `Formula::hold(pattern, ticks)` is `Occurs`
-  held for `ticks` ticks, as a `Shift` rather than a variant, and panics unless
-  `ticks` is at least one. `Formula::conjunctive_normal_form` rewrites a formula
-  as an `And` of `Or`s of literals denoting the same timeline. `Events`
-  (`Edges`, `Matching`) are the formulas whose result is points, with `Edge`
-  (`Start`, `End`).
-- `Processor`, one recipe: `Processor::new(output, recipe)` files a `Recipe`
-  under the key of the one output it produces, evaluated by a `StreamSystem`.
-  A `Recipe` is `Timeline`, `Points` or a per-entity kind, read with
-  `Processor::recipe`, and written to documents under `formula` with the
-  variants `state` and `events`; the JSON Schema definition for it is named
-  `Recipe`.
-  A formula may name the key of another processor's output, and a formula
-  reading its own output is `ProcessError::Cycle { keys }`, reported by
-  `Processor::check`.
+  `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
+  a stream id and a `Condition` on the values of that stream, and evaluated
+  three-valued with an extent. A `Shift` never fails, keeping bounds at the
+  ends of time and saturating the others. A `Between` span that no end event
+  closes is open (see open spans in derived timelines).
+  `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
+  `Shift` rather than a variant, and panics unless `ticks` is at least one.
+  `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
+  literals denoting the same spans and extent, its openness aside. `Events`
+  (`Matching`, `Changes`) are the formulas whose result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes read with sample and hold. `Formula::while_within(pattern, timeout)`
   is a `While` whose sample stops holding `timeout` ticks after it was taken,
   unknown from then until the next sample (it panics unless `timeout` is
-  positive). `Events::changes(key)` is the points of a member of any value type
+  positive). `Events::changes(id)` is the points of a stream of any value type
   with each repeat dropped, keeping the first sample of each run of the extent.
-- One timeline per entity, as processor outputs rather than a new sequence type.
-  `Group::new(key, path)` names the member of `Value` records and the field that
-  holds the entity. `Recipe::per_entity` files the formula of each entity under
-  `<output key>/<entity>`, with the patterns over the member of the group
-  restricted to the entity's records and the others shared;
-  `Recipe::any_entity` is the union of those timelines; and
-  `Recipe::count_entities` is a `TimePointSequence<i64>` of the number of
-  entities active, as its changes. An entity exists, and is observed, from its
-  first record. `StreamSystem::entity` gives the entity of a member, and
-  `ProcessError::DuplicateMember`
-  and `SeveralMembers` report two members under one key and an evaluation of a
-  per-entity output as one sequence.
-- Record values. `Value` (`Null`, `Bool`, `Integer`, `Float`, `Text`, `Record`)
-  is a dynamic payload for a `TimePointSequence<Value>`, beside the sequences of
-  one fixed value type: values of one kind compare naturally, an integer and a
-  float compare as numbers, any other pair is unordered (so a `Condition<Value>`
-  works unchanged), `get` reaches a field by a dotted path, and typed accessors,
-  `From` conversions and a JSON-like `Display` build and read it. A `Schema`
-  (`Any`, `Null`, `Bool`, `Integer`, `Float`, `Text`, `Record`, `Optional`; a
-  record rejects unknown fields) is filed on the system with
-  `StreamSystem::set_schema` and read with `schema`; `check` says where a
-  value differs through a `SchemaError`. Recording a value without the shape is
-  `RecordError::SchemaMismatch` (as `UpdateError::Record`), and an update stays all or nothing.
-- `Events::Project { key, path, into: Kind }` reads a field of each record into
-  a point sequence of the type the `Kind` names (`Bool`, `Integer`, `Float`,
-  `Text`, `Value`), skipping records without the field.
-  `ProcessError::ProjectionMismatch` and `ProcessError::SchemaMismatch` report a
-  field of another kind and a derived member that no longer has its schema.
-- `Pattern::field(key, path, condition)`, a condition on one field of the record
-  `Value`s of a member, read by a dotted path. It works in `Between`, `While`,
-  `Occurs`, `hold` and `Events::Matching`, batch and online. A record without
-  the field does not match, a `Null` field is a value like another, and a
-  member that does not hold `Value` points is `ProcessError::ValueTypeMismatch`.
-- Declared inputs and full validation. `Input` says what a `Processor` expects
-  of the member under a key (a timeline, points of a value type, edges, or
-  records of a `Schema`), declared with `Processor::with_input` and read with
-  `inputs()`; a processor without declarations behaves as before.
-  `Processor::validate` lists every problem without a system, in a stable order,
-  with `ProcessError::{InOutput, InputIsOutput, MissingField, FieldMismatch}`,
-  and a `StreamSystem` holds the streams to the declarations.
+- `Processor`, in module `processor` and at the crate root: one recipe with an
+  id of its own (`ProcessorId`, a string newtype like `StreamId`), a `Recipe`
+  (a `Timeline` formula or `Points` events) and the stream id of the one output
+  it produces. `Processor::new(id, output, recipe)` builds one; `id`, `output`,
+  `recipe` and `inputs` read it. A formula may read another processor's
+  output, and one reading its own output is `ProcessError::Cycle { streams }`.
+  `Processor::evaluate` gives the output over a `StreamSystem` once, storing
+  nothing.
+- Declared inputs and validation: `Processor::with_input(id, Input)` says what a
+  processor expects of a stream it reads (a timeline, or points of a value
+  type); without declarations a processor reads each stream as its formula
+  reads it. `Processor::validate` lists every problem without a system, in a
+  stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
+  the first, and a `StreamSystem` holds the streams to the declarations.
+- `StreamId`, the identity of a stream, kept apart from its attribute (its
+  description): two streams may share an attribute under different ids, and
+  `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
+  data.
+- `AnyValue`, a point value whose type is known only at run time, read back
+  with `downcast_ref` or `downcast` as one of the `PointValue` types.
+- `StreamSystem`, in module `stream_system` and at the crate root, replacing
+  `SequenceSystem`: a `DatasetMode`, its streams by `StreamId` and its
+  processors by `ProcessorId`.
+  - `StreamSystem::batch()` and `live()` make an empty system in either mode
+    (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
+    switches it. Live mode is a placeholder: it behaves exactly as batch mode.
+  - Streams: `insert_stream`, `remove_stream`, `relabel` (a stream's attribute,
+    kept apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
+    `is_empty`, `stream_ids` (every id), `streams` and `derived`.
+  - Processors: `add_processor` evaluates a processor and keeps its output, a
+    derived stream, up to date; it refuses an id it holds
+    (`UpdateError::ProcessorTaken`), an output already in use
+    (`UpdateError::Taken`) or a read of a stream it does not hold.
+    `processor(id)`, `producer(stream)`, `is_derived(stream)` and
+    `remove_processor(id)` (`UpdateError::UnknownProcessor`) find and remove
+    them. The system evaluates its processors in an order computed from what
+    they read, each after the processors whose outputs it reads and otherwise
+    by id, and `processors()` lists them in it. What a processor reads cannot
+    be removed (`UpdateError::Read`).
+  - A derived stream, timeline or points, is labelled with its processor's
+    formula written out, and labels are unique among derived streams:
+    `add_processor` refuses a processor whose formula another one already has
+    (`UpdateError::LabelTaken`).
+  - Derived streams are read-only (`UpdateError::Derived`) and follow every
+    change. `update(Update)` records points, spans, starts and ends
+    (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
+    nothing, a timeline's in time order with an end before a start at one
+    instant (`RecordError::Timeline` when a timeline refuses one), and
+    evaluates again only the processors whose inputs were updated
+    or are the output of a processor that changed. It returns a `Report`:
+    `changed()`, the derived streams whose content changed, and `evaluated()`,
+    the outputs of the processors that ran. `observe(&extent)` narrows every
+    stream at once.
+  - A recorded stream stays as it was recorded: cleaning one is a processor
+    writing a new derived stream.
 - The optional `serde` feature (the only dependency, off by default, which
   leaves the default build with none): `Serialize` and `Deserialize` for
-  sequences, extents, values, schemas, formulas, processors and systems, with the `chronoloom::serialisation` module documenting the
-  format. A `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
-  `Processor` are documents that start with `"format": 1`
-  (`FORMAT_VERSION`), and a reader refuses any other number. Loading validates:
-  spans and extents are normalized, a span that ends before it starts is
-  refused, events are sorted, data outside the extent is refused (a point at
-  `i64::MAX` and the data of a stream of a live system at or past its frontier excepted), a schema must fit its
-  member's data, and a processor must pass `Processor::check`. A `Value` is plain JSON and keeps `5` and `5.0`
-  apart. The point members of a system and the patterns of a processor are
-  tagged with one of `f64`, `i64`, `bool`, `text`, `value` and `edge`; any other
-  type is an error naming the key. The processor document has an `inputs` array,
-  left out when empty. `make lint` and `make test` also run with
-  `--all-features`, and `make lint` asserts that the default build has no
-  dependencies.
+  sequences, extents, formulas, processors and systems, with the
+  `chronoloom::serialisation` module documenting the format. A
+  `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
+  `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
+  and a reader refuses any other number.
+  - A system is `{ "format": 2, "mode", "streams", "processors" }`, its mode
+    `"batch"` or `"live"`, with the recorded streams and the processors in
+    evaluation order. Derived streams are not stored but evaluated again on
+    load over the saved streams, so a `slice`, whose derived streams are not
+    what the processors give over its own streams, loads with different ones. A
+    processor that fails over the streams is the error of the load. A
+    stream is its id, under `stream`, and its tagged `sequence`; a pattern
+    and a declared input name the stream they read under `stream` too.
+  - A processor is its `id`, `output`, `formula` (with the variants `state` and
+    `events`) and, when it declares any, `inputs`.
+  - Loading validates: spans and extents are normalized, a span that ends
+    before it starts is refused, events are sorted, data outside the extent is
+    refused (a point at `i64::MAX` excepted), and a processor must pass
+    `Processor::check`. Point streams of a system and the patterns of a
+    processor are tagged with one of `f64`, `i64`, `bool` and `text`; any other
+    tag is an error naming the stream id. The open span of a timeline is written
+    from its start with the end `null`; a closed span to `i64::MAX` writes its
+    end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
-- `StreamSystem`, in module `stream_system`: the streams of a subject and a
-  list of `processor::Processor`s, each one recipe (the inputs it reads, a
-  formula over them, one output), whose derived streams are read-only and
-  follow every change. `update(Update)` records into the streams, all or
-  nothing, and evaluates again only the processors that read what changed,
-  directly or through the output of a processor that changed, returning a
-  `Report` of the derived streams that changed. `insert_stream`, `remove_stream`, `add_processor` and
-  `remove_processor` refuse what would break that (`UpdateError`). The mode is
-  a type parameter: `Batch`, the default, and `Live`.
-
-## Fixed
-
-- A live per-entity output gives the same attribute (the formula) whether its entity
-  appeared in the first update or later, so the result no longer depends on how the
-  operations are cut into updates.
-- `any_entity` and `count_entities` no longer let an entity that has not
-  appeared yet narrow what is known: wherever every entity that has appeared is
-  known, the result is known, even where the records were unobserved, and
-  before the first entity appears it follows the extent of the records. Before,
-  an entity appearing later made the earlier instants unknown, so a result
-  already given could not be kept final online.
-- A processor whose output is under another processor's per-entity output, or a
-  per-entity processor over a stream or output already under its key, is
-  refused with `UpdateError::Taken`, and so is inserting a stream under a
-  per-entity output. Before, they were accepted, and the per-entity processor
-  could overwrite or delete the other member.
-- A live `update` no longer copies the whole system to stay all or nothing: it
-  notes what it touches (the part of each recorded stream it changes, the
-  frontiers it moves, the processors it steps, what it appends) and puts only
-  that back when a processor fails, so its cost follows what the update
-  changes, not all data recorded. An update with both a refused chunk (a schema
-  mismatch, say) and a watermark naming an unknown key now reports the
-  watermark error.
-- A batch update no longer evaluates a processor whose inputs came out
-  unchanged: it runs only if an input was updated or is the output of a
-  processor that changed. A live update likewise steps a processor only if a
-  stream it reads moved its frontier, or a processor before it moved the
-  frontier of the output it reads.
 
 ## Removed
 
-- `SequenceSystem` and the `sequence_system` module: the storage is crate-private
-  now, and a `StreamSystem` holds, records into and reads the streams. `Key`,
-  `Sequence`, `AnyPointSequence`, `AnyValue`, `PointValue`, `Metadata` and
-  `RecordError` stay at the crate root and are also in `stream_system`. Live
-  members (`insert_live`, `advance`, `advance_unobserved`, `advance_all`,
-  `frontier`, `frontier_of`, `drain_finalised`) are the frontiers and `drain` of
-  `StreamSystem<Live>`, and `RecordError::Late`, `RecordError::NotLive` and
-  `RecordError::Watermark` are gone, `UpdateError::Late` and
-  `UpdateError::Watermark` taking their place.
-- The `serde` implementations of `SequenceSystem`: a system is saved as a
-  `StreamSystem<Batch>`, and a document of a `SequenceSystem` no longer loads.
-- `Formula::evaluate`, `Events::evaluate` and `Recipe::evaluate`, which took a
-  `SequenceSystem`: evaluate a processor with `Processor::evaluate` over a
-  `StreamSystem`, or add it to one.
-- `sequence_system::Batch`, the recording buffer: it is now `stream_system::Update`
-  (also at the crate root). `Batch` at the root now names the batch mode of a
-  `StreamSystem`. `Update::points` and `Update::spans` take a key.
-- The `attribute` field of every `RecordError` variant, replaced by `key`.
+- `SequenceSystem`, the `sequence_system` module and their `serde` support:
+  a `StreamSystem` holds, records into and reads the streams. `Sequence`,
+  `AnyPointSequence`, `PointValue` and `RecordError` stay at the crate root and
+  are also in `stream_system`, as are the new `StreamId` and `AnyValue`.
+- `sequence_system::Batch`, the recording buffer: it is now
+  `stream_system::Update` (also at the crate root), and `Batch` is no longer at
+  the crate root. `Update::points` and `Update::spans` take a stream id.
+- The `attribute` field of every `RecordError` variant, replaced by `stream`.
+- `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
+  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
+  `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
+  values become `String`. A `TimePointSequence` on its own still takes any value
+  type.
+- Reading points back as a type that is not a `PointValue`:
+  `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
+  `downcast` of `AnyPointSequence` and `AnyValue` are bounded by `PointValue`,
+  so a wrong type is a compile error rather than `None`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

@@ -7,5 +7,7 @@
 //! [`StreamSystem`]: crate::stream_system::StreamSystem
 
 mod definition;
+mod id;
 
 pub use definition::Processor;
+pub use id::ProcessorId;

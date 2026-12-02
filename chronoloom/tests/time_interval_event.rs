@@ -296,3 +296,39 @@ fn error_is_a_standard_error() {
 
     assert!(error.to_string().contains("strictly after"));
 }
+
+#[test]
+fn a_span_ending_at_the_end_of_time_is_an_ordinary_closed_span() {
+    let made = TimeIntervalEvent::new(3, i64::MAX, 'x').expect("3 < MAX");
+
+    assert_eq!(made.end(), i64::MAX);
+    assert_eq!(made.bounds(), (3, i64::MAX));
+    assert_eq!(made.into_parts(), (3, i64::MAX, 'x'));
+}
+
+#[test]
+fn the_duration_of_a_span_to_the_end_of_time_saturates() {
+    assert_eq!(span(i64::MAX - 10, i64::MAX).duration(), 10);
+    assert_eq!(span(-1, i64::MAX).duration(), i64::MAX);
+}
+
+#[test]
+fn a_span_to_the_end_of_time_intersects_and_merges_as_any_other() {
+    let to_the_end = span(10, i64::MAX);
+
+    assert_eq!(to_the_end.intersection(&span(0, 20)), Some(span(10, 20)));
+    assert_eq!(span(0, 10).merged(&to_the_end), Some(span(0, i64::MAX)));
+}
+
+#[test]
+fn after_open_span_error_displays_both_starts() {
+    let error = IntervalError::AfterOpenSpan {
+        open: 10,
+        start: 20,
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "the span starting at (20) cannot follow the open span opened at (10)"
+    );
+}

@@ -6,18 +6,9 @@
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, Group, Input, Kind, Live, Pattern, ProcessError, Processor, Recipe,
-    Schema, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
-    TimePointSequence, Update, UpdateError, Value,
+    Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Processor, Recipe,
+    StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
-
-fn schema() -> Schema {
-    Schema::record([
-        ("agent", Schema::Text),
-        ("count", Schema::Integer),
-        ("site", Schema::record([("zone", Schema::Text)])),
-    ])
-}
 
 fn in_output(output: &str, error: ProcessError) -> ProcessError {
     ProcessError::InOutput {
@@ -28,10 +19,10 @@ fn in_output(output: &str, error: ProcessError) -> ProcessError {
 
 /// A processor of `output` that declares the three inputs of the world.
 fn declared(output: &str, formula: impl Into<Recipe>) -> Processor {
-    Processor::new(output, formula)
+    Processor::new(output, output, formula)
         .with_input("temperature", Input::Points(Kind::Float))
         .with_input("door", Input::Timeline)
-        .with_input("records", Input::Records(schema()))
+        .with_input("log", Input::Points(Kind::Text))
 }
 
 #[test]
@@ -46,24 +37,16 @@ fn a_valid_processor_validates_with_and_without_declarations() {
             .with_input("hot", Input::Timeline),
         declared(
             "busy",
-            Formula::while_matching(Pattern::field(
-                "records",
-                "site.zone",
-                Condition::Equals(Value::from("gate")),
-            )),
+            Formula::while_matching(Pattern::new("log", Condition::Equals(String::from("gate")))),
         ),
-        declared("counts", Events::project("records", "count", Kind::Float)),
-        declared(
-            "each",
-            Recipe::per_entity(Group::new("records", "agent"), Formula::state("door")),
-        ),
+        declared("lines", Events::changes("log")),
     ];
     for processor in &processors {
         assert_eq!(processor.validate(), Ok(()), "{processor}");
     }
 
-    // Without declarations, nothing is known about the keys that are read.
-    let bare = Processor::new("later", Formula::state("each/agent-7"));
+    // Without declarations, nothing is known about the streams that are read.
+    let bare = Processor::new("later", "later", Formula::state("elsewhere"));
     assert_eq!(bare.validate(), Ok(()));
 }
 
@@ -75,7 +58,7 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared("shadowed", Formula::state("door")).with_input("shadowed", Input::Timeline),
             vec![ProcessError::InputIsOutput {
-                key: "shadowed".into(),
+                stream: "shadowed".into(),
             }],
         ),
         (
@@ -86,11 +69,16 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
                 ),
             ),
             vec![
-                in_output("a", ProcessError::NotPoints { key: "door".into() }),
+                in_output(
+                    "a",
+                    ProcessError::NotPoints {
+                        stream: "door".into(),
+                    },
+                ),
                 in_output(
                     "a",
                     ProcessError::ValueTypeMismatch {
-                        key: "temperature".into(),
+                        stream: "temperature".into(),
                         expected: float,
                         found: integer,
                     },
@@ -107,13 +95,13 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
                 in_output(
                     "b",
                     ProcessError::NotATimeline {
-                        key: "temperature".into(),
+                        stream: "temperature".into(),
                     },
                 ),
                 in_output(
                     "b",
-                    ProcessError::UnknownKey {
-                        key: "missing".into(),
+                    ProcessError::UnknownStream {
+                        stream: "missing".into(),
                     },
                 ),
             ],
@@ -121,53 +109,14 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared(
                 "c",
-                Recipe::per_entity(
-                    Group::new("records", "nobody"),
-                    Formula::while_matching(Pattern::field(
-                        "records",
-                        "agent",
-                        Condition::Equals(Value::Integer(3)),
-                    )),
-                ),
+                Formula::while_matching(Pattern::new("log", Condition::Equals(3_i64))),
             ),
-            vec![
-                in_output(
-                    "c",
-                    ProcessError::MissingField {
-                        key: "records".into(),
-                        path: "nobody".into(),
-                    },
-                ),
-                in_output(
-                    "c",
-                    ProcessError::FieldMismatch {
-                        key: "records".into(),
-                        path: "agent".into(),
-                        expected: "text".into(),
-                        found: "integer",
-                    },
-                ),
-            ],
-        ),
-        (
-            declared("d", Events::project("records", "agent", Kind::Integer)),
             vec![in_output(
-                "d",
-                ProcessError::ProjectionMismatch {
-                    key: "records".into(),
-                    path: "agent".into(),
-                    expected: Kind::Integer,
-                    found: "text",
-                },
-            )],
-        ),
-        (
-            declared("e", Events::project("records", "site.street", Kind::Text)),
-            vec![in_output(
-                "e",
-                ProcessError::MissingField {
-                    key: "records".into(),
-                    path: "site.street".into(),
+                "c",
+                ProcessError::ValueTypeMismatch {
+                    stream: "log".into(),
+                    expected: std::any::type_name::<String>(),
+                    found: integer,
                 },
             )],
         ),
@@ -176,31 +125,34 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
     for (processor, problems) in cases {
         assert_eq!(processor.validate(), Err(problems), "{processor}");
     }
-    // An integer field widens into a float projection.
-    assert_eq!(
-        declared("f", Events::project("records", "count", Kind::Float)).validate(),
-        Ok(())
-    );
 }
 
 #[test]
-fn a_transform_is_a_valid_processor() {
-    // Reading its own output, declared or not, is what a transform does.
-    let plain = Processor::new("a", Formula::state("a"));
-    assert_eq!(plain.validate(), Ok(()));
-    assert_eq!(plain.check(), Ok(()));
+fn reading_its_own_output_is_a_cycle_declared_or_not() {
+    let cycle = || ProcessError::Cycle {
+        streams: vec!["a".into()],
+    };
+    let plain = Processor::new("a", "a", Formula::state("a"));
+    assert_eq!(plain.validate(), Err(vec![cycle()]));
+    assert_eq!(plain.check(), Err(cycle()));
 
+    // Declaring the output as an input is a dead declaration on top.
     let with_declaration = declared("a", Formula::state("a")).with_input("a", Input::Timeline);
-    assert_eq!(with_declaration.validate(), Ok(()));
-    assert_eq!(with_declaration.check(), Ok(()));
+    assert_eq!(
+        with_declaration.validate(),
+        Err(vec![
+            cycle(),
+            ProcessError::InputIsOutput { stream: "a".into() }
+        ])
+    );
+    assert_eq!(with_declaration.check(), Err(cycle()));
 
-    // Its other reads are still checked, and agree with `check`.
+    // Its other reads are still checked, after the cycle.
     let processor = declared("a", Formula::state("a").or(Formula::state("nowhere")));
     let problems = processor.validate().unwrap_err();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0], cycle());
     assert_eq!(Err(problems[0].clone()), processor.check());
-    assert!(problems
-        .iter()
-        .all(|problem| !matches!(problem, ProcessError::Cycle { .. })));
 }
 
 #[test]
@@ -216,22 +168,8 @@ fn check_reports_the_first_problem_validate_lists() {
     }
 }
 
-#[test]
-fn a_path_through_an_any_shape_is_not_missing() {
-    let processor = Processor::new(
-        "a",
-        Formula::occurs(Pattern::field("loose", "data.deep.er", Condition::Any)),
-    )
-    .with_input(
-        "loose",
-        Input::Records(Schema::record([("data", Schema::Any)])),
-    );
-
-    assert_eq!(processor.validate(), Ok(()));
-}
-
 fn world() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "temperature",
@@ -246,17 +184,10 @@ fn world() -> StreamSystem {
         .unwrap();
     system
         .insert_stream(
-            "records",
+            "log",
             TimePointSequence::from_events(
-                "records",
-                vec![TimePointEvent::new(
-                    2,
-                    Value::record([
-                        ("agent", Value::from("a")),
-                        ("count", Value::from(1)),
-                        ("site", Value::record([("zone", Value::from("z"))])),
-                    ]),
-                )],
+                "log",
+                vec![TimePointEvent::new(2, String::from("boot"))],
             ),
         )
         .unwrap();
@@ -272,7 +203,9 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
     missing.remove_stream("door").unwrap();
     assert_eq!(
         update::run(&missing, &processor).err(),
-        Some(ProcessError::UnknownKey { key: "door".into() })
+        Some(ProcessError::UnknownStream {
+            stream: "door".into()
+        })
     );
 
     let mut flipped = world();
@@ -281,7 +214,9 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         .unwrap();
     assert_eq!(
         update::run(&flipped, &processor).err(),
-        Some(ProcessError::NotATimeline { key: "door".into() })
+        Some(ProcessError::NotATimeline {
+            stream: "door".into()
+        })
     );
 
     let mut flipped = world();
@@ -291,7 +226,7 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
     assert_eq!(
         update::run(&flipped, &processor).err(),
         Some(ProcessError::NotPoints {
-            key: "temperature".into()
+            stream: "temperature".into()
         })
     );
 
@@ -301,25 +236,16 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         .unwrap();
     assert!(matches!(
         update::run(&integers, &processor),
-        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "temperature"
+        Err(ProcessError::ValueTypeMismatch { stream, .. }) if stream.as_str() == "temperature"
     ));
 
-    let mut stray = world();
-    stray
-        .insert_stream(
-            "records",
-            TimePointSequence::from_events(
-                "records",
-                vec![TimePointEvent::new(
-                    2,
-                    Value::record([("agent", Value::from(1))]),
-                )],
-            ),
-        )
+    let mut flags = world();
+    flags
+        .insert_stream("log", TimePointSequence::<bool>::new("log"))
         .unwrap();
     assert!(matches!(
-        update::run(&stray, &processor),
-        Err(ProcessError::SchemaMismatch { key, .. }) if key.as_str() == "records"
+        update::run(&flags, &processor),
+        Err(ProcessError::ValueTypeMismatch { stream, .. }) if stream.as_str() == "log"
     ));
 
     // Nothing is added when the streams do not satisfy a declaration.
@@ -331,127 +257,19 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
 
 #[test]
 fn a_processor_without_declarations_reads_what_its_formula_reads() {
-    let processor = [Processor::new("open", Formula::state("door"))];
-    let mut system = StreamSystem::new();
+    let processor = [Processor::new("open", "open", Formula::state("door"))];
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("door", TimeIntervalSequence::new("door"))
         .unwrap();
 
     assert!(update::run(&system, &processor).is_ok());
     assert_eq!(
-        update::run(&StreamSystem::new(), &processor).err(),
-        Some(ProcessError::UnknownKey { key: "door".into() })
+        update::run(&StreamSystem::batch(), &processor).err(),
+        Some(ProcessError::UnknownStream {
+            stream: "door".into()
+        })
     );
-}
-
-/// A live system holding the three streams of the world, empty.
-fn live_world() -> StreamSystem<Live> {
-    let mut live = StreamSystem::live(0);
-    live.insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    live.insert_stream("door", TimeIntervalSequence::from_spans("door", Vec::new()))
-        .unwrap();
-    live.insert_stream("records", TimePointSequence::<Value>::new("records"))
-        .unwrap();
-    live
-}
-
-#[test]
-fn live_refuses_reads_that_contradict_the_declarations() {
-    let mut live = live_world();
-    let before = live.clone();
-
-    let contradicting = declared(
-        "a",
-        Formula::while_matching(Pattern::new("temperature", Condition::Greater(5_i64))),
-    );
-    assert!(matches!(
-        live.add_processor(contradicting),
-        Err(UpdateError::Process {
-            error: ProcessError::ValueTypeMismatch { key, .. },
-            ..
-        }) if key.as_str() == "temperature"
-    ));
-
-    let shape = declared("a", Formula::state("temperature"));
-    assert!(matches!(
-        live.add_processor(shape),
-        Err(UpdateError::Process {
-            error: ProcessError::NotATimeline { key },
-            ..
-        }) if key.as_str() == "temperature"
-    ));
-
-    let shadowed = declared("door", Formula::state("temperature"));
-    assert!(matches!(
-        live.add_processor(shadowed),
-        Err(UpdateError::Taken { key }) if key.as_str() == "door"
-    ));
-    assert_eq!(live, before);
-}
-
-#[test]
-fn live_holds_the_streams_to_the_declarations_when_a_processor_is_added() {
-    // `door` is declared and read by nothing, and still an input that must be there.
-    let mut missing = StreamSystem::live(0);
-    missing
-        .insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    assert!(matches!(
-        missing.add_processor(declared("changes", Events::changes("temperature"))),
-        Err(UpdateError::Process {
-            error: ProcessError::UnknownKey { key },
-            ..
-        }) if key.as_str() == "door"
-    ));
-
-    // A record off the declared schema is refused when it is fed, and nothing
-    // is recorded.
-    let mut live = live_world();
-    live.add_processor(declared("changes", Events::changes("temperature")))
-        .unwrap();
-    let before = live.clone();
-    let mut stray_update = Update::new();
-    stray_update
-        .points(
-            "records",
-            [TimePointEvent::new(
-                1,
-                Value::record([("agent", Value::from(1))]),
-            )],
-        )
-        .advance("records", 2);
-    assert!(matches!(
-        live.update(stray_update),
-        Err(UpdateError::Process {
-            error: ProcessError::SchemaMismatch { key, .. },
-            ..
-        }) if key.as_str() == "records"
-    ));
-    assert_eq!(live, before);
-
-    // A stream whose records are not of the declared schema is refused.
-    let stray = Value::record([("agent", Value::from(1))]);
-    let mut off_schema = StreamSystem::live(0);
-    off_schema
-        .insert_stream("temperature", TimePointSequence::<f64>::new("temperature"))
-        .unwrap();
-    off_schema
-        .insert_stream("door", TimeIntervalSequence::from_spans("door", Vec::new()))
-        .unwrap();
-    off_schema
-        .insert_stream(
-            "records",
-            TimePointSequence::from_events("records", vec![TimePointEvent::new(1, stray)]),
-        )
-        .unwrap();
-    assert!(matches!(
-        off_schema.add_processor(declared("changes", Events::changes("temperature"))),
-        Err(UpdateError::Process {
-            error: ProcessError::SchemaMismatch { key, .. },
-            ..
-        }) if key.as_str() == "records"
-    ));
 }
 
 #[test]
@@ -472,7 +290,9 @@ fn evaluating_a_processor_once_holds_the_system_to_the_declarations_and_stores_n
         .unwrap();
     assert_eq!(
         processor.evaluate(&flipped),
-        Err(ProcessError::NotATimeline { key: "door".into() })
+        Err(ProcessError::NotATimeline {
+            stream: "door".into()
+        })
     );
 }
 
@@ -481,28 +301,36 @@ fn evaluating_a_processor_once_names_a_missing_or_shadowed_input() {
     let system = world();
 
     let missing =
-        Processor::new("open", Formula::state("door")).with_input("ghost", Input::Timeline);
+        Processor::new("open", "open", Formula::state("door")).with_input("ghost", Input::Timeline);
     assert_eq!(
         missing.evaluate(&system),
-        Err(ProcessError::UnknownKey {
-            key: "ghost".into()
+        Err(ProcessError::UnknownStream {
+            stream: "ghost".into()
         })
     );
 
     let shadowed =
-        Processor::new("door", Formula::state("door")).with_input("door", Input::Timeline);
-    assert!(shadowed.evaluate(&system).is_ok());
+        Processor::new("door", "door", Formula::state("door")).with_input("door", Input::Timeline);
+    assert_eq!(
+        shadowed.evaluate(&system),
+        Err(ProcessError::InputIsOutput {
+            stream: "door".into()
+        })
+    );
 
-    // Reading its own output is a transform: evaluated over the stream.
-    assert!(Processor::new("door", Formula::state("door"))
+    // Reading its own output is a cycle, even over a stream of that id.
+    assert_eq!(
+        Processor::new("door", "door", Formula::state("door")).evaluate(&system),
+        Err(ProcessError::Cycle {
+            streams: vec!["door".into()]
+        })
+    );
+
+    // Without declarations the recipe alone is evaluated, and an unread stream is an error of the recipe.
+    assert!(Processor::new("open", "open", Formula::state("door"))
         .evaluate(&system)
         .is_ok());
-
-    // Without declarations the recipe alone is evaluated, and an unread key is an error of the recipe.
-    assert!(Processor::new("open", Formula::state("door"))
-        .evaluate(&system)
-        .is_ok());
-    assert!(Processor::new("open", Formula::state("nothing"))
+    assert!(Processor::new("open", "open", Formula::state("nothing"))
         .evaluate(&system)
         .is_err());
 }

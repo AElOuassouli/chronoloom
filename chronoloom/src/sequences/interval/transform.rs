@@ -24,7 +24,8 @@ impl TimeIntervalSequence {
     /// Because the two bounds move independently, the result is re-normalized
     /// rather than merely re-bounded — one call can merge spans or drop them,
     /// but never both. See [the type documentation][transforming] for which,
-    /// why, and how the result describes itself.
+    /// why, and how the result describes itself. The result is closed, an open
+    /// span included.
     ///
     /// Widening merges the spans it brings together — and a gap closed to
     /// exactly zero counts, since touching spans cover an unbroken stretch:
@@ -77,7 +78,7 @@ impl TimeIntervalSequence {
 
     /// The transform with bounds at the limits of the timestamp range read as
     /// "without end": they stay put, and every other bound saturates, as an
-    /// extent's do. Formulas shift timelines whose open spans reach the end of
+    /// extent's do. Formulas shift timelines whose spans may reach the end of
     /// time, so they use this and cannot fail.
     pub(crate) fn transform_unbounded(&self, alpha: Timestamp, beta: Timestamp) -> Self {
         let Ok(transformed) = self.transform_by(alpha, beta, |bound, shift| {

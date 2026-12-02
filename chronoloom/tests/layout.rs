@@ -45,6 +45,24 @@ fn valueless_span_is_exactly_start_then_end() {
 }
 
 #[test]
+fn a_span_to_the_end_of_time_is_its_start_then_the_end_of_time() {
+    let open = TimeIntervalEvent::span(3, i64::MAX).unwrap();
+    let valued = TimeIntervalEvent::new(7, i64::MAX, 2.5_f64).unwrap();
+
+    assert_eq!(size_of::<TimeIntervalEvent<f64>>(), 24);
+
+    // SAFETY: `repr(C)` with a zero-sized value is exactly two `i64`s.
+    let bounds = unsafe { *(&open as *const TimeIntervalEvent<()>).cast::<[i64; 2]>() };
+    assert_eq!(bounds, [3, i64::MAX]);
+
+    // SAFETY: `repr(C)` puts two `i64` bounds, then the eight-byte value.
+    let raw = unsafe { *(&valued as *const TimeIntervalEvent<f64>).cast::<[u64; 3]>() };
+    assert_eq!(raw[0], 7);
+    assert_eq!(raw[1], i64::MAX as u64);
+    assert_eq!(f64::from_bits(raw[2]), 2.5);
+}
+
+#[test]
 fn sequences_are_contiguous_arrays_of_events() {
     let points = TimePointSequence::from_events(
         "readings",

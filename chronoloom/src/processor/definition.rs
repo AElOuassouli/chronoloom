@@ -5,54 +5,52 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
-use crate::store::{Key, Sequence, Store};
-use crate::stream_system::{writes, Mode, StreamSystem};
+use crate::store::{Sequence, StreamId};
+use crate::stream_system::StreamSystem;
 
-/// One recipe of a [`StreamSystem`]: the inputs it reads, a formula over them,
-/// and the key of the one output it produces.
+use super::ProcessorId;
+
+/// One recipe of a [`StreamSystem`]: its id, the inputs it reads, a formula
+/// over them, and the id of the one output it produces.
+///
+/// A processor is an entity of its own, found by its [`ProcessorId`]: a system
+/// holds its processors under their ids, and refuses a second one with an id
+/// it holds. The id names the processor, the output id names the stream it
+/// writes, and the two are independent.
 ///
 /// The recipe is a [`Recipe`]: a state [`Formula`] gives a timeline, an
-/// [`Events`] formula gives points, and a per-entity output gives the family
-/// of members `<output>/<entity>`, one per entity (see [`Recipe`]).
+/// [`Events`] formula gives points: either is one stream, under the output
+/// id.
 ///
-/// The inputs are the keys the formula reads, found from the formula itself:
+/// The inputs are the streams the formula reads, found from the formula itself:
 /// [`Processor::new`] needs nothing else. [`with_input`](Processor::with_input)
-/// declares what one of them must be (a timeline, points of a value type,
-/// records of a schema, as [`Input`] says), which the system checks every
-/// time it evaluates the processor; a declared key the formula does not read
+/// declares what one of them must be (a timeline or points of a value type,
+/// as [`Input`] says), which the system checks every
+/// time it evaluates the processor; a declared stream the formula does not read
 /// is an input all the same, and must be present.
 ///
 /// # Declared inputs and validation
 ///
 /// Declarations are optional, and a processor without any behaves as if every
-/// key its formula reads were declared as what the formula reads it as. They
+/// stream its formula reads were declared as what the formula reads it as. They
 /// serve two purposes.
 ///
 /// - [`validate`](Processor::validate) checks the processor against its own
 ///   declarations without a system, and lists every problem rather than the
-///   first: a per-entity output reading a member under it ([`ProcessError::Cycle`]), then
-///   its problems in the order the formula reads them (the group of a
-///   per-entity output first, then the tree from left to right), each wrapped
+///   first, in the order the formula reads them (the tree from left to right), each wrapped
 ///   in [`ProcessError::InOutput`] naming the output. Once any input is
-///   declared, a read of a key that is not declared is
-///   [`ProcessError::UnknownKey`]. A read that contradicts its declaration is
+///   declared, a read of a stream that is not declared is
+///   [`ProcessError::UnknownStream`]. A read that contradicts its declaration is
 ///   [`ProcessError::NotATimeline`], [`ProcessError::NotPoints`] or
-///   [`ProcessError::ValueTypeMismatch`]; for a declared schema, a field
-///   pattern, projection or group whose path the schema lacks is
-///   [`ProcessError::MissingField`], a projection of a field of another kind is
-///   [`ProcessError::ProjectionMismatch`], and a field pattern comparing with a
-///   constant the field never has is [`ProcessError::FieldMismatch`].
+///   [`ProcessError::ValueTypeMismatch`].
 ///   [`check`](Processor::check) reports the first of them.
-/// - Wherever the processor is evaluated, the members it reads are held to the
+/// - Wherever the processor is evaluated, the streams it reads are held to the
 ///   declarations first: a declared input that is missing is
-///   [`ProcessError::UnknownKey`], one of another shape or value type is as
-///   above, and records not of the declared schema are
-///   [`ProcessError::SchemaMismatch`]. A live system holds a stream to them
-///   when the processor is added and again when an update records into it, so a
-///   record not of the declared schema is refused when it is fed.
+///   [`ProcessError::UnknownStream`], and one of another shape or value type is as
+///   above.
 ///
-/// With the `serde` feature a processor is a document of its own: its
-/// `output`, its declared `inputs` (left out when there are none) and its
+/// With the `serde` feature a processor is a document of its own: its `id`,
+/// its `output`, its declared `inputs` (left out when there are none) and its
 /// `formula` (the wire name of the recipe).
 ///
 /// [`StreamSystem`]: crate::stream_system::StreamSystem
@@ -60,31 +58,43 @@ use crate::stream_system::{writes, Mode, StreamSystem};
 /// [`Events`]: crate::processing::Events
 #[derive(Debug, Clone, PartialEq)]
 pub struct Processor {
-    output: Key,
+    id: ProcessorId,
+    output: StreamId,
     recipe: Recipe,
-    declared: BTreeMap<Key, Input>,
+    declared: BTreeMap<StreamId, Input>,
 }
 
 impl Processor {
-    /// A processor producing `output` from `recipe`.
-    pub fn new(output: impl Into<Key>, recipe: impl Into<Recipe>) -> Self {
+    /// A processor, identified by `id`, producing `output` from `recipe`.
+    pub fn new(
+        id: impl Into<ProcessorId>,
+        output: impl Into<StreamId>,
+        recipe: impl Into<Recipe>,
+    ) -> Self {
         Self {
+            id: id.into(),
             output: output.into(),
             recipe: recipe.into(),
             declared: BTreeMap::new(),
         }
     }
 
-    /// Declare what the input under `key` must be.
+    /// Declare what the input `stream` must be.
     #[must_use]
-    pub fn with_input(mut self, key: impl Into<Key>, input: Input) -> Self {
-        self.declared.insert(key.into(), input);
+    pub fn with_input(mut self, stream: impl Into<StreamId>, input: Input) -> Self {
+        self.declared.insert(stream.into(), input);
         self
     }
 
-    /// The key of the output.
+    /// The id of the processor.
     #[must_use]
-    pub const fn output(&self) -> &Key {
+    pub const fn id(&self) -> &ProcessorId {
+        &self.id
+    }
+
+    /// The id of the output.
+    #[must_use]
+    pub const fn output(&self) -> &StreamId {
         &self.output
     }
 
@@ -94,25 +104,25 @@ impl Processor {
         &self.recipe
     }
 
-    /// Every key the processor reads: the keys of its formula and the declared
+    /// Every stream the processor reads: the streams of its formula and the declared
     /// inputs.
     #[must_use]
-    pub fn inputs(&self) -> BTreeSet<&Key> {
+    pub fn inputs(&self) -> BTreeSet<&StreamId> {
         let mut read = Vec::new();
-        self.recipe.read_keys(&mut read);
+        self.recipe.read_streams(&mut read);
         read.into_iter().chain(self.declared.keys()).collect()
     }
 
-    /// What the input under `key` was declared to be, if it was.
+    /// What the input `stream` was declared to be, if it was.
     #[must_use]
-    pub fn declared(&self, key: &str) -> Option<&Input> {
-        self.declared.get(key)
+    pub fn declared(&self, stream: &str) -> Option<&Input> {
+        self.declared.get(stream)
     }
 
     /// Every problem the processor has on its own, without a system: a
     /// formula reading its own output, a read that contradicts a declared
-    /// input (another shape or value type, a field the declared schema does not
-    /// have), in the order the formula reads them.
+    /// input (another shape or value type), in the order the formula reads
+    /// them.
     ///
     /// # Errors
     ///
@@ -131,72 +141,46 @@ impl Processor {
         processing::problems(self, true).map_err(|mut problems| problems.swap_remove(0))
     }
 
-    /// The sequence the recipe denotes over the members of `system`, once:
-    /// nothing is stored, and the system is not changed. A transform is
-    /// evaluated over the last version of the stream it rewrites.
+    /// The sequence the recipe denotes over the streams of `system`, once:
+    /// nothing is stored, and the system is not changed.
     ///
     /// # Errors
     ///
-    /// The first declared input the system does not satisfy, in key order;
-    /// [`ProcessError::Cycle`] for a per-entity processor reading a member
-    /// under its output, as adding it to a stream system would refuse;
-    /// otherwise the first [`ProcessError`] the recipe meets. For a per-entity
-    /// output that is
-    /// [`ProcessError::SeveralMembers`], as it has no single sequence (add its
-    /// processor to a stream system).
-    pub fn evaluate<M: Mode>(&self, system: &StreamSystem<M>) -> Result<Sequence, ProcessError> {
-        let transform = self.is_transform();
+    /// The first declared input the system does not satisfy, in id order;
+    /// [`ProcessError::Cycle`] for a processor reading its own output, as
+    /// adding it to a stream system would refuse; otherwise the first
+    /// [`ProcessError`] the recipe meets.
+    pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
         processing::check_declared(
             &self.declared,
-            |key| !transform && key == &self.output,
-            system.members(),
+            |stream| stream == &self.output,
+            system.stream_map(),
         )?;
-        if !transform && self.inputs().into_iter().any(|key| writes(self, key)) {
+        if self.inputs().contains(&self.output) {
             return Err(ProcessError::Cycle {
-                keys: vec![self.output.clone()],
+                streams: vec![self.output.clone()],
             });
         }
-        self.recipe.evaluate(system.members())
-    }
-
-    /// Whether the processor transforms the stream under its output key: its
-    /// recipe reads that key (declaring it alone does not) and it is not a
-    /// per-entity output, which is a family of members and not one stream.
-    pub(crate) fn is_transform(&self) -> bool {
-        if matches!(self.recipe, Recipe::PerEntity { .. }) {
-            return false;
-        }
-        let mut read = Vec::new();
-        self.recipe.read_keys(&mut read);
-        read.contains(&&self.output)
+        self.recipe.evaluate(system.stream_map())
     }
 
     /// The inputs whose shape was declared.
-    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<Key, Input> {
+    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<StreamId, Input> {
         &self.declared
     }
 
-    /// A new system holding the members of the output, marked as
-    /// derived, evaluated through the operators.
+    /// The sequence of the output, evaluated through the operators.
     ///
     /// # Errors
     ///
-    /// The first declared input the system does not satisfy, in key order,
+    /// The first declared input the system does not satisfy, in id order,
     /// otherwise the first [`ProcessError`] the recipe meets.
-    pub(crate) fn run(&self, system: &Store) -> Result<Store, ProcessError> {
-        let transform = self.is_transform();
-        processing::check_declared(
-            &self.declared,
-            |key| !transform && key == &self.output,
-            system,
-        )?;
-
-        let mut produced = Store::new();
-        for member in compile_recipe(&self.recipe).members(&self.output, system)? {
-            produced.insert_derived(member.key, member.sequence, member.entity);
-        }
-
-        Ok(produced)
+    pub(crate) fn run(
+        &self,
+        system: &BTreeMap<StreamId, Sequence>,
+    ) -> Result<Sequence, ProcessError> {
+        processing::check_declared(&self.declared, |stream| stream == &self.output, system)?;
+        compile_recipe(&self.recipe).batch(system)
     }
 }
 

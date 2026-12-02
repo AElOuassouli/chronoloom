@@ -6,42 +6,11 @@ use core::ops::Not;
 use crate::primitives::Timestamp;
 #[cfg(doc)]
 use crate::sequences::TimeIntervalSequence;
-use crate::store::Key;
+use crate::store::StreamId;
 #[cfg(doc)]
 use crate::stream_system::StreamSystem;
 
 use super::condition::Pattern;
-
-/// Where a [`Formula::Between`] span with no end stops.
-///
-/// A state stays active while no end event has been observed, so the span of
-/// a start that no end follows has to stop somewhere. The two options differ in
-/// what they claim about the instants after the last event.
-///
-/// - [`Extent`](OpenEnd::Extent) stops the span at the end of the run of the
-///   extent that contains its start. The formula is known active up to there
-///   and unknown after, because there nothing was observed. With the default
-///   extent, everything, the span stays active for good.
-/// - [`Head`](OpenEnd::Head) stops it at the head, the instant up to which the
-///   inputs have been seen. The formula is unknown from the head on, whether or
-///   not a span is open, since an end event may still arrive there. The two
-///   options agree where the extent reaches the head, which is how a live
-///   stream looks.
-///
-/// The head of a batch is one past the latest timestamp among the points of
-/// the two members the formula reads, whichever points match. A span opened at
-/// `s` is `[s, max(head, s + 1))`, so it always lasts at least one tick.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum OpenEnd {
-    /// Up to the end of the extent's run that contains the start.
-    #[default]
-    Extent,
-    /// Up to the head, the instant up to which the inputs have been seen.
-    Head,
-}
 
 /// What a state is, as a tree: every node denotes a timeline, with an extent.
 ///
@@ -53,16 +22,16 @@ pub enum OpenEnd {
 ///
 /// | Variant | Active | Written |
 /// |---|---|---|
-/// | `State(key)` | wherever the timeline `key` is, as is | `up` |
-/// | `Between { start, end, open }` | from a point matching `start` until the next one matching `end` | `between(motion = "start", motion = "end")` |
-/// | `While { pattern, timeout }` | while the last sample of `pattern.key` matches (sample and hold), for at most `timeout` ticks after it if there is one | `while(count > 5)`, `while(count > 5, within 30)` |
+/// | `State(stream)` | wherever the timeline `stream` is, as is | `up` |
+/// | `Between { start, end }` | from a point matching `start` until the next one matching `end` | `between(motion = "start", motion = "end")` |
+/// | `While { pattern, timeout }` | while the last sample of `pattern.stream` matches (sample and hold), for at most `timeout` ticks after it if there is one | `while(count > 5)`, `while(count > 5, within 30)` |
 /// | `Occurs(pattern)` | on `[t, t + 1)` for each matching point | `occurs(door = "open")` |
 /// | `Not(f)` | where `f` is observed and not active | `¬f` |
 /// | `And(fs)` / `Or(fs)` | where all / any of the `fs` are | `f ∧ g`, `f ∨ g` |
 /// | `Shift { formula, alpha, beta }` | `formula` with every span `[s, e)` moved to `[s + alpha, e + beta)` | `f[alpha, beta]` |
 ///
 /// A threshold (`count > 5`) is `While`, a range ("between this and that") is
-/// `While` with [`Condition::Within`], and an edge stream is `Between`.
+/// `While` with [`Condition::Within`], and a stream of starts and ends is `Between`.
 /// Holding an event for `h` ticks is `Shift { Occurs(p), 0, h - 1 }`, which
 /// needs no variant of its own: [`hold`](Formula::hold) builds it, and holds
 /// that overlap or touch merge into one span like any other timeline.
@@ -76,26 +45,44 @@ pub enum OpenEnd {
 /// empty `And` is active everywhere while an empty `Or` is active nowhere, both
 /// observed everywhere. One difference: a `Shift` never fails. A bound at
 /// either end of the timestamp range stands for "without end" and stays put,
-/// as an extent's does, and any other bound saturates. An open span on the
-/// default extent reaches the end of time, so a formula shifting it must not
-/// overflow. The leaves are defined here.
+/// as an extent's does, and any other bound saturates. A span on the default
+/// extent may reach the end of time, so a formula shifting it must not
+/// overflow, and its result is closed, an open span included. The leaves are
+/// defined here.
 ///
-/// - **`State`** is the member's timeline, extent included.
-/// - **`Between`** reads two patterns, which may name one member or two. The
-///   formula is observed over the instants both members are, and it is
-///   evaluated on each run of that extent by itself, starting inactive. Points
-///   outside the extent are ignored. In the run, the points matching either
-///   pattern are walked in time order, ties in the order they were recorded,
-///   and when the members differ the points of `start` come before those of
-///   `end` at one instant. A point is read once: while inactive, a match of
-///   `start` opens a span, and while active, a match of `end` closes it
-///   there. A start while active and an end while inactive do nothing, so the
-///   formula is total and a malformed stream is no error. A span that would
-///   be empty, closed at its own start, lasts the one tick `[s, s + 1)`, and a
-///   start at `i64::MAX`, which has no room for a tick, opens nothing. A span
-///   still open at the end of the run stops where [`OpenEnd`] says.
+/// - **`State`** is the stream's timeline, extent included, open span
+///   included.
+/// - **`Between`** reads two patterns, which may name one stream or two. The
+///   formula is observed over the instants both streams are, starting
+///   inactive, and points outside that extent are ignored. The points matching
+///   either pattern are walked in time order, ties in the order they were
+///   recorded, and when the streams differ the points of `start` come before
+///   those of `end` at one instant. A point is read once: while inactive, a
+///   match of `start` opens a span, and while active, a match of `end` closes
+///   it there. A start while active and an end while inactive do nothing, so
+///   the formula is total and a malformed stream is no error. A span that
+///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
+///   A span runs from its start to its end across a gap in the extent too, as
+///   ending an open timeline does, known where the extent observed. A span
+///   that no end closes is open, "ongoing", and read as a start on a timeline
+///   is (see [open spans][open]): known active over the run of the extent
+///   holding its start, and unknown after it, the later runs included, since
+///   it may have ended in a gap. Over the extent of everything, the default,
+///   it is known at its start only. So [`State`](Self::State) over a timeline
+///   fed by starts and ends on the default extent, then given a bounded
+///   extent with [`with_observed`](TimeIntervalSequence::with_observed), is
+///   `Between` over the points that fed it, observed over the same extent.
+///   Only then: a start forgets the runs of the extent after its own, so a
+///   timeline fed over an extent with gaps set first, or narrowed afterwards
+///   as a [`StreamSystem`](crate::StreamSystem) narrows its streams, differs
+///   from `Between` after a later input: an end in a later run makes it read
+///   the gap before the end as active and the runs after the end as unknown,
+///   where `Between` reads them unknown and inactive. On the default extent
+///   a timeline knows only what its inputs say, the gaps between a span and
+///   the next start included, while `Between` reads the points as observed
+///   everywhere.
 /// - **`While`** holds the last sample: at `t` it is active when the last
-///   point of the member at or before `t`, within the same run of its extent,
+///   point of the stream at or before `t`, within the same run of its extent,
 ///   matches, and where several points share an instant the last recorded
 ///   one is the sample. Before the first point of a run the value is unknown,
 ///   so the formula is observed from there to the end of the run. With a
@@ -103,12 +90,70 @@ pub enum OpenEnd {
 ///   and the formula is unknown from `t + timeout` to the next sample, or to
 ///   the end of the run: a sensor that went silent says nothing about what
 ///   follows, so the instants after it are neither active nor inactive.
-/// - **`Occurs`** is observed wherever the member is, and active on the
+/// - **`Occurs`** is observed wherever the stream is, and active on the
 ///   instant of each matching point: a point says nothing about the instants
 ///   between points.
 ///
 /// The label of the timeline a formula evaluates to is the formula written
 /// out.
+///
+/// # Open spans
+///
+/// A result is open when its state is ongoing because an input's is: an open
+/// span means "active until an end that is not known yet", so the result is
+/// open exactly when, reading every open input as active for good past its
+/// extent, it is active for good, and it would not be without them. `Not`,
+/// `And` and `Or` follow [`complement`], [`intersection`] and [`union`]:
+///
+/// - `And` is open when every part is open or known active to the end of time,
+///   and at least one is open, from the latest instant they all hold from;
+/// - `Or` is open when a part is open and none is known active to the end of
+///   time, from the earliest instant a part was opened;
+/// - `Not` is closed: where the input is open, its complement is inactive up
+///   to the extent's end and unknown after, so nothing about it is ongoing.
+///
+/// A result is opened at the instant the list above gives, which may be later
+/// than the instants its inputs were opened at. Closing it keeps what the
+/// closed spans of its inputs give from that instant on; where that is not
+/// one block from it, the result is closed, as an end would cut it off. So an
+/// `Or` of an open `State` and a closed one with a span after the open instant,
+/// apart from the open span, is closed: a state still active reads as ended.
+/// `Between` is open when a start has no end, `Shift` closes its result, and
+/// `While` and `Occurs`, which read points, are closed.
+///
+/// Openness is decided operation by operation, from what each operand says,
+/// so formulas with the same spans and extent may differ in it. For one,
+/// `a ∨ (a ∨ b)` may be open where `a ∨ b` is closed. The closed spans of `a`
+/// after the instant `a ∨ b` opens at, not one block with it, close `a ∨ b`.
+/// The outer `Or`, open from the later instant `a` was opened at, finds one
+/// block from there in what the closed `a ∨ b` covers, and reads as one span
+/// with the block before it. Compare such results with
+/// [`covers_same`](TimeIntervalSequence::covers_same) and
+/// [`observed`](TimeIntervalSequence::observed) rather than `==`, which
+/// includes openness.
+///
+/// Do not end a derived timeline by hand. Closing it before its own open
+/// instant is refused although its inputs accept that end, and
+/// [`end_at`](TimeIntervalSequence::end_at) inside its extent makes the
+/// instants after the end known inactive, where evaluating again from the
+/// closed inputs says unknown. A [`StreamSystem`] never ends a derived stream:
+/// ends go to the recorded streams it reads.
+///
+/// Closing the open inputs with [`end_at(t)`](TimeIntervalSequence::end_at)
+/// then evaluating gives what evaluating then closing the result at `t` gives
+/// when the inputs agree on where they stop speaking: every open input
+/// observed with no gap from one common instant, before which every closed
+/// span starts and after which every span was opened, to one common end, and
+/// every closed input saying from that end on what it says to the end of
+/// time. For an `And` or `Or` of `State`s, closed at or after the common end,
+/// the timelines are equal; closed before it, inside the extents, the spans
+/// are, and what is known may differ, since an end makes the instants after it
+/// known inactive in the input and not always in the result. With `Not` over
+/// some of the `State`s, closed at or after the common end, the spans are
+/// still the same, but the closed result does not know what closing an input
+/// tells: that its complement is inactive from the common end to `t`. Under
+/// nested negations, as in `¬¬a`, even the spans differ: the complement of a
+/// complement is closed where `a` is open.
 ///
 /// # Step values
 ///
@@ -119,16 +164,14 @@ pub enum OpenEnd {
 /// a sensor that may go silent: its last sample stops holding after that many
 /// ticks and what follows is unknown, not a value. [`Events::Changes`] is the
 /// canonical form of a step, the points with each repeat dropped, for a host
-/// that stores or streams only the changes. A live stream system decides a
-/// sample's hold once the frontier passes either its next sample or its
-/// timeout, so `While` has no lag with or without one.
+/// that stores or streams only the changes.
 ///
 /// ```
 /// use chronoloom::stream_system::StreamSystem;
 /// use chronoloom::{Condition, Formula, Pattern, Processor};
 /// use chronoloom::{TimePointEvent, TimePointSequence};
 ///
-/// let mut room = StreamSystem::new();
+/// let mut room = StreamSystem::batch();
 /// room.insert_stream("count", TimePointSequence::from_events("count", vec![
 ///     TimePointEvent::new(0, 2_i64),
 ///     TimePointEvent::new(10, 9),
@@ -137,7 +180,7 @@ pub enum OpenEnd {
 ///
 /// // Busy while the last count is above five, for at most 30 ticks after it.
 /// let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-/// let busy = Processor::new("busy", busy).evaluate(&room)?;
+/// let busy = Processor::new("busy", "busy", busy).evaluate(&room)?;
 /// let busy = busy.as_time_interval().unwrap();
 ///
 /// assert_eq!(busy[0].bounds(), (10, 40));
@@ -151,9 +194,11 @@ pub enum OpenEnd {
 ///
 /// [`conjunctive_normal_form`] rewrites a formula as an `And` of `Or`s of
 /// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
-/// the same timeline, extent included. It pushes every `Not` inward and
-/// distributes `Or` over `And`, which three-valued logic allows because it is
-/// Kleene's: its "and" and "or" are distributive and `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// the same spans and extent; whether it is open may differ, since openness
+/// is decided operation by operation (see open spans above). It pushes every
+/// `Not` inward and distributes `Or` over `And`, which three-valued logic
+/// allows because it is Kleene's: its "and" and "or" are distributive and
+/// `¬(a ∧ b)` is `¬a ∨ ¬b`.
 /// A `Shift` is an atom, since a complement does not commute with it, but the
 /// formula inside it is normalized too. This is one more way to write a state,
 /// not a separate mechanism.
@@ -177,6 +222,7 @@ pub enum OpenEnd {
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`conjunctive_normal_form`]: Formula::conjunctive_normal_form
 /// [`intersection`]: TimeIntervalSequence::intersection
+/// [open]: TimeIntervalSequence#an-open-last-span
 /// [`transform`]: TimeIntervalSequence::transform
 /// [`union`]: TimeIntervalSequence::union
 #[derive(Debug, Clone, PartialEq)]
@@ -184,19 +230,16 @@ pub enum OpenEnd {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Formula {
-    /// A timeline member, as it is.
-    State(Key),
+    /// A timeline stream, as it is.
+    State(StreamId),
     /// Active from a point matching `start` until the next one matching `end`.
     Between {
         /// The points that open a span.
         start: Pattern,
         /// The points that close it.
         end: Pattern,
-        /// Where a span with no end stops.
-        #[cfg_attr(feature = "serde", serde(default))]
-        open: OpenEnd,
     },
-    /// Active while the last sample of the pattern's member matches, and for
+    /// Active while the last sample of the pattern's stream matches, and for
     /// at most `timeout` ticks after it if there is a timeout.
     While {
         /// The points that are samples.
@@ -228,44 +271,37 @@ pub enum Formula {
 }
 
 impl Formula {
-    /// Every key the formula reads, with repeats, in the order the tree is
+    /// Every stream the formula reads, with repeats, in the order the tree is
     /// walked.
-    pub(super) fn read_keys<'a>(&'a self, keys: &mut Vec<&'a Key>) {
+    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
         match self {
-            Self::State(key) => keys.push(key),
-            Self::Between { start, end, .. } => keys.extend([&start.key, &end.key]),
-            Self::While { pattern, .. } | Self::Occurs(pattern) => keys.push(&pattern.key),
-            Self::Not(inner) => inner.read_keys(keys),
+            Self::State(stream) => streams.push(stream),
+            Self::Between { start, end } => streams.extend([&start.stream, &end.stream]),
+            Self::While { pattern, .. } | Self::Occurs(pattern) => streams.push(&pattern.stream),
+            Self::Not(inner) => inner.read_streams(streams),
             Self::And(formulas) | Self::Or(formulas) => {
                 for formula in formulas {
-                    formula.read_keys(keys);
+                    formula.read_streams(streams);
                 }
             }
-            Self::Shift { formula, .. } => formula.read_keys(keys),
+            Self::Shift { formula, .. } => formula.read_streams(streams),
         }
     }
 
-    /// The timeline member under `key`, as it is.
+    /// The timeline `stream`, as it is.
     #[must_use]
-    pub fn state(key: impl Into<Key>) -> Self {
-        Self::State(key.into())
+    pub fn state(stream: impl Into<StreamId>) -> Self {
+        Self::State(stream.into())
     }
 
     /// Active from a point matching `start` until the next one matching `end`,
-    /// with a span that has no end stopping at the end of the extent.
+    /// with a span that no end closes open.
     #[must_use]
     pub const fn between(start: Pattern, end: Pattern) -> Self {
-        Self::between_with(start, end, OpenEnd::Extent)
+        Self::Between { start, end }
     }
 
-    /// [`between`](Formula::between) with a say in where a span with no end
-    /// stops.
-    #[must_use]
-    pub const fn between_with(start: Pattern, end: Pattern, open: OpenEnd) -> Self {
-        Self::Between { start, end, open }
-    }
-
-    /// Active while the last sample of the pattern's member matches.
+    /// Active while the last sample of the pattern's stream matches.
     #[must_use]
     pub const fn while_matching(pattern: Pattern) -> Self {
         Self::While {
@@ -306,9 +342,8 @@ impl Formula {
     ///
     /// This is `Shift { Occurs(pattern), 0, ticks - 1 }` and no variant of its
     /// own, so it is three-valued like any shift: an instant is known when it
-    /// is active, or when the `ticks` instants up to it were all observed. It
-    /// lags the member by nothing when run online, and `hold(pattern, 1)` is
-    /// `Occurs`.
+    /// is active, or when the `ticks` instants up to it were all observed.
+    /// `hold(pattern, 1)` is `Occurs`.
     /// A hold that would reach past the last timestamp saturates there.
     ///
     /// # Panics
@@ -359,8 +394,8 @@ impl Formula {
         }
     }
 
-    /// An `And` of `Or`s of literals that denotes the same timeline as this
-    /// formula, extent included.
+    /// An `And` of `Or`s of literals that denotes the same spans and extent as
+    /// this formula; whether it is open may differ.
     ///
     /// A literal is a leaf (`State`, `Between`, `While`, `Occurs`) or a
     /// `Shift`, plain or under one `Not`. The result is always an `And`, of one
@@ -468,17 +503,8 @@ impl fmt::Display for Formula {
     /// leaving them out would change what it means.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::State(key) => write!(f, "{key}"),
-            Self::Between {
-                start,
-                end,
-                open: OpenEnd::Extent,
-            } => write!(f, "between({start}, {end})"),
-            Self::Between {
-                start,
-                end,
-                open: OpenEnd::Head,
-            } => write!(f, "between({start}, {end}, open until head)"),
+            Self::State(stream) => write!(f, "{stream}"),
+            Self::Between { start, end } => write!(f, "between({start}, {end})"),
             Self::While {
                 pattern,
                 timeout: None,

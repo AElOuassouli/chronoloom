@@ -7,12 +7,16 @@ use crate::sequences::extent::Extent;
 use self::normalization::{normalize, span_ticks, OVERFLOW};
 
 mod accessors;
+mod input;
 mod mutation;
 pub(crate) mod normalization;
+mod ongoing;
 pub(crate) mod operations;
 mod slice;
 mod traits;
 mod transform;
+
+pub(crate) use self::input::{sort_inputs, TimelineInput};
 
 /// The spans during which one state was active, in canonical form.
 ///
@@ -27,7 +31,9 @@ mod transform;
 ///
 /// Normalization means a sequence records *which instants are covered*, not
 /// which spans were inserted. Two timelines of the same state are equal exactly
-/// when they cover the same instants, however they were built, and [`len`]
+/// when they cover the same instants over the same extent, and are open from
+/// the same instant or both closed, however they were built ([`covers_same`]
+/// asks about the coverage alone), and [`len`]
 /// counts the spans that remain after merging rather than the number inserted.
 ///
 /// ```
@@ -45,6 +51,92 @@ mod transform;
 /// assert_eq!(piecemeal.len(), 1);
 /// assert_eq!(piecemeal, whole);
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
+/// ```
+///
+/// # An open last span
+///
+/// The state may still be active: [`start_at`] opens a span that has started
+/// and not ended yet, whose end is *unknown*, the "until changed" of temporal
+/// databases. Openness belongs to the timeline, not to a span: a
+/// [`TimeIntervalEvent`] always has both bounds, and one that ends at
+/// [`Timestamp::MAX`] is an ordinary span covered until the end of time.
+///
+/// The open span is known only where the timeline was [`observed`], and
+/// only up to a gap: it covers the run of the extent holding the instant it
+/// was opened, from that instant on, and the instants after that run are
+/// unknown, since it may have ended in the gap. A start leaves the later runs
+/// out of the extent, and so do [`with_observed`] and loading a saved
+/// timeline. The extent of everything, the default, is no claim about the
+/// future: a start, or [`with_observed`] on an open timeline, cuts it at the
+/// open instant, so the open span is known there only. Its stored part ends
+/// where that run does, and growing the run with an [`insert`] extends it;
+/// narrowing the extent with [`observe`] or [`slice`] cuts it, and it stays
+/// open, covering only the first run of the extent reaching past its open
+/// instant when the narrowing splits it. [`end_at`] closes it at the instant given,
+/// even one past the extent, which grows the extent to that end: starting at
+/// `s` then ending at `e` covers what inserting `[s, e)` covers, with the
+/// same extent when the start left nothing unknown. [`active_duration`]
+/// counts the open span up to the end of its run.
+///
+/// Only the last span may be open. [`insert`] refuses a span ending after the
+/// instant the open span was opened, whether the start came in an earlier
+/// call or update or in the same update; a span ending at or before it is
+/// accepted, and merges into the open span when it touches it. A start at the end of
+/// the last span re-opens it: the two read as one span, but [`end_at`] refuses
+/// an end at or before the start, so the span recorded before is never cut.
+/// A closed span reaching [`Timestamp::MAX`] is not open.
+///
+/// The set operations carry openness through: their result is open when it is
+/// ongoing because an operand is, reading an open operand as active until an
+/// end not known yet and a closed one by what its extent says of the end of
+/// time, known up to it or unknown. A [`union`] is open when an operand is
+/// open and neither is known active to the end of time, since the instant the
+/// earliest open operand was opened. An [`intersection`] is open when both
+/// operands are open, or one is open and the other known active to the end of
+/// time, since the later of the instants they hold from. A [`difference`] is
+/// open when this timeline is open and `other` known inactive to the end of
+/// time, and a [`symmetric_difference`] when one operand is open and the other
+/// known inactive to the end of time. [`complement`] and [`transform`] give a
+/// closed timeline: the complement of an open span is inactive until an end
+/// not known yet, then unknown, which no open span says.
+///
+/// The derived open span is opened at that instant, which may be later than
+/// the instants its operands were opened at: it cannot be closed before its
+/// own start, although an operand can. What the operands record whatever the
+/// end, their closed spans and what they recorded across their open
+/// instants, is what the result records from its open instant on, so
+/// closing it keeps it. That is one block from the open instant at most: when
+/// it is more, a span apart from the open one that an end would cut off, the
+/// result is closed. Openness is decided by each operation from its operands,
+/// so two expressions with the same spans and extent may differ in it:
+/// `a.union(&a.union(&b))` may be open where `a.union(&b)` is closed.
+/// [`slice`], [`observe`], [`with_observed`] and loading a saved timeline keep
+/// an open span open; every other operation on closed timelines gives a closed
+/// one.
+///
+/// ```
+/// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
+/// use chronoloom::sequences::{Extent, TimeIntervalSequence};
+///
+/// let mut up = TimeIntervalSequence::new("up")
+///     .with_observed(Extent::from_spans(vec![TimeIntervalEvent::span(0, 100)?]));
+/// up.start_at(10)?;
+///
+/// // Known active up to the extent's end, unknown after it.
+/// assert!(up.is_open());
+/// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 100)));
+/// assert!(!up.is_observed(150));
+///
+/// assert_eq!(
+///     up.insert(TimeIntervalEvent::span(20, 30)?),
+///     Err(IntervalError::AfterOpenSpan { open: 10, start: 20 }),
+/// );
+///
+/// // Ending past the extent closes the span there and grows the extent.
+/// up.end_at(120)?;
+/// assert!(!up.is_open());
+/// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 120)));
+/// # Ok::<(), IntervalError>(())
 /// ```
 ///
 /// # What the timeline describes
@@ -143,12 +235,22 @@ mod transform;
 /// will not rebuild it from the original.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
+/// [`end_at`]: TimeIntervalSequence::end_at
+/// [`observe`]: TimeIntervalSequence::observe
+/// [`start_at`]: TimeIntervalSequence::start_at
+/// [`with_observed`]: TimeIntervalSequence::with_observed
 /// [`attribute`]: TimeIntervalSequence::attribute
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
+/// [`difference`]: TimeIntervalSequence::difference
+/// [`intersection`]: TimeIntervalSequence::intersection
+/// [`symmetric_difference`]: TimeIntervalSequence::symmetric_difference
+/// [`union`]: TimeIntervalSequence::union
+/// [`insert`]: TimeIntervalSequence::insert
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
 /// [`len`]: TimeIntervalSequence::len
+/// [`slice`]: TimeIntervalSequence::slice
 /// [`transform`]: TimeIntervalSequence::transform
 /// [`transformation`]: TimeIntervalSequence::transformation
 #[derive(Debug, Clone)]
@@ -171,6 +273,42 @@ pub struct TimeIntervalSequence {
     /// The instants this was observed over. `spans` always lies inside it:
     /// whatever sets the extent clips the spans, and inserting past it grows it.
     observed: Extent,
+    /// The open last span, `None` when every span is closed.
+    open: Option<OpenSpan>,
+}
+
+/// The open last span of a timeline.
+///
+/// Its `start` is the start of the span holding it: a span touching or
+/// overlapping it from before has merged into it, so reading the timeline
+/// sees one span. Its `since` is the instant it was (re-)opened, which no merge
+/// moves, so an end before it is refused rather than cutting into the spans
+/// recorded before. The spans from `since` on are exactly the observed
+/// instants from it on.
+///
+/// A saved or derived timeline may know the state active over
+/// `[since, recorded_until)` whatever the end: an end before `recorded_until`
+/// keeps that part. It lies inside the extent, and is empty,
+/// `recorded_until == since`, otherwise. [`insert`] never adds to it, since it
+/// refuses a span reaching past `since`.
+///
+/// [`insert`]: TimeIntervalSequence::insert
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OpenSpan {
+    start: Timestamp,
+    since: Timestamp,
+    recorded_until: Timestamp,
+}
+
+impl OpenSpan {
+    /// A span opened at `at`, holding nothing recorded yet.
+    const fn at(at: Timestamp) -> Self {
+        Self {
+            start: at,
+            since: at,
+            recorded_until: at,
+        }
+    }
 }
 
 impl TimeIntervalSequence {
@@ -183,6 +321,7 @@ impl TimeIntervalSequence {
             attribute: Attribute::name(attribute),
             transformation: (0, 0),
             observed: Extent::everything(),
+            open: None,
         }
     }
 
@@ -201,7 +340,8 @@ impl TimeIntervalSequence {
         )
     }
 
-    /// Wrap spans that are already in canonical form, under a description.
+    /// Wrap spans that are already in canonical form, under a description, as
+    /// a closed timeline.
     ///
     /// Crate-private and unchecked: the caller must have produced them sorted,
     /// disjoint, and non-touching. Every use here either folds through
@@ -228,6 +368,7 @@ impl TimeIntervalSequence {
             attribute,
             transformation,
             observed,
+            open: None,
         }
     }
 }

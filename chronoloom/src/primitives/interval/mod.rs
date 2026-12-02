@@ -14,6 +14,11 @@ pub use self::errors::IntervalError;
 /// non-empty: [`new`] rejects anything where `end` is not strictly after
 /// `start`.
 ///
+/// A span always has both bounds. A span that reaches [`Timestamp::MAX`] is
+/// an ordinary closed span, covered until the end of time; a state that has
+/// started and not ended yet is not a span on its own but the open last span of
+/// a [`TimeIntervalSequence`], which holds the openness.
+///
 /// The payload is generic and unconstrained, so an interval can carry a label,
 /// a measurement, a collection, or nothing at all — see [`span`] for the
 /// valueless case.
@@ -55,6 +60,7 @@ pub use self::errors::IntervalError;
 ///
 /// [`new`]: TimeIntervalEvent::new
 /// [`span`]: TimeIntervalEvent::span
+/// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)]
 pub struct TimeIntervalEvent<T> {

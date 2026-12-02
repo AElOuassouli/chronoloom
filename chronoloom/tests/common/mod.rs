@@ -11,13 +11,17 @@ use std::collections::BTreeSet;
 
 use chronoloom::{TimeIntervalEvent, TimePointEvent};
 
+mod between;
 mod knowledge;
 mod random;
+mod time_order;
 
-pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth};
+pub use between::between_states;
+pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END, CHECK_START};
 pub use random::{
     bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
 };
+pub use time_order::spans_in_time_order;
 
 /// Up to `count` random point events inside the domain, in no particular
 /// order, each carrying the order it was drawn in so ties can be told apart.

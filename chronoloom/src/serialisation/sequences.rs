@@ -1,15 +1,14 @@
 //! The two shapes of sequence, as a document of their own and as the body of a
-//! member of a system.
+//! stream of a system.
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use crate::processing::Edge;
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 
-use super::{spans, Document, Format};
+use super::{Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
 #[derive(Deserialize)]
@@ -40,26 +39,12 @@ impl<'a, T> PointsBodyRef<'a, T> {
 
 impl<T> PointsBody<T> {
     /// The sequence, with its events sorted and checked against the extent.
-    ///
-    /// A live member passes its `frontier`: its extent must stop there, and
-    /// only its data before the frontier is checked against the extent.
-    pub(super) fn build(self, frontier: Option<Timestamp>) -> Result<TimePointSequence<T>, String> {
-        let allowed = data_extent(&self.observed, frontier)?;
-        self.assemble(&allowed, |_| false)
-    }
-
-    /// The sequence, its events sorted; `lenient` says which values may lie
-    /// outside the extent.
-    fn assemble(
-        self,
-        allowed: &Extent,
-        lenient: impl Fn(&T) -> bool,
-    ) -> Result<TimePointSequence<T>, String> {
+    pub(super) fn build(self) -> Result<TimePointSequence<T>, String> {
         let mut events = self.events;
         events.sort_by_key(TimePointEvent::timestamp);
         if let Some(event) = events.iter().find(|event| {
             let at = event.timestamp();
-            at != Timestamp::MAX && !allowed.contains(at) && !lenient(event.value())
+            at != Timestamp::MAX && !self.observed.contains(at)
         }) {
             return Err(format!(
                 "the event at {} lies outside the extent the sequence was observed over",
@@ -75,16 +60,6 @@ impl<T> PointsBody<T> {
     }
 }
 
-impl<T: 'static> PointsBody<T> {
-    /// The sequence of a derived stream a live system holds: the `end` edge of
-    /// a span may lie where nothing was observed, at the end of a run of the
-    /// extent or past it.
-    pub(super) fn build_held(self) -> Result<TimePointSequence<T>, String> {
-        let allowed = data_extent(&self.observed, None)?;
-        self.assemble(&allowed, is_end)
-    }
-}
-
 /// The body of a timeline, with the document's own fields.
 #[derive(Deserialize)]
 pub(super) struct IntervalsBody {
@@ -93,8 +68,8 @@ pub(super) struct IntervalsBody {
     transformation: (Timestamp, Timestamp),
     #[serde(default)]
     observed: Extent,
-    #[serde(with = "spans")]
-    spans: Vec<TimeIntervalEvent<()>>,
+    /// `[start, end]` pairs, the end `null` for the open span.
+    spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
 /// A timeline borrowed for writing.
@@ -103,8 +78,7 @@ pub(super) struct IntervalsBodyRef<'a> {
     attribute: &'a Attribute,
     transformation: (Timestamp, Timestamp),
     observed: &'a Extent,
-    #[serde(with = "spans")]
-    spans: &'a [TimeIntervalEvent<()>],
+    spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
 impl<'a> IntervalsBodyRef<'a> {
@@ -113,23 +87,64 @@ impl<'a> IntervalsBodyRef<'a> {
             attribute: timeline.attribute(),
             transformation: timeline.transformation(),
             observed: timeline.observed(),
-            spans: timeline.as_slice(),
+            spans: written_spans(timeline),
         }
     }
 }
 
+/// The spans of `timeline` as they are written: the closed ones with their
+/// ends, then the open span, if any, from the instant it was (re-)opened with
+/// the end `null` in place of its stored parts, which loading rebuilds from the
+/// extent.
+///
+/// The closed spans are cut at that instant, and what was recorded across it
+/// is written as a closed span starting there, which loading reads back as
+/// recorded.
+fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Timestamp>)> {
+    let open = timeline.open_since();
+    let mut spans: Vec<(Timestamp, Option<Timestamp>)> = timeline
+        .iter()
+        .take_while(|span| open.is_none_or(|(since, _)| span.start() < since))
+        .map(|span| {
+            let end = open.map_or(span.end(), |(since, _)| span.end().min(since));
+            (span.start(), Some(end))
+        })
+        .collect();
+    if let Some((since, recorded_until)) = open {
+        if recorded_until > since {
+            spans.push((since, Some(recorded_until)));
+        }
+        spans.push((since, None));
+    }
+    spans
+}
+
 impl IntervalsBody {
     /// The timeline, with its spans normalized and checked against the extent.
-    pub(super) fn build(self, frontier: Option<Timestamp>) -> Result<TimeIntervalSequence, String> {
-        let allowed = data_extent(&self.observed, frontier)?;
-        self.assemble(&allowed)
-    }
+    ///
+    /// A span with the end `null` is the open span, opened at its start; with
+    /// several, the earliest is. A closed span holding that start is recorded
+    /// across it; the other spans after it are absorbed into the open span.
+    pub(super) fn build(self) -> Result<TimeIntervalSequence, String> {
+        let mut open_start: Option<Timestamp> = None;
+        let mut closed = Vec::with_capacity(self.spans.len());
+        for (start, end) in self.spans {
+            match end {
+                Some(end) => closed
+                    .push(TimeIntervalEvent::span(start, end).map_err(|error| error.to_string())?),
+                None if start == Timestamp::MAX => {
+                    return Err(format!(
+                        "the open span cannot start at ({start}), the end of time"
+                    ));
+                }
+                None => open_start = Some(open_start.map_or(start, |open| open.min(start))),
+            }
+        }
 
-    fn assemble(self, allowed: &Extent) -> Result<TimeIntervalSequence, String> {
-        let spans = normalize(self.spans);
+        let spans = normalize(closed);
         if let Some(span) = spans
             .iter()
-            .find(|span| !allowed.covers(span.start(), span.end()))
+            .find(|span| !self.observed.covers(span.start(), span.end()))
         {
             return Err(format!(
                 "the span [{}, {}) lies outside the extent the sequence was observed over",
@@ -138,35 +153,17 @@ impl IntervalsBody {
             ));
         }
 
-        Ok(TimeIntervalSequence::from_parts(
+        let mut timeline = TimeIntervalSequence::from_parts(
             self.attribute,
             self.transformation,
             spans,
             self.observed,
-        ))
+        );
+        if let Some(start) = open_start {
+            timeline.reopen(start);
+        }
+        Ok(timeline)
     }
-}
-
-/// The instants the data must lie inside.
-///
-/// For a live member, what is recorded at or past its frontier is not final and
-/// lies outside the extent, so the data may reach anywhere from the frontier on;
-/// before it, the data lies inside the extent as for any sequence. Its extent
-/// must stop at the frontier.
-fn data_extent(observed: &Extent, frontier: Option<Timestamp>) -> Result<Extent, String> {
-    let mut allowed = observed.clone();
-    let Some(frontier) = frontier else {
-        return Ok(allowed);
-    };
-
-    if observed.as_slice().iter().any(|run| run.end() > frontier) {
-        return Err(format!(
-            "the extent reaches past the frontier {frontier}, where a live member stops observing"
-        ));
-    }
-
-    allowed.grow(Extent::of_range(&(frontier..)).as_slice());
-    Ok(allowed)
 }
 
 impl<T: Serialize> Serialize for TimePointSequence<T> {
@@ -188,7 +185,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for TimePointSequence<T> {
             body,
         } = Document::<PointsBody<T>>::deserialize(deserializer)?;
 
-        body.build(None).map_err(de::Error::custom)
+        body.build().map_err(de::Error::custom)
     }
 }
 
@@ -210,13 +207,6 @@ impl<'de> Deserialize<'de> for TimeIntervalSequence {
             body,
         } = Document::<IntervalsBody>::deserialize(deserializer)?;
 
-        body.build(None).map_err(de::Error::custom)
+        body.build().map_err(de::Error::custom)
     }
-}
-
-/// Whether the value is the `end` edge of a span.
-fn is_end<T: 'static>(value: &T) -> bool {
-    (value as &dyn core::any::Any)
-        .downcast_ref::<Edge>()
-        .is_some_and(|edge| *edge == Edge::End)
 }

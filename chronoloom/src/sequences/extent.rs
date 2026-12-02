@@ -21,9 +21,7 @@ use super::interval::operations::{intersection_spans, union_spans};
 /// It starts as [`Extent::everything`], so a sequence that never mentions its
 /// extent behaves as though nothing is unknown. The instant [`i64::MAX`] is
 /// outside it, since the spans are half-open, and a point event stamped there
-/// is kept although no extent covers it, and so is the end edge that
-/// [`Events::Edges`] puts on the exclusive end of a span reaching the end of
-/// the extent.
+/// is kept although no extent covers it.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -44,7 +42,10 @@ use super::interval::operations::{intersection_spans, union_spans};
 /// A sequence never holds data outside its extent. `with_observed` sets the
 /// extent and cuts the data to it, spans clipped and points dropped, while
 /// inserting an event outside it **grows** the extent to cover it, because an
-/// event is evidence that its instant was observed.
+/// event is evidence that its instant was observed. The open span of a
+/// timeline is no exception: a start grows the extent by its own instant only,
+/// and the open span is stored up to the extent's end, unknown after it, until
+/// an end closes it and grows the extent to the closed span.
 ///
 /// # Three-valued operations
 ///
@@ -71,7 +72,6 @@ use super::interval::operations::{intersection_spans, union_spans};
 /// `i64::MIN` and `i64::MAX` stay where they are when an extent is shifted, so
 /// an extent of everything stays everything.
 ///
-/// [`Events::Edges`]: crate::processing::Events::Edges
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 /// [`TimePointSequence`]: crate::sequences::TimePointSequence
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-//! A [`Processor`] as a document: its output key, its declared inputs in key
+//! A [`Processor`] as a document: its id, its output id, its declared inputs in id
 //! order, and its formula.
 
 use std::collections::BTreeSet;
@@ -6,20 +6,21 @@ use std::collections::BTreeSet;
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::processing::{Input, Recipe};
-use crate::processor::Processor;
-use crate::store::Key;
+use crate::processor::{Processor, ProcessorId};
+use crate::store::StreamId;
 
 use super::{Document, Format};
 
 #[derive(Serialize)]
 struct InputRef<'a> {
-    key: &'a Key,
+    stream: &'a StreamId,
     input: &'a Input,
 }
 
 #[derive(Serialize)]
 pub(super) struct ProcessorBodyRef<'a> {
-    output: &'a Key,
+    id: &'a ProcessorId,
+    output: &'a StreamId,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     inputs: Vec<InputRef<'a>>,
     formula: &'a Recipe,
@@ -27,13 +28,14 @@ pub(super) struct ProcessorBodyRef<'a> {
 
 #[derive(Deserialize)]
 struct InputBody {
-    key: Key,
+    stream: StreamId,
     input: Input,
 }
 
 #[derive(Deserialize)]
 pub(super) struct ProcessorBody {
-    output: Key,
+    id: ProcessorId,
+    output: StreamId,
     #[serde(default)]
     inputs: Vec<InputBody>,
     formula: Recipe,
@@ -42,11 +44,12 @@ pub(super) struct ProcessorBody {
 impl<'a> ProcessorBodyRef<'a> {
     pub(super) fn of(processor: &'a Processor) -> Self {
         Self {
+            id: processor.id(),
             output: processor.output(),
             inputs: processor
                 .declared_inputs()
                 .iter()
-                .map(|(key, input)| InputRef { key, input })
+                .map(|(stream, input)| InputRef { stream, input })
                 .collect(),
             formula: processor.recipe(),
         }
@@ -57,14 +60,14 @@ impl ProcessorBody {
     /// The processor, checked as [`Processor::check`] does.
     pub(super) fn build(self) -> Result<Processor, String> {
         let mut declared = BTreeSet::new();
-        let mut processor = Processor::new(self.output, self.formula);
-        for InputBody { key, input } in self.inputs {
-            if !declared.insert(key.clone()) {
+        let mut processor = Processor::new(self.id, self.output, self.formula);
+        for InputBody { stream, input } in self.inputs {
+            if !declared.insert(stream.clone()) {
                 return Err(format!(
-                    "the input `{key}` is declared twice in the processor"
+                    "the input `{stream}` is declared twice in the processor"
                 ));
             }
-            processor = processor.with_input(key, input);
+            processor = processor.with_input(stream, input);
         }
         processor.check().map_err(|error| error.to_string())?;
 

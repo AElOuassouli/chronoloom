@@ -24,8 +24,8 @@
 //! assert_eq!(order, [10, 30]);
 //!
 //! let mut uptime = TimeIntervalSequence::new("uptime");
-//! uptime.insert(TimeIntervalEvent::span(0, 10)?);
-//! uptime.insert(TimeIntervalEvent::span(5, 20)?);
+//! uptime.insert(TimeIntervalEvent::span(0, 10)?)?;
+//! uptime.insert(TimeIntervalEvent::span(5, 20)?)?;
 //!
 //! // The two spans overlapped, so the timeline holds one.
 //! assert_eq!(uptime.len(), 1);

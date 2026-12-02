@@ -2,9 +2,9 @@
 
 use core::fmt;
 
-use crate::primitives::Timestamp;
 use crate::processing::ProcessError;
-use crate::store::{Key, RecordError};
+use crate::processor::ProcessorId;
+use crate::store::{RecordError, StreamId};
 
 /// Why a change to a [`StreamSystem`] was refused. Nothing changed in any
 /// case.
@@ -17,52 +17,47 @@ pub enum UpdateError {
     Record(RecordError),
     /// Evaluating a processor failed.
     Process {
-        /// The output key of the processor.
-        processor: Key,
+        /// The id of the processor.
+        processor: ProcessorId,
         /// What went wrong.
         error: ProcessError,
     },
-    /// The key belongs to a derived stream, which is read-only.
+    /// The stream is a derived stream, which is read-only.
     Derived {
-        /// The key of the derived stream.
-        key: Key,
+        /// The id of the derived stream.
+        stream: StreamId,
     },
-    /// The key is already a stream, a derived stream or a processor's output.
+    /// The id is already a stream, a derived stream or a processor's output.
     Taken {
-        /// The key in use.
-        key: Key,
+        /// The id in use.
+        stream: StreamId,
     },
-    /// The key is read by a processor, so it cannot be removed.
+    /// The system already holds a processor with the id.
+    ProcessorTaken {
+        /// The id in use.
+        id: ProcessorId,
+    },
+    /// Another processor has the same formula, so its derived stream already
+    /// has the label: labels of derived streams are unique. Two formulas that
+    /// read the same when written out are the same label, such as `occurs` of
+    /// one pattern over `i64` and over `f64` values.
+    LabelTaken {
+        /// The label, the formula written out.
+        label: String,
+        /// The id of the processor whose derived stream has it.
+        by: ProcessorId,
+    },
+    /// The stream is read by a processor, so it cannot be removed.
     Read {
-        /// The key that is read.
-        key: Key,
-        /// The output key of a processor that reads it.
-        by: Key,
+        /// The stream that is read.
+        stream: StreamId,
+        /// The id of a processor that reads it.
+        by: ProcessorId,
     },
-    /// No processor produces the key.
+    /// The system holds no processor with the id.
     UnknownProcessor {
-        /// The key asked for.
-        key: Key,
-    },
-    /// The update carries watermarks, which only a live system moves
-    /// frontiers with. A batch system has no frontier, so this signals a
-    /// mistake.
-    Watermark,
-    /// A point or span of a live system starts before the frontier of its
-    /// stream, where everything is final already.
-    Late {
-        /// The key of the stream.
-        key: Key,
-        /// The instant the event starts at.
-        at: Timestamp,
-        /// The frontier of the stream.
-        frontier: Timestamp,
-    },
-    /// A live system does not run transforms: a processor that rewrites a
-    /// stream it reads.
-    LiveTransform {
-        /// The output key of the processor, the stream it would rewrite.
-        key: Key,
+        /// The id asked for.
+        id: ProcessorId,
     },
 }
 
@@ -71,24 +66,21 @@ impl fmt::Display for UpdateError {
         match self {
             Self::Record(error) => write!(f, "{error}"),
             Self::Process { processor, error } => {
-                write!(f, "the processor of `{processor}` failed: {error}")
+                write!(f, "the processor `{processor}` failed: {error}")
             }
-            Self::Derived { key } => {
-                write!(f, "`{key}` is a derived stream, which is read-only")
+            Self::Derived { stream } => {
+                write!(f, "`{stream}` is a derived stream, which is read-only")
             }
-            Self::Taken { key } => write!(f, "`{key}` is already in use in the system"),
-            Self::Read { key, by } => {
-                write!(f, "`{key}` is read by the processor of `{by}`")
+            Self::Taken { stream } => write!(f, "`{stream}` is already in use in the system"),
+            Self::ProcessorTaken { id } => {
+                write!(f, "the system already holds a processor `{id}`")
             }
-            Self::UnknownProcessor { key } => write!(f, "no processor produces `{key}`"),
-            Self::Watermark => write!(f, "a batch system has no frontier to move"),
-            Self::Late { key, at, frontier } => write!(
+            Self::LabelTaken { label, by } => write!(
                 f,
-                "an event of `{key}` starts at {at}, before its frontier {frontier}"
+                "the derived stream of the processor `{by}` already has the label `{label}`"
             ),
-            Self::LiveTransform { key } => {
-                write!(f, "a live system does not transform the stream `{key}`")
-            }
+            Self::Read { stream, by } => write!(f, "`{stream}` is read by the processor `{by}`"),
+            Self::UnknownProcessor { id } => write!(f, "the system holds no processor `{id}`"),
         }
     }
 }

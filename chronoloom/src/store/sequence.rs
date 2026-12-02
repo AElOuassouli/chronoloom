@@ -1,4 +1,4 @@
-//! One member of a system: either shape of sequence.
+//! One stream of a system: either shape of sequence.
 
 use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
@@ -10,7 +10,7 @@ use super::erased::{AnyPointSequence, PointValue};
 ///
 /// Anything that converts into one can be inserted into a stream system directly, so
 /// this is mostly met when reading one back: matching on it says which
-/// shape a member is.
+/// shape a stream is.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -47,6 +47,15 @@ impl Sequence {
         match self {
             Self::TimePoint(points) => points.attribute().clone(),
             Self::TimeInterval(timeline) => timeline.folded_attribute(),
+        }
+    }
+
+    /// Replace the attribute with `label`, keeping the data. A timeline's
+    /// transformation is reset.
+    pub(crate) fn set_label(&mut self, label: String) {
+        match self {
+            Self::TimePoint(points) => points.set_attribute(label),
+            Self::TimeInterval(timeline) => timeline.set_attribute(label),
         }
     }
 
@@ -88,8 +97,18 @@ impl Sequence {
 
     /// The point sequence, if this is one and its events carry values of type
     /// `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no point sequence
+    /// can carry does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{Sequence, TimePointSequence};
+    ///
+    /// let sequence = Sequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.as_time_point::<u8>();
+    /// ```
     #[must_use]
-    pub fn as_time_point<T: 'static>(&self) -> Option<&TimePointSequence<T>> {
+    pub fn as_time_point<T: PointValue>(&self) -> Option<&TimePointSequence<T>> {
         match self {
             Self::TimePoint(points) => points.downcast_ref(),
             Self::TimeInterval(_) => None,

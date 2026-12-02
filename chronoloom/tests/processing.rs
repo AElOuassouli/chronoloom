@@ -2,20 +2,23 @@
 //! against literal expectations and, for the three leaves that read points,
 //! against definitions stated one instant at a time over random inputs.
 
+#[path = "common/between.rs"]
+mod between;
 #[path = "common/random.rs"]
 mod common;
 #[path = "common/update.rs"]
 mod update;
 
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Key, Kind, OpenEnd, Pattern, ProcessError, Processor,
-    Recipe, StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Condition, Events, Extent, Formula, Pattern, ProcessError, Processor, Recipe, StreamSystem,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
+use between::between_states;
 use update::Evaluate;
 
 use common::{
-    bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, extent, for_each_seed, property_cases, span, Random, DOMAIN_END, DOMAIN_START,
 };
 
 /// First and one past the last instant the per-instant oracles look at: the
@@ -26,12 +29,12 @@ fn window(start: i64, end: i64) -> Extent {
     Extent::from_spans(vec![span(start, end)])
 }
 
-fn words(label: &str, events: &[(i64, &'static str)]) -> TimePointSequence<&'static str> {
+fn words(label: &str, events: &[(i64, &str)]) -> TimePointSequence<String> {
     TimePointSequence::from_events(
         label,
         events
             .iter()
-            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word))
+            .map(|&(timestamp, word)| TimePointEvent::new(timestamp, word.to_owned()))
             .collect(),
     )
 }
@@ -46,16 +49,16 @@ fn numbers(label: &str, events: &[(i64, i64)]) -> TimePointSequence<i64> {
     )
 }
 
-fn word(key: &str, value: &'static str) -> Pattern {
-    Pattern::new(key, Condition::Equals(value))
+fn word(id: &str, value: &str) -> Pattern {
+    Pattern::new(id, Condition::Equals(value.to_owned()))
 }
 
 fn motion_between() -> Formula {
     Formula::between(word("motion", "start"), word("motion", "end"))
 }
 
-fn system_with(motion: TimePointSequence<&'static str>) -> StreamSystem {
-    let mut system = StreamSystem::new();
+fn system_with(motion: TimePointSequence<String>) -> StreamSystem {
+    let mut system = StreamSystem::batch();
     system.insert_stream("motion", motion).unwrap();
     system
 }
@@ -134,7 +137,10 @@ fn conditions_combine() {
 
 #[test]
 fn conditions_and_formulas_are_written_in_the_documented_notation() {
-    assert_eq!(Condition::Equals("start").to_string(), "value = \"start\"");
+    assert_eq!(
+        Condition::Equals("start".to_owned()).to_string(),
+        "value = \"start\""
+    );
     assert_eq!(
         Condition::Within { low: 5, high: 10 }.to_string(),
         "5 <= value < 10"
@@ -154,10 +160,6 @@ fn conditions_and_formulas_are_written_in_the_documented_notation() {
     assert_eq!(
         motion.to_string(),
         "between(motion = \"start\", motion = \"end\")"
-    );
-    assert_eq!(
-        Formula::between_with(word("a", "x"), word("b", "y"), OpenEnd::Head).to_string(),
-        "between(a = \"x\", b = \"y\", open until head)"
     );
 
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
@@ -187,17 +189,17 @@ fn conditions_and_formulas_are_written_in_the_documented_notation() {
 }
 
 #[test]
-fn patterns_compare_by_key_value_type_and_condition() {
+fn patterns_compare_by_stream_value_type_and_condition() {
     let pattern = Pattern::new("count", Condition::Greater(5_i64));
     assert_eq!(pattern, pattern.clone());
     assert_ne!(pattern, Pattern::new("count", Condition::Greater(6_i64)));
     assert_ne!(pattern, Pattern::new("other", Condition::Greater(5_i64)));
-    assert_ne!(pattern, Pattern::new("count", Condition::Greater(5_u8)));
-    assert_eq!(pattern.key().as_str(), "count");
+    assert_ne!(pattern, Pattern::new("count", Condition::Greater(5.0_f64)));
+    assert_eq!(pattern.stream().as_str(), "count");
     assert_eq!(pattern.value_type_name(), "i64");
     assert_eq!(
         format!("{pattern:?}"),
-        "Pattern { key: Key(\"count\"), condition: Greater(5) }"
+        "Pattern { stream: StreamId(\"count\"), condition: Greater(5) }"
     );
 }
 
@@ -275,25 +277,27 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
         Pattern::new("signal", Condition::<i64>::Any),
         Pattern::new("signal", Condition::<i64>::Any),
     );
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("signal", numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
         .unwrap();
 
-    // Opens at 1, closes at 4, opens at 6, and stays open.
-    assert_eq!(
-        bounds(&both.evaluate_over(&system).unwrap()),
-        [(1, 4), (6, i64::MAX)]
-    );
+    // Opens at 1, closes at 4, opens at 6, and stays open, known at 6 only
+    // over the default extent.
+    let active = both.evaluate_over(&system).unwrap();
+    assert_eq!(bounds(&active), [(1, 4), (6, 7)]);
+    assert_eq!(active.open_start(), Some(6));
 }
 
 #[test]
 fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
     let open = [(4, "start")];
 
-    let forever = system_with(words("motion", &open));
-    let active = motion_between().evaluate_over(&forever).unwrap();
-    assert_eq!(bounds(&active), [(4, i64::MAX)]);
+    // The default extent is no claim about the future: known at the start.
+    let default = system_with(words("motion", &open));
+    let active = motion_between().evaluate_over(&default).unwrap();
+    assert_eq!(bounds(&active), [(4, 5)]);
+    assert_eq!(extent_bounds(active.observed()), [(i64::MIN, 5)]);
 
     let bounded = system_with(words("motion", &open).with_observed(window(0, 30)));
     let active = motion_between().evaluate_over(&bounded).unwrap();
@@ -303,41 +307,193 @@ fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
 }
 
 #[test]
-fn an_open_span_up_to_the_head_is_unknown_from_the_head_on() {
-    let head = |events: &[(i64, &'static str)], extent: Extent| {
-        let system = system_with(words("motion", events).with_observed(extent));
-        Formula::between_with(
-            word("motion", "start"),
-            word("motion", "end"),
-            OpenEnd::Head,
-        )
-        .evaluate_over(&system)
-        .unwrap()
-    };
-
-    // The head is one past the latest point, whichever points match.
-    let active = head(&[(4, "start"), (20, "noise")], Extent::everything());
-    assert_eq!(bounds(&active), [(4, 21)]);
-    assert!(active.is_observed(20) && !active.is_observed(21));
-    assert!(active.is_observed(-100));
-
-    // A start at the head lasts one tick.
-    let active = head(&[(4, "start")], Extent::everything());
+fn a_start_with_no_end_is_an_open_span() {
+    // Over the default extent, open and known at its start only, as a start
+    // on a timeline is.
+    let system = system_with(words("motion", &[(4, "start")]));
+    let active = motion_between().evaluate_over(&system).unwrap();
     assert_eq!(bounds(&active), [(4, 5)]);
+    assert_eq!(active.open_start(), Some(4));
+    let mut started = TimeIntervalSequence::new("motion");
+    started.start_at(4).unwrap();
+    assert!(active.covers_same(&started));
+    assert_eq!(active.observed(), started.observed());
 
-    // A closed span is untouched, but the formula is still unknown from the head.
-    let active = head(&[(4, "start"), (9, "end")], Extent::everything());
-    assert_eq!(bounds(&active), [(4, 9)]);
-    assert!(!active.is_observed(10));
+    // Over a bounded extent, known up to its end and unknown after.
+    let bounded = system_with(
+        words("motion", &[(1, "start"), (2, "end"), (4, "start")]).with_observed(window(0, 30)),
+    );
+    let mut active = motion_between().evaluate_over(&bounded).unwrap();
+    assert_eq!(bounds(&active), [(1, 2), (4, 30)]);
+    assert_eq!(active.open_start(), Some(4));
+    assert!(!active.is_observed(30));
 
-    // The extent and the head cut the same run.
-    let active = head(&[(4, "start"), (29, "noise")], window(0, 30));
-    assert_eq!(bounds(&active), [(4, 30)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 30)]);
+    // Closing it is what an end at that instant would have given.
+    active.end_at(40).unwrap();
+    let ended = system_with(
+        words(
+            "motion",
+            &[(1, "start"), (2, "end"), (4, "start"), (40, "end")],
+        )
+        .with_observed(window(0, 41)),
+    );
+    let expected = motion_between().evaluate_over(&ended).unwrap();
+    assert!(active.covers_same(&expected));
+    assert_eq!(extent_bounds(active.observed()), [(0, 40)]);
+}
 
-    // Nothing seen, nothing known.
-    let active = head(&[], Extent::everything());
-    assert!(active.is_empty() && !active.is_observed(0));
+#[test]
+fn a_span_left_open_in_an_earlier_run_is_open_and_the_runs_after_it_unknown() {
+    let seen = Extent::from_spans(vec![span(0, 20), span(30, 60)]);
+    let earlier = system_with(words("motion", &[(10, "start")]).with_observed(seen.clone()));
+    let active = motion_between().evaluate_over(&earlier).unwrap();
+    assert_eq!(bounds(&active), [(10, 20)]);
+    assert_eq!(active.open_start(), Some(10));
+    // It may have ended in the gap: neither active nor inactive after it.
+    assert_eq!(extent_bounds(active.observed()), [(0, 20)]);
+    assert!(!active.is_observed(40));
+
+    // As a start on a timeline over the same extent.
+    let mut started = TimeIntervalSequence::new("motion").with_observed(seen.clone());
+    started.start_at(10).unwrap();
+    assert!(active.covers_same(&started));
+    assert_eq!(active.observed(), started.observed());
+    assert_eq!(active.open_start(), started.open_start());
+
+    // A start in a later run finds the span still open, so it is read as
+    // the timeline would refuse it: the span stays open since 10.
+    let restarted =
+        system_with(words("motion", &[(10, "start"), (35, "start")]).with_observed(seen.clone()));
+    let active = motion_between().evaluate_over(&restarted).unwrap();
+    assert_eq!(bounds(&active), [(10, 20)]);
+    assert_eq!(active.open_start(), Some(10));
+
+    // Closed in a later run, a span opened there again is open in that run.
+    let last = system_with(
+        words("motion", &[(10, "start"), (35, "end"), (40, "start")]).with_observed(seen),
+    );
+    let active = motion_between().evaluate_over(&last).unwrap();
+    assert_eq!(bounds(&active), [(10, 20), (30, 35), (40, 60)]);
+    assert_eq!(active.open_start(), Some(40));
+
+    // An end at the instant of the start lasts one tick, closed.
+    let tick =
+        system_with(words("motion", &[(7, "start"), (7, "end")]).with_observed(window(0, 8)));
+    let active = motion_between().evaluate_over(&tick).unwrap();
+    assert_eq!(bounds(&active), [(7, 8)]);
+    assert!(!active.is_open());
+}
+
+#[test]
+fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
+    let observed = window(0, 100);
+    let open_at = |at: i64| {
+        let mut timeline = TimeIntervalSequence::new("up").with_observed(observed.clone());
+        timeline.start_at(at).unwrap();
+        timeline
+    };
+    let mut system = StreamSystem::batch();
+    system.insert_stream("a", open_at(10)).unwrap();
+    system.insert_stream("b", open_at(30)).unwrap();
+    system
+        .insert_stream(
+            "closed",
+            TimeIntervalSequence::from_spans("closed", vec![span(0, 100)]).with_observed(observed),
+        )
+        .unwrap();
+    let open_start = |formula: Formula| formula.evaluate_over(&system).unwrap().open_start();
+
+    assert_eq!(open_start(Formula::state("a")), Some(10));
+    assert_eq!(
+        open_start(Formula::state("a").and(Formula::state("b"))),
+        Some(30)
+    );
+    assert_eq!(
+        open_start(Formula::state("a").or(Formula::state("b"))),
+        Some(10)
+    );
+    assert_eq!(
+        open_start(Formula::state("a").or(Formula::state("closed"))),
+        Some(0)
+    );
+    // Ended by what is not ongoing: a closed input unknown after its extent,
+    // a complement, a shift.
+    assert_eq!(
+        open_start(Formula::state("a").and(Formula::state("closed"))),
+        None
+    );
+    assert_eq!(open_start(!Formula::state("a")), None);
+    assert_eq!(
+        open_start(Formula::state("a").and(!Formula::state("b"))),
+        None
+    );
+    assert_eq!(open_start(Formula::state("a").shift(0, 0)), None);
+    assert_eq!(open_start(Formula::state("a").shift(-2, 3)), None);
+}
+
+#[test]
+fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
+    // `b` holds `[150, 160)` after the instant `a` was opened, apart from the
+    // open span: an end of the `Or` would cut it off, so the `Or` is closed
+    // although `a` is still ongoing.
+    let mut a = TimeIntervalSequence::new("a").with_observed(window(0, 100));
+    a.start_at(20).unwrap();
+    let b =
+        TimeIntervalSequence::from_spans("b", vec![span(150, 160)]).with_observed(window(0, 200));
+    let mut system = StreamSystem::batch();
+    system.insert_stream("a", a).unwrap();
+    system.insert_stream("b", b).unwrap();
+
+    let either = Formula::state("a")
+        .or(Formula::state("b"))
+        .evaluate_over(&system)
+        .unwrap();
+    assert!(!either.is_open());
+    assert_eq!(bounds(&either), [(20, 100), (150, 160)]);
+}
+
+#[test]
+fn openness_depends_on_how_the_formula_is_written() {
+    // `a` open since 93 with closed spans apart from it, `b` open since 10.
+    let mut a = TimeIntervalSequence::from_spans("a", vec![span(62, 63), span(72, 82)])
+        .with_observed(window(0, 100));
+    a.start_at(93).unwrap();
+    let mut b = TimeIntervalSequence::new("b").with_observed(window(0, 100));
+    b.start_at(10).unwrap();
+    let mut system = StreamSystem::batch();
+    system.insert_stream("a", a).unwrap();
+    system.insert_stream("b", b).unwrap();
+    let evaluate = |formula: Formula| formula.evaluate_over(&system).unwrap();
+
+    let flat = evaluate(Formula::state("a").or(Formula::state("b")));
+    let nested = evaluate(
+        Formula::state("a").or(Formula::Or(vec![Formula::state("a"), Formula::state("b")])),
+    );
+    let grouped = evaluate(Formula::Or(vec![
+        Formula::Or(vec![Formula::state("a"), Formula::state("a")]),
+        Formula::state("b"),
+    ]));
+
+    // The same spans and extent, three times.
+    for result in [&nested, &grouped] {
+        assert!(result.covers_same(&flat));
+        assert_eq!(result.observed(), flat.observed());
+    }
+    // But `a ∨ b` is closed by the spans of `a` apart from its open block,
+    // while the outer `Or` of `a ∨ (a ∨ b)` is open since `a` is.
+    assert_eq!(flat.open_start(), None);
+    assert_eq!(grouped.open_start(), None);
+    assert_eq!(nested.open_start(), Some(10));
+    assert_ne!(nested, flat);
+
+    // The normal form keeps spans and extent, not openness.
+    let normal = evaluate(
+        Formula::state("a")
+            .or(Formula::Or(vec![Formula::state("a"), Formula::state("b")]))
+            .conjunctive_normal_form(),
+    );
+    assert!(normal.covers_same(&nested));
+    assert_eq!(normal.observed(), nested.observed());
 }
 
 #[test]
@@ -352,15 +508,16 @@ fn between_reads_each_run_of_the_extent_by_itself() {
     );
     let active = motion_between().evaluate_over(&system).unwrap();
 
-    // Opened in the first run and left open at its end; the end at 40 finds
-    // nothing open in the second run.
-    assert_eq!(bounds(&active), [(10, 20), (45, 50)]);
+    // Opened in the first run and closed by the end at 40 in the second: the
+    // end is evidence of the span it closes, known where the extent observed.
+    assert_eq!(bounds(&active), [(10, 20), (30, 40), (45, 50)]);
     assert_eq!(active.observed(), &seen);
+    assert!(!active.is_open());
 }
 
 #[test]
 fn between_two_members_is_observed_where_both_are() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -392,7 +549,7 @@ fn while_holds_the_last_sample() {
         .enumerate()
         .map(|(index, count)| (index as i64 * 10, *count))
         .collect();
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("count", numbers("count", &events))
         .unwrap();
@@ -408,7 +565,7 @@ fn while_holds_the_last_sample() {
 
 #[test]
 fn while_holds_the_last_sample_to_the_end_of_the_extent() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -427,7 +584,7 @@ fn while_holds_the_last_sample_to_the_end_of_the_extent() {
 fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
     let spans_of = |events: &[(i64, i64)]| {
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system
             .insert_stream(
                 "count",
@@ -443,7 +600,7 @@ fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
 
 #[test]
 fn while_restarts_in_each_run_of_the_extent() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -461,7 +618,7 @@ fn while_restarts_in_each_run_of_the_extent() {
 
 #[test]
 fn while_within_reads_a_range() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "level",
@@ -485,7 +642,7 @@ fn while_within_reads_a_range() {
 
 #[test]
 fn occurs_is_active_on_the_instant_of_each_matching_point() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -511,7 +668,7 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
 // Combinations
 
 fn two_states() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "a",
@@ -550,7 +707,7 @@ fn the_algebra_nodes_are_the_operations_of_the_sequences() {
 
 #[test]
 fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
-    let system = StreamSystem::new();
+    let system = StreamSystem::batch();
     let everywhere = Formula::And(vec![]).evaluate_over(&system).unwrap();
     assert_eq!(bounds(&everywhere), [(i64::MIN, i64::MAX)]);
     assert_eq!(everywhere.observed(), &Extent::everything());
@@ -564,7 +721,7 @@ fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
 
 #[test]
 fn evaluation_names_what_went_wrong() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("count", numbers("count", &[(1, 1)]))
         .unwrap();
@@ -575,26 +732,32 @@ fn evaluation_names_what_went_wrong() {
 
     assert_eq!(
         Formula::state("nope").evaluate_over(&system),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
     assert_eq!(
         Formula::occurs(Pattern::new("nope", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
     assert_eq!(
         Formula::state("count").evaluate_over(&system),
         Err(ProcessError::NotATimeline {
-            key: "count".into()
+            stream: "count".into()
         })
     );
     assert_eq!(
         Formula::while_matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::NotPoints { key: "up".into() })
+        Err(ProcessError::NotPoints {
+            stream: "up".into()
+        })
     );
     assert_eq!(
         count(Condition::Equals(1.0_f64)).evaluate_over(&system),
         Err(ProcessError::ValueTypeMismatch {
-            key: "count".into(),
+            stream: "count".into(),
             expected: "i64",
             found: "f64",
         })
@@ -602,22 +765,22 @@ fn evaluation_names_what_went_wrong() {
     // The end pattern is checked too, even over the same member.
     let wrong_end = Formula::between(
         Pattern::new("count", Condition::Equals(1_i64)),
-        Pattern::new("count", Condition::Equals("end")),
+        Pattern::new("count", Condition::Equals("end".to_owned())),
     );
     assert!(matches!(
         wrong_end.evaluate_over(&system),
         Err(ProcessError::ValueTypeMismatch { .. })
     ));
-    assert!(!ProcessError::UnknownKey { key: "x".into() }
+    assert!(!ProcessError::UnknownStream { stream: "x".into() }
         .to_string()
         .is_empty());
 }
 
 #[test]
 fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
-    // On the default extent an open span lasts for good, so it reaches the end
-    // of time; shifting it must neither fail nor move that end.
-    let system = system_with(words("motion", &[(10, "start")]));
+    // Over an extent to the end of time an open span reaches it; shifting it
+    // must neither fail nor move that end.
+    let system = system_with(words("motion", &[(10, "start")]).with_observed(window(0, i64::MAX)));
     let widened = motion_between()
         .shift(-2, 5)
         .evaluate_over(&system)
@@ -625,7 +788,7 @@ fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
     assert_eq!(bounds(&widened), [(8, i64::MAX)]);
 
     // A shift too large for a bounded span saturates rather than failing.
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
@@ -673,7 +836,11 @@ fn nested_algebra_over_between_while_and_shift_matches_the_sequence_algebra() {
 fn an_error_inside_any_node_surfaces_unchanged() {
     let system = two_states();
     let missing = || Formula::state("nope");
-    let error = || Err(ProcessError::UnknownKey { key: "nope".into() });
+    let error = || {
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into(),
+        })
+    };
     let state = || Formula::state("a");
 
     assert_eq!(
@@ -699,7 +866,7 @@ fn an_error_inside_any_node_surfaces_unchanged() {
 }
 
 #[test]
-fn a_recipe_evaluates_like_its_formula_or_events_and_keeps_the_label() {
+fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
     let system = two_states();
     let formula = Formula::state("a").and(!Formula::state("b"));
     let direct = formula.evaluate_over(&system).unwrap();
@@ -711,24 +878,19 @@ fn a_recipe_evaluates_like_its_formula_or_events_and_keeps_the_label() {
     assert_eq!(timeline.observed(), direct.observed());
     assert_eq!(timeline.label(), formula.to_string());
 
-    let events = Events::Edges(Formula::state("a"));
-    assert_eq!(
-        Recipe::Points(events.clone())
-            .evaluate_over(&system)
-            .unwrap(),
-        events.evaluate_over(&system).unwrap()
-    );
     assert_eq!(
         Recipe::Timeline(Formula::state("nope"))
             .evaluate_over(&system)
             .map(|_| ()),
-        Err(ProcessError::UnknownKey { key: "nope".into() })
+        Err(ProcessError::UnknownStream {
+            stream: "nope".into()
+        })
     );
 }
 
 #[test]
 fn every_points_recipe_evaluates_like_its_events() {
-    let mut system = sightings();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -739,10 +901,8 @@ fn every_points_recipe_evaluates_like_its_events() {
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
     for events in [
-        Events::Edges(Formula::state("up")),
         Events::Matching(word("door", "open")),
         Events::changes("door"),
-        Events::project("sensor", "agent.id", Kind::Integer),
     ] {
         let through = Recipe::Points(events.clone()).evaluate_over(&system);
         assert_eq!(through, events.evaluate_over(&system));
@@ -753,39 +913,8 @@ fn every_points_recipe_evaluates_like_its_events() {
 // Events
 
 #[test]
-fn edges_are_a_start_and_an_end_for_each_span() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "up",
-            timeline("up", &[(5, 10), (20, 50)]).with_observed(window(0, 50)),
-        )
-        .unwrap();
-    let edges = Events::Edges(Formula::state("up"))
-        .evaluate_over(&system)
-        .unwrap();
-    let points = edges.as_time_point::<Edge>().unwrap();
-
-    let listed: Vec<(i64, Edge)> = points
-        .iter()
-        .map(|event| (event.timestamp(), *event.value()))
-        .collect();
-    assert_eq!(
-        listed,
-        [
-            (5, Edge::Start),
-            (10, Edge::End),
-            (20, Edge::Start),
-            (50, Edge::End)
-        ]
-    );
-    assert_eq!(points.label(), "edges(up)");
-    assert_eq!(points.observed(), &window(0, 50));
-}
-
-#[test]
 fn matching_keeps_the_points_and_their_values() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -795,11 +924,11 @@ fn matching_keeps_the_points_and_their_values() {
     let matched = Events::Matching(word("door", "open"))
         .evaluate_over(&system)
         .unwrap();
-    let points = matched.as_time_point::<&str>().unwrap();
+    let points = matched.as_time_point::<String>().unwrap();
 
     let listed: Vec<(i64, &str)> = points
         .iter()
-        .map(|event| (event.timestamp(), *event.value()))
+        .map(|event| (event.timestamp(), event.value().as_str()))
         .collect();
     assert_eq!(listed, [(5, "open"), (9, "open")]);
     assert_eq!(points.label(), "matching(door = \"open\")");
@@ -812,7 +941,7 @@ fn matching_keeps_the_points_and_their_values() {
 }
 
 #[test]
-fn matching_and_edges_report_what_cannot_be_read() {
+fn matching_and_between_report_what_cannot_be_read() {
     let mut system = system_with(words("motion", &[(10, "start")]));
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
@@ -820,18 +949,14 @@ fn matching_and_edges_report_what_cannot_be_read() {
 
     assert_eq!(
         Events::Matching(word("nothing", "x")).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: "nothing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "nothing".into()
         })
     );
     assert_eq!(
         Events::Matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
-        Err(ProcessError::NotPoints { key: "up".into() })
-    );
-    assert_eq!(
-        Events::Edges(Formula::state("nothing")).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: "nothing".into()
+        Err(ProcessError::NotPoints {
+            stream: "up".into()
         })
     );
     // Both patterns of a between are read, whichever fails.
@@ -839,56 +964,16 @@ fn matching_and_edges_report_what_cannot_be_read() {
         let formula = Formula::between(word(start, "start"), word(end, "stop"));
         assert_eq!(
             formula.evaluate_over(&system).map(|_| ()),
-            Err(ProcessError::UnknownKey {
-                key: "nothing".into()
+            Err(ProcessError::UnknownStream {
+                stream: "nothing".into()
             })
         );
     }
 }
 
 #[test]
-fn edges_of_an_empty_timeline_are_no_points_and_keep_the_extent() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("up", timeline("up", &[]).with_observed(window(0, 30)))
-        .unwrap();
-    let edges = Events::Edges(Formula::state("up"))
-        .evaluate_over(&system)
-        .unwrap();
-    let points = edges.as_time_point::<Edge>().unwrap();
-
-    assert_eq!(points.iter().count(), 0);
-    assert_eq!(points.observed(), &window(0, 30));
-}
-
-#[test]
-fn edges_read_back_by_between_rebuild_the_state() {
-    for_each_seed(property_cases(), |random, _| {
-        let up =
-            TimeIntervalSequence::from_spans("up", spans(random, 10)).with_observed(extent(random));
-        let mut system = StreamSystem::new();
-        system.insert_stream("up", up.clone()).unwrap();
-
-        apply(
-            &mut system,
-            &[Processor::new("edges", Events::Edges(Formula::state("up")))],
-        )
-        .unwrap();
-        let rebuilt = Formula::between(
-            Pattern::new("edges", Condition::Equals(Edge::Start)),
-            Pattern::new("edges", Condition::Equals(Edge::End)),
-        )
-        .evaluate_over(&system)
-        .unwrap();
-
-        assert!(rebuilt.covers_same(&up));
-        assert_eq!(rebuilt.observed(), up.observed());
-    });
-}
-
-#[test]
 fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "door",
@@ -907,11 +992,11 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
         )
         .unwrap();
     let changes = Events::changes("door").evaluate_over(&system).unwrap();
-    let points = changes.as_time_point::<&str>().unwrap();
+    let points = changes.as_time_point::<String>().unwrap();
 
     let listed: Vec<(i64, &str)> = points
         .iter()
-        .map(|event| (event.timestamp(), *event.value()))
+        .map(|event| (event.timestamp(), event.value().as_str()))
         .collect();
     // 30 starts a run, so it is kept although it repeats what was before it.
     assert_eq!(
@@ -921,13 +1006,13 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
     assert_eq!(points.label(), "changes(door)");
     assert_eq!(
         points.observed(),
-        system.points::<&str>("door").unwrap().observed()
+        system.points::<String>("door").unwrap().observed()
     );
 }
 
 #[test]
 fn changes_take_the_last_recorded_of_the_points_sharing_an_instant() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -957,7 +1042,7 @@ fn changes_report_what_cannot_be_read() {
 
     assert!(matches!(
         Events::changes("nothing").evaluate_over(&system),
-        Err(ProcessError::UnknownKey { .. })
+        Err(ProcessError::UnknownStream { .. })
     ));
     assert!(matches!(
         Events::changes("up").evaluate_over(&with_timeline),
@@ -970,12 +1055,12 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points).unwrap();
 
         let processor = vec![
-            Processor::new("changes", Events::changes("p")),
-            Processor::new("again", Events::changes("changes")),
+            Processor::new("changes", "changes", Events::changes("p")),
+            Processor::new("again", "again", Events::changes("changes")),
         ];
         let derived = update::run(&system, &processor).unwrap();
         let once = derived.points::<i64>("changes").unwrap();
@@ -1011,23 +1096,23 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
 /// The outputs of `processors` filed into `system`, all or nothing.
 fn apply(system: &mut StreamSystem, processors: &[Processor]) -> Result<(), ProcessError> {
     let derived = update::run(system, processors)?;
-    for key in derived.derived() {
-        let sequence = derived.get(key.as_str()).expect("listed").clone();
-        system.insert_stream(key.clone(), sequence).unwrap();
+    for id in derived.derived() {
+        let sequence = derived.get(id.as_str()).expect("listed").clone();
+        system.insert_stream(id.clone(), sequence).unwrap();
     }
     Ok(())
 }
 
 #[test]
-fn each_processor_files_its_output_under_its_key() {
+fn each_processor_files_its_output_under_its_id() {
     let mut system = system_with(words("motion", &[(10, "start"), (25, "end")]));
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
 
     let processor = vec![
-        Processor::new("active", motion_between()),
-        Processor::new("changes", Events::Edges(Formula::state("up"))),
+        Processor::new("active", "active", motion_between()),
+        Processor::new("changes", "changes", Events::changes("motion")),
     ];
     assert_eq!(processor[0].output().as_str(), "active");
     assert_eq!(processor[0].recipe(), &Recipe::Timeline(motion_between()));
@@ -1035,24 +1120,24 @@ fn each_processor_files_its_output_under_its_key() {
     let derived = update::run(&system, &processor).unwrap();
     assert!(derived
         .derived()
-        .map(|key| key.as_str())
+        .map(|id| id.as_str())
         .eq(["active", "changes"]));
     assert_eq!(bounds(derived.intervals("active").unwrap()), [(10, 25)]);
-    assert!(derived.points::<Edge>("changes").is_some());
+    assert!(derived.points::<String>("changes").is_some());
 }
 
 #[test]
 fn outputs_that_read_no_other_output_see_the_system_as_it_was() {
     let system = system_with(words("motion", &[(10, "start"), (25, "end")]));
     let processor = vec![
-        Processor::new("a", motion_between()),
-        Processor::new("b", Formula::state("missing")),
+        Processor::new("a", "a", motion_between()),
+        Processor::new("b", "b", Formula::state("missing")),
     ];
 
     assert_eq!(
         update::run(&system, &processor).map(drop),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
 }
@@ -1063,14 +1148,14 @@ fn a_failing_output_leaves_the_system_untouched() {
     let before = system.clone();
 
     let processor = vec![
-        Processor::new("good", motion_between()),
-        Processor::new("zzz-bad", Formula::state("missing")),
+        Processor::new("good", "good", motion_between()),
+        Processor::new("zzz-bad", "zzz-bad", Formula::state("missing")),
     ];
 
     assert_eq!(
         apply(&mut system, &processor),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
     assert_eq!(system, before);
@@ -1134,7 +1219,7 @@ fn occurs_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::occurs(Pattern::new("p", condition))
@@ -1152,7 +1237,7 @@ fn occurs_matches_its_definition_at_every_instant() {
 
 #[test]
 fn hold_is_active_for_a_duration_from_each_matching_point() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "p",
@@ -1207,7 +1292,7 @@ fn hold_equals_its_shifted_occurs_and_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let ticks = random.between(1, 6);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let pattern = Pattern::new("p", condition);
@@ -1242,7 +1327,7 @@ fn while_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::while_matching(Pattern::new("p", condition))
@@ -1271,7 +1356,7 @@ fn while_within_matches_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let timeout = random.between(1, 12);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points.clone()).unwrap();
 
         let active = Formula::while_within(Pattern::new("p", condition), timeout)
@@ -1305,7 +1390,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", points).unwrap();
 
         let pattern = || Pattern::new("p", condition.clone());
@@ -1331,7 +1416,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
 
 #[test]
 fn while_within_leaves_what_follows_the_timeout_unknown() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream(
             "count",
@@ -1368,79 +1453,97 @@ fn while_within_refuses_a_timeout_that_is_not_positive() {
 }
 
 #[test]
+fn not_of_a_state_started_on_the_default_extent_is_unknown_after_the_start() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.start_at(10).unwrap();
+    let mut system = StreamSystem::batch();
+    system.insert_stream("up", up).unwrap();
+
+    let not_up = (!Formula::state("up")).evaluate_over(&system).unwrap();
+    assert_eq!(bounds(&not_up), [(i64::MIN, 10)]);
+    assert!(not_up.is_observed(10) && !not_up.contains(10));
+    for after in [11, 50, i64::MAX - 1] {
+        assert!(!not_up.is_observed(after) && !not_up.contains(after));
+    }
+    assert!(!not_up.is_open());
+}
+
+#[test]
+fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
+    for_each_seed(property_cases(), |random, _| {
+        // An extent with gaps, the case where the two could part.
+        let extent = extent(random);
+        if extent == Extent::everything() {
+            return;
+        }
+        // Starts and ends taking turns at observed instants, in time order,
+        // the last start sometimes left open.
+        let inputs: Vec<(i64, &str)> = (DOMAIN_START..DOMAIN_END)
+            .filter(|&instant| extent.contains(instant) && random.chance(1, 6))
+            .enumerate()
+            .map(|(index, instant)| (instant, if index % 2 == 0 { "start" } else { "end" }))
+            .collect();
+
+        // The timeline fed by them, then observed over the extent.
+        let mut fed = TimeIntervalSequence::new("fed");
+        for &(instant, word) in &inputs {
+            if word == "start" {
+                fed.start_at(instant).unwrap();
+            } else {
+                fed.end_at(instant).unwrap();
+            }
+        }
+        let mut system = system_with(words("motion", &inputs).with_observed(extent.clone()));
+        system
+            .insert_stream("fed", fed.with_observed(extent))
+            .unwrap();
+
+        let state = Formula::state("fed").evaluate_over(&system).unwrap();
+        let between = motion_between().evaluate_over(&system).unwrap();
+        assert_eq!(bounds(&state), bounds(&between), "{inputs:?}");
+        assert_eq!(state.observed(), between.observed(), "{inputs:?}");
+        assert_eq!(state.open_start(), between.open_start(), "{inputs:?}");
+    });
+}
+
+#[test]
 fn between_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let first = random_numbers(random);
         let second = random_numbers(random);
         let same_member = random.chance(1, 2);
-        let head = random.chance(1, 2);
         let (start_condition, starts) = random_test(random);
         let (end_condition, ends) = random_test(random);
 
-        let mut system = StreamSystem::new();
+        let mut system = StreamSystem::batch();
         system.insert_stream("p", first.clone()).unwrap();
         system.insert_stream("q", second.clone()).unwrap();
         let end_key = if same_member { "p" } else { "q" };
         let closing = if same_member { &first } else { &second };
 
-        let formula = Formula::between_with(
+        let formula = Formula::between(
             Pattern::new("p", start_condition),
             Pattern::new(end_key, end_condition),
-            if head { OpenEnd::Head } else { OpenEnd::Extent },
         );
         let active = formula.evaluate_over(&system).unwrap();
 
-        // One past the latest point of the two members, and nothing before any.
-        let latest = [&first, closing]
-            .iter()
-            .filter_map(|points| points.last().map(TimePointEvent::timestamp))
-            .max();
-        let head_of = latest.map_or(i64::MIN, |timestamp| timestamp + 1);
-        let observed = |instant: i64| {
-            first.is_observed(instant)
-                && closing.is_observed(instant)
-                && (!head || instant < head_of)
-        };
-
+        let oracle = between_states(&first, closing, same_member, &starts, &ends, CHECK);
         for instant in CHECK {
-            let expected = observed(instant).then(|| {
-                let from = run_start(instant, &observed);
-                let mut open = false;
-                let mut opened_now = false;
-                for at in from..=instant {
-                    // Points of `start` come first, then those of `end`; one
-                    // member's points keep their order, read once each.
-                    let reads: Vec<(bool, bool)> = if same_member {
-                        first
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), ends(*event.value())))
-                            .collect()
-                    } else {
-                        first
-                            .get(at)
-                            .iter()
-                            .map(|event| (starts(*event.value()), false))
-                            .chain(
-                                second
-                                    .get(at)
-                                    .iter()
-                                    .map(|event| (false, ends(*event.value()))),
-                            )
-                            .collect()
-                    };
-                    for (opens, closes) in reads {
-                        if !open && opens {
-                            open = true;
-                            opened_now |= at == instant;
-                        } else if open && closes {
-                            open = false;
-                        }
-                    }
-                }
-                open || opened_now
-            });
-            assert_eq!(state(&active, instant), expected, "instant {instant}");
+            assert_eq!(
+                state(&active, instant),
+                oracle.state(instant),
+                "instant {instant}"
+            );
+        }
+
+        // Open exactly when a span is open after every point, its last span
+        // ending where the extent does.
+        assert_eq!(active.open_start().is_some(), oracle.ongoing.is_some());
+        if oracle.ongoing.is_some() {
+            let last_run = active.observed().as_slice().last().map(|run| run.bounds());
+            assert!(active
+                .last()
+                .is_some_and(|last| Some(last.end()) == last_run.map(|run| run.1)));
         }
     });
 }
@@ -1449,41 +1552,45 @@ fn between_matches_its_definition_at_every_instant() {
 
 #[test]
 fn point_outputs_can_read_point_outputs() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5), (8, 9)]))
-        .unwrap();
+    let system = system_with(words(
+        "motion",
+        &[(0, "open"), (2, "open"), (5, "close"), (8, "open")],
+    ));
 
     let processor = vec![
-        Processor::new("edges", Events::Edges(Formula::state("up"))),
+        Processor::new("changes", "changes", Events::changes("motion")),
         Processor::new(
-            "starts",
-            Events::Matching(Pattern::new("edges", Condition::Equals(Edge::Start))),
+            "opened",
+            "opened",
+            Events::Matching(word("changes", "open")),
         ),
     ];
     let derived = update::run(&system, &processor).unwrap();
 
-    assert_eq!(derived.points::<Edge>("starts").unwrap().len(), 2);
-    assert_eq!(derived.points::<Edge>("edges").unwrap().len(), 4);
+    assert_eq!(derived.points::<String>("opened").unwrap().len(), 2);
+    assert_eq!(derived.points::<String>("changes").unwrap().len(), 3);
 }
 
 #[test]
-fn a_formula_that_reads_its_own_output_transforms_that_stream() {
-    let processor = Processor::new("a", !Formula::state("a"));
+fn a_formula_that_reads_its_own_output_is_a_cycle() {
+    let processor = Processor::new("a", "a", !Formula::state("a"));
+    let cycle = ProcessError::Cycle {
+        streams: vec!["a".into()],
+    };
 
-    // Valid on its own, but it needs the stream to transform.
-    assert_eq!(processor.check(), Ok(()));
+    assert_eq!(processor.check(), Err(cycle.clone()));
+    assert_eq!(processor.validate(), Err(vec![cycle.clone()]));
     assert_eq!(
-        update::run(&StreamSystem::new(), &[processor]).map(drop),
-        Err(ProcessError::UnknownKey { key: "a".into() })
+        update::run(&StreamSystem::batch(), &[processor]).map(drop),
+        Err(cycle)
     );
 }
 
 #[test]
 fn check_accepts_a_processor_that_reads_another_output_or_a_member() {
     for processor in [
-        Processor::new("b", Formula::state("a")),
-        Processor::new("c", Formula::state("b").and(Formula::state("outside"))),
+        Processor::new("b", "b", Formula::state("a")),
+        Processor::new("c", "c", Formula::state("b").and(Formula::state("outside"))),
     ] {
         assert_eq!(processor.check(), Ok(()), "{processor}");
     }
@@ -1491,15 +1598,16 @@ fn check_accepts_a_processor_that_reads_another_output_or_a_member() {
 
 #[test]
 fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system
         .insert_stream("up", timeline("up", &[(0, 5)]))
         .unwrap();
     let untouched = system.clone();
 
     let processor = vec![
-        Processor::new("first", Formula::state("up")),
+        Processor::new("first", "first", Formula::state("up")),
         Processor::new(
+            "second",
             "second",
             Formula::state("first").and(Formula::state("missing")),
         ),
@@ -1507,649 +1615,9 @@ fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
 
     assert_eq!(
         apply(&mut system, &processor),
-        Err(ProcessError::UnknownKey {
-            key: "missing".into()
+        Err(ProcessError::UnknownStream {
+            stream: "missing".into()
         })
     );
     assert_eq!(system, untouched);
-}
-
-// ---------------------------------------------------------------------------
-// Projection of record values
-// ---------------------------------------------------------------------------
-
-fn sighting(agent: i64, zone: &str) -> Value {
-    Value::record([
-        (
-            "agent",
-            Value::record([("id", Value::from(agent)), ("speed", Value::from(1.5))]),
-        ),
-        ("zone", Value::from(zone)),
-        ("seen", Value::from(true)),
-    ])
-}
-
-/// Three sightings, the middle one with no `agent` and no `seen`, over an
-/// extent that stops at 40.
-fn sightings() -> StreamSystem {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "sensor",
-            TimePointSequence::from_events(
-                "sensor",
-                vec![
-                    TimePointEvent::new(10, sighting(7, "gate")),
-                    TimePointEvent::new(20, Value::record([("zone", Value::from("hall"))])),
-                    TimePointEvent::new(30, sighting(9, "yard")),
-                ],
-            )
-            .with_observed(window(0, 40)),
-        )
-        .unwrap();
-    system
-}
-
-fn project(
-    system: &StreamSystem,
-    path: &str,
-    into: Kind,
-) -> Result<chronoloom::Sequence, ProcessError> {
-    Events::project("sensor", path, into).evaluate_over(system)
-}
-
-fn instants<T>(points: &TimePointSequence<T>) -> Vec<i64> {
-    points.iter().map(TimePointEvent::timestamp).collect()
-}
-
-#[test]
-fn a_nested_field_is_projected_into_each_kind() {
-    let system = sightings();
-
-    let integers = project(&system, "agent.id", Kind::Integer).unwrap();
-    let integers = integers.as_time_point::<i64>().unwrap();
-    assert_eq!(
-        integers
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [7, 9]
-    );
-
-    let floats = project(&system, "agent.speed", Kind::Float).unwrap();
-    let floats = floats.as_time_point::<f64>().unwrap();
-    assert_eq!(
-        floats
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [1.5, 1.5]
-    );
-
-    let text = project(&system, "zone", Kind::Text).unwrap();
-    let text = text.as_time_point::<String>().unwrap();
-    assert_eq!(
-        text.iter()
-            .map(|event| event.value().as_str())
-            .collect::<Vec<_>>(),
-        ["gate", "hall", "yard"]
-    );
-
-    let flags = project(&system, "seen", Kind::Bool).unwrap();
-    let flags = flags.as_time_point::<bool>().unwrap();
-    assert_eq!(
-        flags.iter().map(|event| *event.value()).collect::<Vec<_>>(),
-        [true, true]
-    );
-
-    let records = project(&system, "agent", Kind::Value).unwrap();
-    let records = records.as_time_point::<Value>().unwrap();
-    assert_eq!(records.len(), 2);
-    assert_eq!(
-        records.nth(0).map(|event| event.value().to_string()),
-        Some(String::from(r#"{"id": 7, "speed": 1.5}"#))
-    );
-}
-
-#[test]
-fn the_empty_path_projects_the_whole_value() {
-    let system = sightings();
-
-    let whole = project(&system, "", Kind::Value).unwrap();
-    let whole = whole.as_time_point::<Value>().unwrap();
-    assert_eq!(whole.len(), 3);
-    assert_eq!(whole.label(), "sensor");
-}
-
-#[test]
-fn an_integer_field_widens_into_a_float_and_not_the_other_way() {
-    let system = sightings();
-
-    let widened = project(&system, "agent.id", Kind::Float).unwrap();
-    assert_eq!(
-        widened
-            .as_time_point::<f64>()
-            .unwrap()
-            .iter()
-            .map(|event| *event.value())
-            .collect::<Vec<_>>(),
-        [7.0, 9.0]
-    );
-    assert_eq!(
-        project(&system, "agent.speed", Kind::Integer),
-        Err(ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("agent.speed"),
-            expected: Kind::Integer,
-            found: "float",
-        })
-    );
-}
-
-#[test]
-fn a_missing_or_null_field_is_skipped_and_a_field_of_another_kind_is_the_error() {
-    let mut system = sightings();
-    let mut sensor = TimePointSequence::<Value>::new("sensor");
-    sensor.insert(TimePointEvent::new(1, Value::record([("n", Value::Null)])));
-    sensor.insert(TimePointEvent::new(
-        2,
-        Value::record([("n", Value::from(5))]),
-    ));
-    // Not a record at all, so it has no field.
-    sensor.insert(TimePointEvent::new(3, Value::from(9)));
-    system.insert_stream("sensor", sensor).unwrap();
-
-    let integers = project(&system, "n", Kind::Integer).unwrap();
-    assert_eq!(instants(integers.as_time_point::<i64>().unwrap()), [2]);
-
-    // Projected as a value, a null field is kept as it is.
-    let values = project(&system, "n", Kind::Value).unwrap();
-    assert_eq!(instants(values.as_time_point::<Value>().unwrap()), [1, 2]);
-
-    assert_eq!(
-        project(&system, "n", Kind::Text),
-        Err(ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("n"),
-            expected: Kind::Text,
-            found: "integer",
-        })
-    );
-}
-
-#[test]
-fn a_projection_keeps_the_timestamps_the_extent_and_names_the_field() {
-    let system = sightings();
-
-    let projected = project(&system, "agent.id", Kind::Integer).unwrap();
-    let projected = projected.as_time_point::<i64>().unwrap();
-
-    assert_eq!(instants(projected), [10, 30]);
-    assert_eq!(projected.observed(), &window(0, 40));
-    assert_eq!(projected.label(), "sensor.agent.id");
-    assert_eq!(
-        Events::project("sensor", "agent.id", Kind::Integer).to_string(),
-        "sensor.agent.id"
-    );
-    assert_eq!(
-        Events::project("sensor", "", Kind::Value).to_string(),
-        "sensor"
-    );
-}
-
-#[test]
-fn a_projection_reads_a_member_of_values_and_nothing_else() {
-    let mut system = sightings();
-    system
-        .insert_stream("count", numbers("count", &[(1, 5)]))
-        .unwrap();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
-
-    assert!(matches!(
-        Events::project("count", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "count"
-    ));
-    assert_eq!(
-        Events::project("up", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::NotPoints {
-            key: Key::from("up")
-        })
-    );
-    assert_eq!(
-        Events::project("nothing", "n", Kind::Integer).evaluate_over(&system),
-        Err(ProcessError::UnknownKey {
-            key: Key::from("nothing")
-        })
-    );
-}
-
-#[test]
-fn a_projection_is_an_output_and_chains_into_formulas() {
-    let system = sightings();
-    let processor = vec![
-        Processor::new(
-            "agent",
-            Events::project("sensor", "agent.id", Kind::Integer),
-        ),
-        Processor::new(
-            "known",
-            Formula::while_matching(Pattern::new("agent", Condition::Greater(8_i64))),
-        ),
-    ];
-
-    let result = update::run(&system, &processor).unwrap();
-
-    assert_eq!(
-        result.points::<i64>("agent").map(instants),
-        Some(vec![10, 30])
-    );
-    assert_eq!(bounds(result.intervals("known").unwrap()), vec![(30, 40)]);
-    assert_eq!(
-        result.producer("agent").map(Processor::recipe),
-        Some(&Recipe::Points(Events::project(
-            "sensor",
-            "agent.id",
-            Kind::Integer
-        )))
-    );
-}
-
-#[test]
-fn a_projection_mismatch_names_the_field_and_changes_nothing_when_applied() {
-    let mut system = sightings();
-    let before = system.clone();
-    let processor = vec![
-        Processor::new("zone", Events::project("sensor", "zone", Kind::Text)),
-        Processor::new("wrong", Events::project("sensor", "zone", Kind::Integer)),
-    ];
-
-    let error = apply(&mut system, &processor).unwrap_err();
-
-    assert_eq!(
-        error,
-        ProcessError::ProjectionMismatch {
-            key: Key::from("sensor"),
-            path: String::from("zone"),
-            expected: Kind::Integer,
-            found: "text",
-        }
-    );
-    assert_eq!(
-        error.to_string(),
-        "the field `zone` of `sensor` cannot be read as integer, it is text"
-    );
-    assert_eq!(system, before);
-}
-
-#[test]
-fn conditions_over_whole_values_work_in_formulas() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "reading",
-            TimePointSequence::from_events(
-                "reading",
-                vec![
-                    TimePointEvent::new(0, Value::from(2)),
-                    TimePointEvent::new(10, Value::from(7.5)),
-                    TimePointEvent::new(20, Value::from("high")),
-                    TimePointEvent::new(30, Value::from(3)),
-                ],
-            )
-            .with_observed(window(0, 40)),
-        )
-        .unwrap();
-
-    let high = Formula::while_matching(Pattern::new("reading", Condition::Greater(Value::from(5))));
-    let spans = high.evaluate_over(&system).unwrap();
-
-    // Only the 7.5 is above five: the text matches no ordering, so its sample
-    // is inactive, and so is the 3 after it.
-    assert_eq!(bounds(&spans), vec![(10, 20)]);
-    assert_eq!(high.to_string(), "while(reading > 5)");
-
-    let matching = Events::Matching(Pattern::new(
-        "reading",
-        Condition::GreaterOrEqual(Value::from(7.5)),
-    ))
-    .evaluate_over(&system)
-    .unwrap();
-    assert_eq!(instants(matching.as_time_point::<Value>().unwrap()), [10]);
-}
-
-// ---------------------------------------------------------------------------
-// Field patterns
-// ---------------------------------------------------------------------------
-
-fn count_record(count: Value) -> Value {
-    Value::record([("count", count)])
-}
-
-fn counts(events: &[(i64, Value)]) -> StreamSystem {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "motion",
-            TimePointSequence::from_events(
-                "motion",
-                events
-                    .iter()
-                    .map(|(timestamp, value)| TimePointEvent::new(*timestamp, value.clone()))
-                    .collect(),
-            )
-            .with_observed(window(0, 100)),
-        )
-        .unwrap();
-    system
-}
-
-fn field(path: &str, condition: Condition<Value>) -> Pattern {
-    Pattern::field("motion", path, condition)
-}
-
-fn matched_instants(pattern: Pattern, system: &StreamSystem) -> Vec<i64> {
-    let matching = Events::Matching(pattern).evaluate_over(system).unwrap();
-    instants(matching.as_time_point::<Value>().unwrap())
-}
-
-#[test]
-fn a_field_pattern_reads_nested_paths_and_compares_numbers_across_kinds() {
-    let nested = |count: Value| Value::record([("agent", Value::record([("count", count)]))]);
-    let system = counts(&[
-        (1, nested(Value::from(7))),
-        (2, nested(Value::from(5.5))),
-        (3, nested(Value::from(3))),
-        (4, nested(Value::from("many"))),
-    ]);
-
-    let above = field("agent.count", Condition::Greater(Value::from(5)));
-    assert_eq!(matched_instants(above, &system), [1, 2]);
-
-    let exact = field("agent.count", Condition::Equals(Value::from(7.0)));
-    assert_eq!(matched_instants(exact, &system), [1]);
-
-    let text = field("agent.count", Condition::Equals(Value::from("many")));
-    assert_eq!(matched_instants(text, &system), [4]);
-
-    // The empty path is the value itself.
-    let whole = field("", Condition::Equals(nested(Value::from(3))));
-    assert_eq!(matched_instants(whole, &system), [3]);
-}
-
-#[test]
-fn a_missing_field_never_matches_and_a_null_field_is_a_value() {
-    let system = counts(&[
-        (1, count_record(Value::Null)),
-        (2, Value::record([("zone", Value::from("a"))])),
-        (3, Value::from(9)),
-        (4, count_record(Value::from(1))),
-    ]);
-
-    // Missing fields (a record without it, a value that is not a record) never
-    // match, `Any` and `NotEquals` included.
-    let any = field("count", Condition::Any);
-    assert_eq!(matched_instants(any, &system), [1, 4]);
-    let different = field("count", Condition::NotEquals(Value::from(5)));
-    assert_eq!(matched_instants(different, &system), [1, 4]);
-    let negated = field("count", Condition::Not(Box::new(Condition::Any)));
-    assert!(matched_instants(negated, &system).is_empty());
-
-    // Null is a value: it matches a condition about null, and no ordering.
-    let null = field("count", Condition::Equals(Value::Null));
-    assert_eq!(matched_instants(null, &system), [1]);
-    let below = field("count", Condition::Less(Value::from(5)));
-    assert_eq!(matched_instants(below, &system), [4]);
-}
-
-#[test]
-fn a_field_pattern_is_equal_clonable_and_printed_with_its_path() {
-    let pattern = Pattern::field("motion", "direction", Condition::Equals(Value::from("in")));
-
-    assert_eq!(pattern.to_string(), r#"motion.direction = "in""#);
-    assert_eq!(pattern.clone(), pattern);
-    assert_eq!(pattern.key().as_str(), "motion");
-    assert_ne!(
-        pattern,
-        Pattern::field("motion", "zone", Condition::Equals(Value::from("in")))
-    );
-    assert_ne!(
-        pattern,
-        Pattern::new("motion", Condition::Equals(Value::from("in")))
-    );
-    assert_eq!(
-        Pattern::field("motion", "", Condition::Any).to_string(),
-        "any motion"
-    );
-}
-
-#[test]
-fn a_field_pattern_works_in_every_leaf() {
-    let system = counts(&[
-        (10, count_record(Value::from("start"))),
-        (20, count_record(Value::from(1))),
-        (30, Value::record([("zone", Value::from("a"))])),
-        (40, count_record(Value::from("end"))),
-        (50, count_record(Value::from("start"))),
-    ]);
-    let is = |text: &str| field("count", Condition::Equals(Value::from(text)));
-
-    let between = Formula::between(is("start"), is("end"))
-        .evaluate_over(&system)
-        .unwrap();
-    assert_eq!(bounds(&between), [(10, 40), (50, 100)]);
-
-    let occurs = Formula::occurs(is("end")).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&occurs), [(40, 41)]);
-
-    let hold = Formula::hold(is("end"), 5).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&hold), [(40, 45)]);
-
-    // The record without the field is a sample that does not match.
-    let low = field("count", Condition::Less(Value::from(5)));
-    let held = Formula::while_matching(low).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&held), [(20, 30)]);
-
-    // Two fields: two patterns, combined by formulas.
-    let mut two = StreamSystem::new();
-    let both = |count: i64, zone: &str| {
-        Value::record([("count", Value::from(count)), ("zone", Value::from(zone))])
-    };
-    two.insert_stream(
-        "motion",
-        TimePointSequence::from_events(
-            "motion",
-            vec![
-                TimePointEvent::new(10, both(7, "gate")),
-                TimePointEvent::new(20, both(9, "yard")),
-                TimePointEvent::new(30, both(2, "yard")),
-            ],
-        )
-        .with_observed(window(0, 40)),
-    )
-    .unwrap();
-    let busy = Formula::while_matching(field("count", Condition::Greater(Value::from(5))));
-    let gate = Formula::while_matching(field("zone", Condition::Equals(Value::from("gate"))));
-    let both_at_once = Formula::And(vec![busy, gate]).evaluate_over(&two).unwrap();
-    assert_eq!(bounds(&both_at_once), [(10, 20)]);
-}
-
-#[test]
-fn a_field_pattern_over_a_member_that_is_not_values_is_a_type_mismatch() {
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream("motion", numbers("motion", &[(1, 5)]))
-        .unwrap();
-    let pattern = field("count", Condition::Any);
-
-    assert!(matches!(
-        Formula::occurs(pattern.clone()).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { key, .. }) if key.as_str() == "motion"
-    ));
-    assert!(matches!(
-        Events::Matching(pattern.clone()).evaluate_over(&system),
-        Err(ProcessError::ValueTypeMismatch { .. })
-    ));
-
-    // A whole-value pattern over a member of records is a mismatch the other way.
-    let records = counts(&[(1, count_record(Value::from(1)))]);
-    assert!(
-        Formula::occurs(Pattern::new("motion", Condition::Any::<i64>))
-            .evaluate_over(&records)
-            .is_err()
-    );
-    assert!(Formula::occurs(pattern).evaluate_over(&records).is_ok());
-}
-
-#[test]
-fn a_field_and_a_projection_differ_only_for_an_event_without_the_field() {
-    let system = counts(&[
-        (10, count_record(Value::from(7))),
-        (20, Value::record([("zone", Value::from("a"))])),
-        (30, count_record(Value::from(9))),
-    ]);
-    let processor = vec![
-        Processor::new("count", Events::project("motion", "count", Kind::Value)),
-        Processor::new(
-            "by_field",
-            Formula::while_matching(field("count", Condition::Greater(Value::from(5)))),
-        ),
-        Processor::new(
-            "by_projection",
-            Formula::while_matching(Pattern::new("count", Condition::Greater(Value::from(5)))),
-        ),
-    ];
-    let result = update::run(&system, &processor).unwrap();
-
-    // The field pattern reads the record without a count as a sample that does
-    // not match, which ends the span; the projection drops it.
-    assert_eq!(
-        bounds(result.intervals("by_field").unwrap()),
-        [(10, 20), (30, 100)]
-    );
-    assert_eq!(
-        bounds(result.intervals("by_projection").unwrap()),
-        [(10, 100)]
-    );
-}
-
-/// A record stream where `n` is, at each event, an integer, a float, null,
-/// text, or (when `gaps` allows) absent, and `a.n` an integer.
-fn field_stream(random: &mut Random, gaps: bool) -> StreamSystem {
-    let mut timestamps: Vec<i64> = (0..random.below(16))
-        .map(|_| random.between(DOMAIN_START, DOMAIN_END))
-        .collect();
-    timestamps.sort_unstable();
-    timestamps.dedup();
-
-    let events = timestamps
-        .into_iter()
-        .map(|timestamp| {
-            let mut fields = vec![(
-                "a",
-                Value::record([("n", Value::from(random.between(0, 4)))]),
-            )];
-            match random.below(if gaps { 6 } else { 5 }) {
-                0 | 1 => fields.push(("n", Value::from(random.between(0, 4)))),
-                2 => fields.push(("n", Value::from(random.between(0, 8) as f64 / 2.0))),
-                3 => fields.push(("n", Value::Null)),
-                4 => fields.push(("n", Value::from("text"))),
-                _ => {}
-            }
-            TimePointEvent::new(timestamp, Value::record(fields))
-        })
-        .collect();
-
-    let mut system = StreamSystem::new();
-    system
-        .insert_stream(
-            "motion",
-            TimePointSequence::from_events("motion", events).with_observed(extent(random)),
-        )
-        .unwrap();
-    system
-}
-
-fn random_field_condition(random: &mut Random) -> Condition<Value> {
-    let bound = || Value::from(2);
-    match random.below(7) {
-        0 => Condition::Equals(bound()),
-        1 => Condition::Less(bound()),
-        2 => Condition::GreaterOrEqual(Value::from(1.5)),
-        3 => Condition::Equals(Value::Null),
-        4 => Condition::Not(Box::new(Condition::Equals(bound()))),
-        5 => Condition::Within {
-            low: Value::from(1),
-            high: Value::from(3),
-        },
-        _ => Condition::Any,
-    }
-}
-
-/// The same formulas over a field and over the field projected with
-/// `Kind::Value`, as a processor with the outputs `field` and `projected`.
-fn field_and_projection(random: &mut Random, path: &str, between: bool) -> Vec<Processor> {
-    let condition = random_field_condition(random);
-    let end = random_field_condition(random);
-    let (by_field, by_projection) = if between {
-        (
-            Formula::between(
-                Pattern::field("motion", path, condition.clone()),
-                Pattern::field("motion", path, end.clone()),
-            ),
-            Formula::between(
-                Pattern::new("projected", condition),
-                Pattern::new("projected", end),
-            ),
-        )
-    } else {
-        (
-            Formula::while_matching(Pattern::field("motion", path, condition.clone())),
-            Formula::while_matching(Pattern::new("projected", condition)),
-        )
-    };
-
-    vec![
-        Processor::new("projected", Events::project("motion", path, Kind::Value)),
-        Processor::new("field", by_field),
-        Processor::new("projection", by_projection),
-    ]
-}
-
-#[test]
-fn between_and_while_over_a_field_equal_them_over_its_projection() {
-    for_each_seed(property_cases(), |random, _| {
-        let system = field_stream(random, false);
-        let path = if random.chance(1, 2) { "n" } else { "a.n" };
-        let between = random.chance(1, 2);
-        let result = update::run(&system, &field_and_projection(random, path, between)).unwrap();
-
-        let by_field = result.intervals("field").unwrap();
-        let by_projection = result.intervals("projection").unwrap();
-        assert_eq!(bounds(by_field), bounds(by_projection));
-        assert_eq!(by_field.observed(), by_projection.observed());
-    });
-}
-
-#[test]
-fn matching_a_field_equals_matching_its_projection_even_with_gaps() {
-    for_each_seed(property_cases(), |random, _| {
-        let system = field_stream(random, true);
-        let condition = random_field_condition(random);
-        let processor = vec![
-            Processor::new("projected", Events::project("motion", "n", Kind::Value)),
-            Processor::new(
-                "projection",
-                Events::Matching(Pattern::new("projected", condition.clone())),
-            ),
-        ];
-        let result = update::run(&system, &processor).unwrap();
-        let by_projection = instants(result.points::<Value>("projection").unwrap());
-
-        assert_eq!(
-            matched_instants(field("n", condition), &system),
-            by_projection
-        );
-    });
 }

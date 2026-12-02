@@ -1,6 +1,5 @@
 //! A system shaped like a real sensor dataset: one building, sensors filed under
-//! id-like keys with their descriptions in the attributes, and the facts the
-//! library never interprets (time unit, origin) in metadata. Each test checks
+//! id-like stream ids with their descriptions in the attributes. Each test checks
 //! one way such a dataset is built or used.
 //!
 //! The clock is in seconds from the start of the recording, which spans
@@ -8,8 +7,8 @@
 
 use chronoloom::stream_system::UpdateError;
 use chronoloom::{
-    Condition, Edge, Events, Extent, Formula, Metadata, Pattern, Processor, StreamSystem,
-    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Extent, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
 const MOTION: &str = "sensor-7f3a";
@@ -48,7 +47,7 @@ fn timestamps<T>(sequence: &TimePointSequence<T>) -> Vec<i64> {
     sequence.iter().map(|event| event.timestamp()).collect()
 }
 
-/// Edge events: motion starts and ends are stated outright.
+/// Motion starts and ends are stated outright.
 fn motion_points() -> TimePointSequence<String> {
     TimePointSequence::from_events(
         "motion events",
@@ -106,9 +105,10 @@ fn agent_timeline(label: &str, start: i64, end: i64) -> TimeIntervalSequence {
 /// The members derived from the others: motion, crowding and presence.
 fn derivations() -> Vec<Processor> {
     vec![
-        Processor::new(MOTION_ACTIVE, motion_formula()),
-        Processor::new(CROWDED, crowded_formula()),
+        Processor::new(MOTION_ACTIVE, MOTION_ACTIVE, motion_formula()),
+        Processor::new(CROWDED, CROWDED, crowded_formula()),
         Processor::new(
+            ANY_AGENT,
             ANY_AGENT,
             Formula::state(FIRST_AGENT).or(Formula::state(SECOND_AGENT)),
         ),
@@ -117,7 +117,7 @@ fn derivations() -> Vec<Processor> {
 
 /// One building, every mapping of a sensor dataset at once.
 fn building() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system.insert_stream(MOTION, motion_points()).unwrap();
     system.insert_stream(OCCUPANCY, occupancy_points()).unwrap();
     system.insert_stream(CROSSINGS, crossing_points()).unwrap();
@@ -135,46 +135,9 @@ fn building() -> StreamSystem {
     system
 }
 
-fn describe(system: &mut StreamSystem) {
-    system
-        .metadata_mut()
-        .insert("time_unit".into(), "seconds".into());
-    system
-        .metadata_mut()
-        .insert("origin".into(), "2026-01-01T00:00:00Z".into());
-    for (key, unit) in [
-        (MOTION, "event"),
-        (MOTION_ACTIVE, "state"),
-        (OCCUPANCY, "people"),
-        (CROWDED, "state"),
-        (CROSSINGS, "event"),
-        (FIRST_AGENT, "state"),
-        (SECOND_AGENT, "state"),
-        (ANY_AGENT, "state"),
-    ] {
-        system
-            .member_metadata_mut(key)
-            .unwrap()
-            .insert("unit".into(), unit.into());
-    }
-}
-
-fn unit_of(system: &StreamSystem, key: &str) -> Option<String> {
-    system
-        .member_metadata(key)
-        .and_then(|metadata| metadata.get("unit"))
-        .cloned()
-}
-
 #[test]
 fn motion_edges_become_a_timeline_observed_like_the_events() {
-    let mut system = building();
-    system
-        .add_processor(Processor::new(
-            "edges",
-            Events::Edges(Formula::state(MOTION_ACTIVE)),
-        ))
-        .unwrap();
+    let system = building();
     let active = system.intervals(MOTION_ACTIVE).unwrap();
 
     assert_eq!(bounds(active), [(100, 250), (400, 460)]);
@@ -182,17 +145,12 @@ fn motion_edges_become_a_timeline_observed_like_the_events() {
     // Inactive and unknown differ: the sensor watched [0, 600).
     assert!(!active.contains(300) && active.is_observed(300));
     assert!(!active.contains(700) && !active.is_observed(700));
-    // The labels live in the attributes, the keys stay the sensor ids, and a
+    // The labels live in the attributes, the stream ids stay the sensor ids, and a
     // derived member is labelled with the formula it came from.
     assert_eq!(system.get(MOTION).unwrap().label(), "motion events");
     assert_eq!(
         active.label(),
         format!("between({MOTION} = \"motion_start\", {MOTION} = \"motion_end\")")
-    );
-    // And the edges of the state hand the events back.
-    assert_eq!(
-        timestamps(system.points::<Edge>("edges").unwrap()),
-        [100, 250, 400, 460]
     );
 }
 
@@ -250,14 +208,14 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
         .unwrap();
 
     // Every member ends at the stop, whatever it observed before.
-    for key in system.keys() {
-        let observed = system.get(key.as_str()).unwrap().observed();
-        assert!(observed.contains(stopped_at - 1), "{key} stops too early");
-        assert!(!observed.contains(stopped_at), "{key} outlives the stop");
+    for id in system.stream_ids() {
+        let observed = system.get(id.as_str()).unwrap().observed();
+        assert!(observed.contains(stopped_at - 1), "{id} stops too early");
+        assert!(!observed.contains(stopped_at), "{id} outlives the stop");
         assert_eq!(
             observed.as_slice().last().map(|span| span.bounds().1),
             Some(stopped_at),
-            "{key}"
+            "{id}"
         );
     }
 
@@ -281,76 +239,51 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
 }
 
 #[test]
-fn metadata_describes_the_system_and_each_member_and_survives_a_relabel() {
+fn a_relabel_changes_only_the_description() {
     let mut system = building();
-    describe(&mut system);
 
-    assert_eq!(
-        system.metadata().get("time_unit").map(String::as_str),
-        Some("seconds")
-    );
-    assert_eq!(
-        system.metadata().get("origin").map(String::as_str),
-        Some("2026-01-01T00:00:00Z")
-    );
-    assert_eq!(unit_of(&system, OCCUPANCY).as_deref(), Some("people"));
-    assert_eq!(unit_of(&system, MOTION_ACTIVE).as_deref(), Some("state"));
-
-    let before: Metadata = system.member_metadata(CROSSINGS).unwrap().clone();
     let data = timestamps(system.points::<String>(CROSSINGS).unwrap());
     system.relabel(CROSSINGS, "entrance traffic").unwrap();
 
-    // Key, data and metadata stay; only the description changes.
+    // The id and data stay; only the description changes.
     assert_eq!(system.get(CROSSINGS).unwrap().label(), "entrance traffic");
     assert_eq!(
         timestamps(system.points::<String>(CROSSINGS).unwrap()),
         data
     );
-    assert_eq!(system.member_metadata(CROSSINGS), Some(&before));
     // A derived stream is described by its formula, and is not relabelled.
     assert_eq!(
         system.relabel(CROWDED, "busy room"),
         Err(UpdateError::Derived {
-            key: CROWDED.into()
+            stream: CROWDED.into()
         })
     );
-    assert_eq!(system.metadata().len(), 2);
 
     // A clone carries it all, and equality sees it.
     let copy = system.clone();
     assert_eq!(copy, system);
-    system
-        .member_metadata_mut(CROSSINGS)
-        .unwrap()
-        .insert("unit".into(), "people".into());
+    system.relabel(CROSSINGS, "door traffic").unwrap();
     assert_ne!(copy, system);
 }
 
 #[test]
 fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
     let mut system = building();
-    describe(&mut system);
     system.relabel(MOTION, "movement events").unwrap();
 
     let window = system.slice(100..400);
 
-    assert!(window.keys().eq(system.keys()));
-    assert_eq!(window.metadata(), system.metadata());
-    for key in system.keys() {
-        let key = key.as_str();
+    assert!(window.stream_ids().eq(system.stream_ids()));
+    for id in system.stream_ids() {
+        let id = id.as_str();
         assert_eq!(
-            window.member_metadata(key),
-            system.member_metadata(key),
-            "{key}"
-        );
-        assert_eq!(
-            window.get(key).unwrap().label(),
-            system.get(key).unwrap().label(),
-            "{key}"
+            window.get(id).unwrap().label(),
+            system.get(id).unwrap().label(),
+            "{id}"
         );
         // Every member is observed over the window and nowhere else.
-        let observed = window.get(key).unwrap().observed();
-        assert_eq!(extent_bounds(observed), [(100, 400)], "{key}");
+        let observed = window.get(id).unwrap().observed();
+        assert_eq!(extent_bounds(observed), [(100, 400)], "{id}");
     }
 
     assert_eq!(

@@ -10,7 +10,7 @@ mod validator;
 use serde_json::{json, Value as Json};
 
 use chronoloom::serialisation::processor_json_schema;
-use chronoloom::{Condition, Formula, Group, Input, Kind, Pattern, Processor, Schema, Value};
+use chronoloom::{Condition, Formula, Input, Kind, Pattern, Processor};
 
 const FIXTURE: &str = "tests/fixtures/processor.schema.json";
 
@@ -69,20 +69,11 @@ fn written(processor: &Processor) -> Json {
 
 #[test]
 fn the_schema_accepts_a_document_with_declared_inputs() {
-    let presence = Processor::new(
-        "presence",
-        chronoloom::Recipe::per_entity(Group::new("records", "agent"), Formula::state("timeline")),
-    )
-    .with_input("timeline", Input::Timeline)
-    .with_input("edges", Input::Edges)
-    .with_input(
-        "records",
-        Input::Records(Schema::record([
-            ("agent", Schema::Text),
-            ("dwell", Schema::optional(Schema::Float)),
-        ])),
-    );
+    let presence = Processor::new("presence", "presence", Formula::state("timeline"))
+        .with_input("timeline", Input::Timeline)
+        .with_input("log", Input::Points(Kind::Text));
     let busy = Processor::new(
+        "busy",
         "busy",
         Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
     )
@@ -94,34 +85,30 @@ fn the_schema_accepts_a_document_with_declared_inputs() {
         assert_eq!(problems(&document), Vec::<String>::new());
     }
 
-    let empty = written(&Processor::new("a", Formula::state("b")));
+    let empty = written(&Processor::new("a", "a", Formula::state("b")));
     assert!(empty.get("inputs").is_none());
     assert_eq!(problems(&empty), Vec::<String>::new());
 }
 
 #[test]
-fn the_schema_accepts_every_shape_of_value_in_a_condition() {
-    for constant in [
-        Value::Null,
-        Value::Bool(true),
-        Value::Integer(5),
-        Value::Float(5.5),
-        Value::from("text"),
-        Value::record([("inner", Value::record([("n", Value::Integer(-1))]))]),
-    ] {
-        let processor = Processor::new(
-            "a",
-            Formula::occurs(Pattern::field("r", "path", Condition::Equals(constant))),
-        );
+fn the_schema_accepts_a_pattern_of_every_value_type() {
+    let patterns = [
+        Pattern::new("a", Condition::Equals(1.5_f64)),
+        Pattern::new("a", Condition::Equals(1_i64)),
+        Pattern::new("a", Condition::Equals(true)),
+        Pattern::new("a", Condition::Equals(String::from("text"))),
+    ];
+    for pattern in patterns {
+        let processor = Processor::new("b", "b", Formula::occurs(pattern));
         assert_eq!(problems(&written(&processor)), Vec::<String>::new());
     }
 }
 
 #[test]
 fn the_schema_refuses_what_a_reader_refuses() {
-    let output = |formula: Json| json!({"format": 1, "output": "a", "formula": formula});
+    let output = |formula: Json| json!({"format": 2, "id": "a", "output": "a", "formula": formula});
     let pattern = |extra: Json| {
-        let mut base = json!({"key": "k", "type": "i64", "condition": {"equals": 1}});
+        let mut base = json!({"stream": "k", "type": "i64", "condition": {"equals": 1}});
         base.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
@@ -131,26 +118,35 @@ fn the_schema_refuses_what_a_reader_refuses() {
     assert_eq!(problems(&pattern(json!({}))), Vec::<String>::new());
 
     let refused = [
+        json!({"format": 1, "id": "a", "output": "a", "formula": {"state": {"state": "b"}}}),
         json!({"format": 2, "output": "a", "formula": {"state": {"state": "b"}}}),
-        json!({"output": "a", "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": "a"}),
-        json!({"format": 1, "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": 5, "formula": {"state": {"state": "a"}}}),
-        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": "points"}],
+        json!({"id": "a", "output": "a", "formula": {"state": {"state": "b"}}}),
+        json!({"format": 2, "id": "a", "output": "a"}),
+        json!({"format": 2, "id": "a", "formula": {"state": {"state": "b"}}}),
+        json!({"format": 2, "id": "a", "output": 5, "formula": {"state": {"state": "a"}}}),
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": "points"}],
                "formula": {"state": {"state": "b"}}}),
-        json!({"format": 1, "output": "a", "inputs": [{"key": "b", "input": {"points": "edge"}}],
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": {"points": "edge"}}],
                "formula": {"state": {"state": "b"}}}),
         output(json!({"state": {"nonsense": 1}})),
         pattern(json!({"type": "char"})),
-        pattern(json!({"path": "a.b"})),
+        pattern(json!({"type": "value"})),
+        pattern(json!({"type": "edge", "condition": {"equals": "start"}})),
+        json!({"format": 2, "id": "a", "output": "a", "inputs": [{"stream": "b", "input": "edges"}],
+               "formula": {"state": {"state": "b"}}}),
+        json!({"format": 2, "id": "a", "output": "a", "formula": {"events": {"edges": {"state": "b"}}}}),
         pattern(json!({"condition": {"equals": "one"}})),
         pattern(json!({"condition": {"sideways": 1}})),
-        pattern(json!({"key": 7})),
+        pattern(json!({"stream": 7})),
         output(json!({"state": {"while": {
-            "pattern": {"key": "k", "type": "i64", "condition": "any"},
+            "pattern": {"stream": "k", "type": "i64", "condition": "any"},
             "timeout": "soon"
         }}})),
-        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "complex"}}})),
+        output(json!({"events": {"project": {"stream": "a", "path": "p", "into": "integer"}}})),
+        output(json!({"events": {"changes": {"stream": 7}}})),
+        output(
+            json!({"per_entity": {"by": {"stream": "r", "path": "id"}, "formula": {"state": "b"}}}),
+        ),
     ];
     for document in &refused {
         assert!(
@@ -159,10 +155,9 @@ fn the_schema_refuses_what_a_reader_refuses() {
         );
     }
 
-    // And the same documents that are valid but for the one change.
-    let valid_projection =
-        output(json!({"events": {"project": {"key": "a", "path": "p", "into": "integer"}}}));
-    assert_eq!(problems(&valid_projection), Vec::<String>::new());
+    // And the same document that is valid but for the one change.
+    let valid_changes = output(json!({"events": {"changes": {"stream": "a"}}}));
+    assert_eq!(problems(&valid_changes), Vec::<String>::new());
 }
 
 /// The lines of the first code block after `heading`, without the fences.

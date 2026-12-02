@@ -3,8 +3,7 @@
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
-//! derive timelines from events, on a finished recording or online as the data
-//! arrives. This page names the types; the README walks through examples.
+//! derive timelines from events over a recording held whole. This page names the types; the README walks through examples.
 //!
 //! # Primitives
 //!
@@ -57,9 +56,9 @@
 //! use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
 //!
 //! let mut uptime = TimeIntervalSequence::new("uptime");
-//! uptime.insert(TimeIntervalEvent::span(0, 5)?);
-//! uptime.insert(TimeIntervalEvent::span(20, 30)?);
-//! uptime.insert(TimeIntervalEvent::span(5, 25)?);
+//! uptime.insert(TimeIntervalEvent::span(0, 5)?)?;
+//! uptime.insert(TimeIntervalEvent::span(20, 30)?)?;
+//! uptime.insert(TimeIntervalEvent::span(5, 25)?)?;
 //!
 //! // The last span bridged the gap, so all three are one.
 //! assert_eq!(uptime.len(), 1);
@@ -79,67 +78,35 @@
 //!
 //! A [`Formula`] describes a state as data: active between one kind of event
 //! and the next, while a value stays within bounds, held for a duration after
-//! an event, or wherever other states are. A [`Processor`] is one recipe: the
-//! inputs it reads, a formula over them, and the one output it produces; it is
-//! how point sequences become timelines and timelines become [`Edge`] events.
-//! A [`StreamSystem`] runs them, on a finished recording or online, and a live
-//! one produces the same outputs as in batch, chunk by chunk, as watermarks
-//! make the data final.
+//! an event, or wherever other states are. A [`Processor`] is one recipe: its
+//! id, the inputs it reads, a formula over them, and the one output it
+//! produces; it is
+//! how point sequences become timelines, and timelines become new ones.
+//! A [`StreamSystem`] runs them over the data it holds.
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
 //! and [`Processor::validate`] lists every problem without a system.
 //!
-//! # Datasets
-//!
-//! A [`StreamSystem`] is also a dataset. It files streams under a [`Key`],
-//! carries opaque [`Metadata`] on itself and on each stream, remembers which
-//! [`Processor`] a derived stream came from, and [`StreamSystem::observe`] and
-//! [`StreamSystem::slice`] narrow every stream to an extent or a window of
-//! time at once. The README walks through an example.
-//!
-//! # Record values
-//!
-//! A [`Value`] is a dynamic payload (null, bool, integer, float, text or a record
-//! of named fields) for a `TimePointSequence<Value>`, beside the sequences of
-//! one fixed value type. A [`Schema`] says what shape the values of a member
-//! must have ([`StreamSystem::set_schema`]), and [`Events::Project`] reads a
-//! field of each record out into a sequence of its own, online as well as in
-//! batch. The README walks through an example.
-//!
-//! # One timeline per entity
-//!
-//! A [`Group`] names a member of `Value` records and the field that says which
-//! entity each is about, and [`Recipe::per_entity`], [`Recipe::any_entity`] and
-//! [`Recipe::count_entities`] build on it: one timeline per entity under
-//! `<output key>/<entity>`, their union, and how many are active, as the changes
-//! of a count. A live [`StreamSystem`] makes an entity when its first record is recorded.
-//! The README walks through a presence example.
-//!
 //! # Stream systems
 //!
-//! A [`StreamSystem`] holds the streams of a subject and a list of
-//! [`Processor`]s, each one recipe: inputs, a formula, one output. Its derived
-//! streams are read-only and follow every change: an
-//! [`update`](StreamSystem::update) records into the streams, all or nothing,
-//! and evaluates again the processors that read what changed, and no others,
-//! returning a [`Report`]. A processor whose output is a stream it reads is a
-//! transform: it rewrites that stream, and the transforms of one stream chain
-//! in the order they are added.
-//!
-//! The mode is a type parameter. [`Batch`] holds a dataset whole. [`Live`],
-//! made by [`StreamSystem::live`], moves a frontier per stream with the
-//! watermarks of an [`Update`] and runs the processors incrementally over what
-//! became final, reporting a [`LiveReport`] of [`Chunk`]s that joined end to end
-//! are the batch result. [`StreamSystem::drain`] hands the final part of a live
-//! system over as a batch one, and [`StreamSystem::into_live`] goes the other
-//! way.
+//! A [`StreamSystem`] is a [`DatasetMode`], the streams of a subject by
+//! [`StreamId`], and its [`Processor`]s by [`ProcessorId`]. A stream is a
+//! timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64` or
+//! `String`); a derived stream is the output of a processor, labelled with its
+//! formula, and [`StreamSystem::producer`] finds that processor. Live mode is a
+//! placeholder for now, behaving exactly as batch mode. Derived streams are
+//! read-only and follow every change: an [`update`](StreamSystem::update)
+//! records into the streams, all or nothing, and evaluates again the
+//! processors that read what changed, and no others, returning a [`Report`]. A
+//! recorded stream is never rewritten: cleaning one is a processor writing a
+//! new derived stream. As a dataset, [`StreamSystem::observe`] and
+//! [`StreamSystem::slice`] narrow every stream to an extent or a window of time
+//! at once.
 //!
 //! # Saving and loading
 //!
 //! With the `serde` feature, sequences, systems and processors are saved and loaded with any
 //! self-describing format, as documents that start with a format version and
 //! are validated when read, so a document that loads is always a valid value.
-//! A live system is saved as a checkpoint, with the running state of its
-//! processors, and restored to go on exactly as one that never stopped.
 //! The `serialisation` module (present with the feature) documents the format,
 //! and with the `json-schema` feature it also gives the JSON Schema of a
 //! processor.
@@ -196,16 +163,12 @@ pub mod sequences;
 pub mod serialisation;
 mod store;
 pub mod stream_system;
-pub mod values;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
-pub use processing::{
-    Condition, Edge, Events, Formula, Group, Input, Kind, OpenEnd, Pattern, ProcessError, Recipe,
-};
-pub use processor::Processor;
+pub use processing::{Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Recipe};
+pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, Batch, Chunk, Key, Live, LiveReport, Metadata, Mode, PointValue,
-    RecordError, Report, Sequence, StreamSystem, Update, UpdateError,
+    AnyPointSequence, AnyValue, DatasetMode, PointValue, RecordError, Report, Sequence, StreamId,
+    StreamSystem, Update, UpdateError,
 };
-pub use values::{Schema, SchemaError, Value};

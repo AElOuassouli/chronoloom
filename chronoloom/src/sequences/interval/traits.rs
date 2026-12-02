@@ -25,18 +25,20 @@ impl fmt::Display for TimeIntervalSequence {
 }
 
 impl PartialEq for TimeIntervalSequence {
-    /// Two timelines are equal when they describe the same thing and cover the
-    /// same instants.
+    /// Two timelines are equal when they describe the same thing, cover the
+    /// same instants over the same extent, and are both closed or both open,
+    /// from the same start, since the same instant and with the same spans
+    /// recorded across it.
     ///
     /// The description counts because it is part of what a timeline *is*: `up`
     /// and `reachable` are two states, even on a day they happened to coincide.
     /// [`covers_same`] is the other half on its own, and the one the set-algebra
     /// identities are stated with.
     ///
-    /// Written out rather than derived so the spans and the label alone decide.
-    /// The duration is a function of the spans — comparing it could only ever
-    /// agree, or reveal a bookkeeping bug by disagreeing, and equality is the
-    /// wrong place to discover that.
+    /// Written out rather than derived so the spans, the label, the extent and
+    /// the open span alone decide. The duration is a function of the spans —
+    /// comparing it could only ever agree, or reveal a bookkeeping bug by
+    /// disagreeing, and equality is the wrong place to discover that.
     ///
     /// [`covers_same`]: TimeIntervalSequence::covers_same
     fn eq(&self, other: &Self) -> bool {
@@ -44,25 +46,43 @@ impl PartialEq for TimeIntervalSequence {
             && self.attribute == other.attribute
             && self.transformation == other.transformation
             && self.observed == other.observed
+            && self.open == other.open
     }
 }
 
 impl Eq for TimeIntervalSequence {}
 
 impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
-    /// Mark every span as covered, merging into what is already there.
+    /// Mark every span as covered, merging into what is already there, as
+    /// inserting them one by one with [`insert`] does.
+    ///
+    /// Extending cannot fail, so the spans [`insert`] would refuse are
+    /// skipped: on a timeline ending with an open span, those ending after
+    /// the instant it was (re-)opened. They change nothing, the extent
+    /// included, as though they had not been fed.
+    ///
+    /// [`insert`]: TimeIntervalSequence::insert
     fn extend<I: IntoIterator<Item = TimeIntervalEvent<()>>>(&mut self, spans: I) {
         // Appending and renormalizing beats inserting one at a time: it shifts
         // the tail once rather than once per span.
         let mut combined = std::mem::take(&mut self.spans);
-        combined.extend(spans);
+        match self.open {
+            // The one comparison `insert` refuses by, the two errors together.
+            Some(open) => {
+                combined.extend(spans.into_iter().filter(|span| span.end() <= open.since))
+            }
+            None => combined.extend(spans),
+        }
 
         // Marking more of a state covered does not change which state it is, so
         // the description carries over untouched.
         let spans = normalize(combined);
         let mut observed = std::mem::take(&mut self.observed);
         observed.grow(&spans);
+        let open = self.open;
         *self = Self::from_parts(self.attribute.clone(), self.transformation, spans, observed);
+        self.open = open;
+        self.settle_open_span();
     }
 }
 

@@ -1,13 +1,11 @@
-//! The streams of a stream system: keys, labels, recording, metadata, slicing
-//! and schemas.
+//! The streams of a stream system: ids, labels, recording and slicing.
 
 use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
 use chronoloom::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
-use chronoloom::stream_system::{AnyPointSequence, Key, RecordError, Sequence};
+use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
 use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
-use chronoloom::{Schema, SchemaError, Value};
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -25,27 +23,27 @@ fn points<T>(attribute: &str, events: impl IntoIterator<Item = (i64, T)>) -> Tim
     )
 }
 
-/// Add `sequence` to `system` as the stream under `key`.
-fn insert(system: &mut StreamSystem, key: &str, sequence: impl Into<Sequence>) {
+/// Add `sequence` to `system` as the stream under `id`.
+fn insert(system: &mut StreamSystem, id: &str, sequence: impl Into<Sequence>) {
     system
-        .insert_stream(key, sequence)
+        .insert_stream(id, sequence)
         .expect("a system with no processor takes any stream");
 }
 
 /// An update of one push of points.
 fn points_update<T: chronoloom::stream_system::PointValue>(
-    key: &str,
+    id: &str,
     events: impl IntoIterator<Item = TimePointEvent<T>>,
 ) -> Update {
     let mut update = Update::new();
-    update.points(key, events);
+    update.points(id, events);
     update
 }
 
 /// A system with an `f64` temperature, a `String` log, and an `up` timeline,
 /// all empty.
 fn machine() -> StreamSystem {
-    let mut machine = StreamSystem::new();
+    let mut machine = StreamSystem::batch();
     insert(
         &mut machine,
         "temperature",
@@ -57,45 +55,45 @@ fn machine() -> StreamSystem {
     machine
 }
 
-/// The timestamps the point sequence for `key` holds, in order.
-fn timestamps<T: 'static>(system: &StreamSystem, key: &str) -> Vec<i64> {
+/// The timestamps the point sequence for `id` holds, in order.
+fn timestamps<T: PointValue>(system: &StreamSystem, id: &str) -> Vec<i64> {
     system
-        .points::<T>(key)
+        .points::<T>(id)
         .expect("the sequence exists with this value type")
         .iter()
         .map(TimePointEvent::timestamp)
         .collect()
 }
 
-/// The bounds the timeline for `key` holds, in order.
-fn bounds(system: &StreamSystem, key: &str) -> Vec<(i64, i64)> {
+/// The bounds the timeline for `id` holds, in order.
+fn bounds(system: &StreamSystem, id: &str) -> Vec<(i64, i64)> {
     system
-        .intervals(key)
+        .intervals(id)
         .expect("the timeline exists")
         .iter()
         .map(TimeIntervalEvent::bounds)
         .collect()
 }
 
-fn unknown(key: &str) -> UpdateError {
+fn unknown(id: &str) -> UpdateError {
     UpdateError::Record(RecordError::Unknown {
-        key: key.to_owned(),
+        stream: id.to_owned(),
     })
 }
 
-fn shape_mismatch(key: &str) -> UpdateError {
+fn shape_mismatch(id: &str) -> UpdateError {
     UpdateError::Record(RecordError::ShapeMismatch {
-        key: key.to_owned(),
+        stream: id.to_owned(),
     })
 }
 
 #[test]
 fn a_new_system_holds_nothing() {
-    let system = StreamSystem::new();
+    let system = StreamSystem::batch();
 
     assert!(system.is_empty());
     assert_eq!(system.len(), 0);
-    assert_eq!(system.keys().count(), 0);
+    assert_eq!(system.stream_ids().count(), 0);
     assert_eq!(system, StreamSystem::default());
 }
 
@@ -111,15 +109,15 @@ fn streams_of_both_shapes_and_several_value_types_sit_together() {
 }
 
 #[test]
-fn iteration_is_in_key_order_however_the_system_was_built() {
+fn iteration_is_in_id_order_however_the_system_was_built() {
     let system = machine();
-    let keys: Vec<&str> = system.keys().map(Key::as_str).collect();
+    let ids: Vec<&str> = system.stream_ids().map(StreamId::as_str).collect();
 
-    assert_eq!(keys, ["log", "temperature", "up"]);
+    assert_eq!(ids, ["log", "temperature", "up"]);
 }
 
 #[test]
-fn typed_reads_refuse_the_wrong_type_shape_or_key() {
+fn typed_reads_refuse_the_wrong_type_shape_or_id() {
     let system = machine();
 
     assert!(system.points::<i64>("temperature").is_none());
@@ -130,11 +128,11 @@ fn typed_reads_refuse_the_wrong_type_shape_or_key() {
 }
 
 #[test]
-fn a_stream_is_found_under_the_key_it_was_inserted_with() {
+fn a_stream_is_found_under_the_id_it_was_inserted_with() {
     let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)]);
     let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)]);
 
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(&mut system, "union", a.union(&b));
     insert(
         &mut system,
@@ -154,8 +152,8 @@ fn a_stream_is_found_under_the_key_it_was_inserted_with() {
 }
 
 #[test]
-fn streams_with_one_label_and_different_keys_coexist() {
-    let mut system = StreamSystem::new();
+fn streams_with_one_label_and_different_ids_coexist() {
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "sensor-1",
@@ -177,23 +175,23 @@ fn streams_with_one_label_and_different_keys_coexist() {
 }
 
 #[test]
-fn iteration_follows_the_keys_whatever_the_labels() {
-    let mut system = StreamSystem::new();
+fn iteration_follows_the_ids_whatever_the_labels() {
+    let mut system = StreamSystem::batch();
     insert(&mut system, "b", TimeIntervalSequence::new("a"));
     insert(&mut system, "a", TimeIntervalSequence::new("z"));
 
     let labels: Vec<(&str, String)> = system
-        .keys()
-        .map(|key| {
-            let sequence = system.get(key.as_str()).expect("the key is listed");
-            (key.as_str(), sequence.label())
+        .stream_ids()
+        .map(|id| {
+            let sequence = system.get(id.as_str()).expect("the id is listed");
+            (id.as_str(), sequence.label())
         })
         .collect();
     assert_eq!(labels, [("a", String::from("z")), ("b", String::from("a"))]);
 }
 
 #[test]
-fn relabel_changes_the_label_and_keeps_the_key_and_the_data() -> Result<(), UpdateError> {
+fn relabel_changes_the_label_and_keeps_the_id_and_the_data() -> Result<(), UpdateError> {
     let mut system = machine();
     system.update(points_update(
         "temperature",
@@ -222,7 +220,7 @@ fn relabel_changes_the_label_and_keeps_the_key_and_the_data() -> Result<(), Upda
 }
 
 #[test]
-fn relabelling_an_unknown_key_changes_nothing() {
+fn relabelling_an_unknown_id_changes_nothing() {
     let mut system = machine();
     let before = system.clone();
 
@@ -234,12 +232,12 @@ fn relabelling_an_unknown_key_changes_nothing() {
 }
 
 #[test]
-fn equality_compares_keys_and_labels() {
-    let mut one = StreamSystem::new();
+fn equality_compares_ids_and_labels() {
+    let mut one = StreamSystem::batch();
     insert(&mut one, "x", points("a", [(10, 1)]));
-    let mut other_key = StreamSystem::new();
+    let mut other_key = StreamSystem::batch();
     insert(&mut other_key, "y", points("a", [(10, 1)]));
-    let mut other_label = StreamSystem::new();
+    let mut other_label = StreamSystem::batch();
     insert(&mut other_label, "x", points("b", [(10, 1)]));
 
     assert_ne!(one, other_key);
@@ -248,8 +246,8 @@ fn equality_compares_keys_and_labels() {
 }
 
 #[test]
-fn inserting_under_a_recorded_key_replaces_the_stream() {
-    let mut system = StreamSystem::new();
+fn inserting_under_a_recorded_id_replaces_the_stream() {
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "temperature",
@@ -311,7 +309,7 @@ fn recorded_spans_merge() -> Result<(), UpdateError> {
 }
 
 #[test]
-fn recording_for_an_unknown_key_creates_nothing() {
+fn recording_for_an_unknown_id_creates_nothing() {
     let mut system = machine();
     let before = system.clone();
 
@@ -352,7 +350,7 @@ fn recording_the_wrong_value_type_is_refused() {
     assert_eq!(
         refused,
         Err(UpdateError::Record(RecordError::ValueTypeMismatch {
-            key: String::from("temperature"),
+            stream: String::from("temperature"),
             expected: std::any::type_name::<f64>(),
             found: std::any::type_name::<i64>(),
         }))
@@ -363,16 +361,12 @@ fn recording_the_wrong_value_type_is_refused() {
 #[test]
 fn record_errors_describe_themselves() {
     let unknown = RecordError::Unknown {
-        key: String::from("humidity"),
+        stream: String::from("humidity"),
     };
 
     assert_eq!(
         unknown.to_string(),
         "no sequence for `humidity` in the system"
-    );
-    assert_eq!(
-        mismatch("sensor").to_string(),
-        "a value does not have the schema of `sensor`, at `distance`: expected integer, found text"
     );
 }
 
@@ -439,7 +433,7 @@ fn one_bad_push_rejects_the_whole_batch() {
             update.spans("temperature", [span(0, 10)]);
         },
         |update| {
-            update.points("log", [TimePointEvent::new(10, 'x')]);
+            update.points("log", [TimePointEvent::new(10, 1_i64)]);
         },
     ];
 
@@ -474,10 +468,10 @@ fn a_batch_reports_the_first_bad_push() {
 fn equality_ignores_insertion_order() {
     let timeline = || TimeIntervalSequence::from_spans("b", vec![span(0, 10)]);
 
-    let mut forward = StreamSystem::new();
+    let mut forward = StreamSystem::batch();
     insert(&mut forward, "a", points("a", [(10, 1.0_f64)]));
     insert(&mut forward, "b", timeline());
-    let mut backward = StreamSystem::new();
+    let mut backward = StreamSystem::batch();
     insert(&mut backward, "b", timeline());
     insert(&mut backward, "a", points("a", [(10, 1.0_f64)]));
 
@@ -485,14 +479,14 @@ fn equality_ignores_insertion_order() {
 }
 
 #[test]
-fn same_key_with_another_value_type_is_not_equal() {
-    let mut floats = StreamSystem::new();
+fn same_id_with_another_value_type_is_not_equal() {
+    let mut floats = StreamSystem::batch();
     insert(
         &mut floats,
         "reading",
         TimePointSequence::<f64>::new("reading"),
     );
-    let mut integers = StreamSystem::new();
+    let mut integers = StreamSystem::batch();
     insert(
         &mut integers,
         "reading",
@@ -545,13 +539,13 @@ fn a_sequence_reports_its_shape_and_size() -> Result<(), IntervalError> {
             TimeIntervalEvent::span(10, 15)?,
         ],
     ));
-    let readings = Sequence::from(points("reading", [(10, 'a'), (10, 'b'), (20, 'c')]));
+    let readings = Sequence::from(points("reading", [(10, 1_i64), (10, 2), (20, 3)]));
 
     assert_eq!(timeline.len(), 2);
     assert_eq!(readings.len(), 3);
     assert_eq!(readings.attribute().to_string(), "reading");
     assert!(readings.as_time_interval().is_none());
-    assert!(timeline.as_time_point::<char>().is_none());
+    assert!(timeline.as_time_point::<i64>().is_none());
     Ok(())
 }
 
@@ -564,7 +558,7 @@ fn a_system_can_move_between_threads() {
 }
 
 fn described_system() -> StreamSystem {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     insert(
         &mut system,
         "up",
@@ -576,69 +570,6 @@ fn described_system() -> StreamSystem {
         points("temperature", [(2, 1.5_f64), (8, 2.5)]),
     );
     system
-        .metadata_mut()
-        .insert("unit".to_owned(), "seconds".to_owned());
-    system
-        .member_metadata_mut("up")
-        .expect("up is recorded")
-        .insert("sensor".to_owned(), "a".to_owned());
-    system
-}
-
-#[test]
-fn a_member_starts_with_empty_metadata() {
-    let system = described_system();
-    assert!(system.member_metadata("temperature").unwrap().is_empty());
-    assert!(system.member_metadata("missing").is_none());
-    assert_eq!(
-        system.metadata().get("unit").map(String::as_str),
-        Some("seconds")
-    );
-}
-
-#[test]
-fn metadata_survives_clone_slice_and_relabel() {
-    let mut system = described_system();
-    let cloned = system.clone();
-    assert_eq!(cloned, system);
-
-    let sliced = system.slice(0..5);
-    assert_eq!(sliced.metadata(), system.metadata());
-    assert_eq!(sliced.member_metadata("up"), system.member_metadata("up"));
-
-    system.relabel("up", "uptime").unwrap();
-    assert_eq!(
-        system
-            .member_metadata("up")
-            .unwrap()
-            .get("sensor")
-            .map(String::as_str),
-        Some("a")
-    );
-}
-
-#[test]
-fn metadata_takes_part_in_equality() {
-    let mut system = described_system();
-    let before = system.clone();
-    system.metadata_mut().clear();
-    assert_ne!(system, before);
-}
-
-#[test]
-fn remove_then_insert_drops_member_metadata() {
-    let mut system = described_system();
-    system.remove_stream("up").unwrap();
-    insert(&mut system, "up", TimeIntervalSequence::new("up"));
-    assert!(system.member_metadata("up").unwrap().is_empty());
-
-    // Replacing in place drops it as well.
-    system
-        .member_metadata_mut("up")
-        .unwrap()
-        .insert("k".to_owned(), "v".to_owned());
-    insert(&mut system, "up", TimeIntervalSequence::new("up"));
-    assert!(system.member_metadata("up").unwrap().is_empty());
 }
 
 #[test]
@@ -669,274 +600,11 @@ fn slicing_with_unbounded_or_reversed_ranges() {
 }
 
 #[test]
-fn observing_still_works_with_metadata() {
+fn observing_narrows_every_stream() {
     let mut system = described_system();
     system
         .observe(&Extent::from_spans(vec![span(0, 5)]))
         .unwrap();
     assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
-    assert_eq!(system.member_metadata("up").unwrap().len(), 1);
-}
-
-// ---------------------------------------------------------------------------
-// Schemas
-// ---------------------------------------------------------------------------
-
-fn reading(distance: i64) -> Value {
-    Value::record([
-        ("agent", Value::from("a1")),
-        ("distance", Value::from(distance)),
-    ])
-}
-
-fn reading_schema() -> Schema {
-    Schema::record([
-        ("agent", Schema::Text),
-        ("distance", Schema::Integer),
-        ("note", Schema::optional(Schema::Text)),
-    ])
-}
-
-fn wrong_reading() -> Value {
-    Value::record([
-        ("agent", Value::from("a1")),
-        ("distance", Value::from("far")),
-    ])
-}
-
-/// The error a mismatching `wrong_reading` is.
-fn mismatch(key: &str) -> RecordError {
-    RecordError::SchemaMismatch {
-        key: key.to_owned(),
-        error: SchemaError {
-            path: "distance".to_owned(),
-            expected: "integer".to_owned(),
-            found: "text".to_owned(),
-        },
-    }
-}
-
-/// A system with an empty `sensor` of `Value` points under `reading_schema`,
-/// beside a `temperature` and an `up`.
-fn sensors() -> StreamSystem {
-    let mut system = machine();
-    insert(
-        &mut system,
-        "sensor",
-        TimePointSequence::<Value>::new("sensor"),
-    );
-    system.set_schema("sensor", reading_schema()).unwrap();
-    system
-}
-
-fn point(timestamp: i64, value: Value) -> TimePointEvent<Value> {
-    TimePointEvent::new(timestamp, value)
-}
-
-/// Record one `sensor` point into `system`.
-fn record_sensor(
-    system: &mut StreamSystem,
-    timestamp: i64,
-    value: Value,
-) -> Result<(), UpdateError> {
-    system
-        .update(points_update("sensor", [point(timestamp, value)]))
-        .map(|_| ())
-}
-
-#[test]
-fn a_member_starts_with_no_schema_and_takes_any_value() {
-    let mut system = StreamSystem::new();
-    insert(
-        &mut system,
-        "sensor",
-        TimePointSequence::<Value>::new("sensor"),
-    );
-
-    assert_eq!(system.schema("sensor"), None);
-    assert_eq!(system.schema("missing"), None);
-    record_sensor(&mut system, 1, wrong_reading()).unwrap();
-    record_sensor(&mut system, 2, Value::Null).unwrap();
-}
-
-#[test]
-fn set_schema_files_the_schema_and_replaces_it() {
-    let mut system = sensors();
-    assert_eq!(system.schema("sensor"), Some(&reading_schema()));
-
-    system.set_schema("sensor", Schema::Any).unwrap();
-    assert_eq!(system.schema("sensor"), Some(&Schema::Any));
-}
-
-#[test]
-fn set_schema_refuses_what_it_cannot_apply_and_changes_nothing() {
-    let mut system = sensors();
-    let before = system.clone();
-
-    assert_eq!(
-        system.set_schema("missing", Schema::Any),
-        Err(unknown("missing"))
-    );
-    assert_eq!(
-        system.set_schema("up", Schema::Any),
-        Err(shape_mismatch("up"))
-    );
-    assert!(matches!(
-        system.set_schema("temperature", Schema::Any),
-        Err(UpdateError::Record(RecordError::ValueTypeMismatch { key, expected, .. }))
-            if key == "temperature" && expected.contains("f64")
-    ));
-    assert_eq!(system, before);
-}
-
-#[test]
-fn set_schema_checks_the_events_already_recorded() {
-    let mut system = StreamSystem::new();
-    insert(
-        &mut system,
-        "sensor",
-        points(
-            "sensor",
-            [(1, reading(3)), (2, wrong_reading()), (3, reading(4))],
-        ),
-    );
-    let before = system.clone();
-
-    assert_eq!(
-        system.set_schema("sensor", reading_schema()),
-        Err(UpdateError::Record(mismatch("sensor")))
-    );
-    assert_eq!(system.schema("sensor"), None);
-    assert_eq!(system, before);
-
-    system.set_schema("sensor", Schema::Any).unwrap();
-}
-
-#[test]
-fn a_mismatching_point_is_refused_naming_the_path_and_changes_nothing() {
-    let mut system = sensors();
-    record_sensor(&mut system, 1, reading(3)).unwrap();
-    let before = system.clone();
-
-    assert_eq!(
-        record_sensor(&mut system, 2, wrong_reading()),
-        Err(UpdateError::Record(mismatch("sensor")))
-    );
-    assert_eq!(system, before);
-
-    // An unknown field and a missing one are refused too, with their paths.
-    let unknown_field = Value::record([
-        ("agent", Value::from("a1")),
-        ("distance", Value::from(1)),
-        ("speed", Value::from(2.0)),
-    ]);
-    assert!(matches!(
-        record_sensor(&mut system, 3, unknown_field),
-        Err(UpdateError::Record(RecordError::SchemaMismatch { error, .. })) if error.path == "speed"
-    ));
-    assert!(matches!(
-        record_sensor(&mut system, 3, Value::record([("agent", Value::from("a1"))])),
-        Err(UpdateError::Record(RecordError::SchemaMismatch { error, .. })) if error.path == "distance"
-    ));
-    assert_eq!(system, before);
-
-    record_sensor(&mut system, 2, reading(4)).unwrap();
-}
-
-#[test]
-fn a_batch_with_a_mismatching_value_records_nothing() {
-    let mut system = sensors();
-    let before = system.clone();
-
-    let mut update = Update::new();
-    update
-        .points("temperature", [TimePointEvent::new(1, 20.0_f64)])
-        .points("sensor", [point(1, reading(3)), point(2, wrong_reading())])
-        .spans("up", [span(0, 5)]);
-    assert_eq!(
-        system.update(update),
-        Err(UpdateError::Record(mismatch("sensor")))
-    );
-    assert_eq!(system, before);
-
-    let mut valid = Update::new();
-    valid
-        .points("sensor", [point(2, reading(4)), point(1, reading(3))])
-        .points("temperature", [TimePointEvent::new(1, 20.0_f64)]);
-    system.update(valid).unwrap();
-    assert_eq!(
-        system.points::<Value>("sensor").map(TimePointSequence::len),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_value_type_mismatch_is_reported_before_the_schema() {
-    let mut system = sensors();
-
-    let update = points_update("sensor", [TimePointEvent::new(1, 3.5_f64)]);
-    assert!(matches!(
-        system.update(update),
-        Err(UpdateError::Record(RecordError::ValueTypeMismatch { .. }))
-    ));
-}
-
-#[test]
-fn the_schema_is_part_of_equality() {
-    let with = sensors();
-    let mut without = with.clone();
-    let sequence = without.remove_stream("sensor").unwrap().unwrap();
-    insert(&mut without, "sensor", sequence);
-
-    assert_eq!(without.get("sensor"), with.get("sensor"));
-    assert_ne!(without, with);
-
-    let mut other = with.clone();
-    other.set_schema("sensor", Schema::Any).unwrap();
-    assert_ne!(other, with);
-}
-
-#[test]
-fn clone_relabel_slice_and_observe_keep_the_schema() {
-    let mut system = sensors();
-    record_sensor(&mut system, 1, reading(3)).unwrap();
-    record_sensor(&mut system, 20, reading(4)).unwrap();
-
-    assert_eq!(system.clone().schema("sensor"), Some(&reading_schema()));
-    assert_eq!(
-        system.slice(0..10).schema("sensor"),
-        Some(&reading_schema())
-    );
-
-    system.relabel("sensor", "distance sensor").unwrap();
-    assert_eq!(system.schema("sensor"), Some(&reading_schema()));
-
-    system
-        .observe(&Extent::from_spans(vec![span(0, 10)]))
-        .unwrap();
-    assert_eq!(system.schema("sensor"), Some(&reading_schema()));
-    assert_eq!(
-        record_sensor(&mut system, 2, wrong_reading()),
-        Err(UpdateError::Record(mismatch("sensor")))
-    );
-}
-
-#[test]
-fn replacing_or_removing_and_inserting_a_stream_drops_the_schema() {
-    let mut replaced = sensors();
-    insert(
-        &mut replaced,
-        "sensor",
-        TimePointSequence::<Value>::new("sensor"),
-    );
-    assert_eq!(replaced.schema("sensor"), None);
-
-    let mut removed = sensors();
-    removed.remove_stream("sensor").unwrap();
-    insert(
-        &mut removed,
-        "sensor",
-        TimePointSequence::<Value>::new("sensor"),
-    );
-    assert_eq!(removed.schema("sensor"), None);
+    assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
 }

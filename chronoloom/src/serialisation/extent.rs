@@ -9,7 +9,7 @@ use crate::sequences::Extent;
 ///
 /// Reading refuses a pair with `start >= end` and leaves the order and the
 /// overlaps to the caller, which normalizes.
-pub(crate) mod spans {
+mod spans {
     use super::{de, Deserialize, Deserializer, Serializer, TimeIntervalEvent, Timestamp};
 
     pub(crate) fn serialize<S: Serializer>(

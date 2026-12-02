@@ -662,354 +662,8 @@
         }
       ]
     },
-    "Condition5": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "equals": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not_equals": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "not_equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "less"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less_or_equal": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "less_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "greater"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater_or_equal": {
-              "$ref": "#/$defs/Value"
-            }
-          },
-          "required": [
-            "greater_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "within": {
-              "properties": {
-                "high": {
-                  "$ref": "#/$defs/Value"
-                },
-                "low": {
-                  "$ref": "#/$defs/Value"
-                }
-              },
-              "required": [
-                "low",
-                "high"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "within"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "in": {
-              "items": {
-                "$ref": "#/$defs/Value"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "in"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "and": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "and"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "or": {
-              "items": {
-                "$ref": "#/$defs/Condition5"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "or"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not": {
-              "$ref": "#/$defs/Condition5"
-            }
-          },
-          "required": [
-            "not"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Condition6": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "equals": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not_equals": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "not_equals"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "less"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "less_or_equal": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "less_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "greater"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "greater_or_equal": {
-              "$ref": "#/$defs/Edge"
-            }
-          },
-          "required": [
-            "greater_or_equal"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "within": {
-              "properties": {
-                "high": {
-                  "$ref": "#/$defs/Edge"
-                },
-                "low": {
-                  "$ref": "#/$defs/Edge"
-                }
-              },
-              "required": [
-                "low",
-                "high"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "within"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "in": {
-              "items": {
-                "$ref": "#/$defs/Edge"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "in"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "and": {
-              "items": {
-                "$ref": "#/$defs/Condition6"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "and"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "or": {
-              "items": {
-                "$ref": "#/$defs/Condition6"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "or"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "not": {
-              "$ref": "#/$defs/Condition6"
-            }
-          },
-          "required": [
-            "not"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Edge": {
-      "oneOf": [
-        {
-          "const": "start",
-          "type": "string"
-        },
-        {
-          "const": "end",
-          "type": "string"
-        }
-      ]
-    },
     "Events": {
       "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "edges": {
-              "$ref": "#/$defs/Formula"
-            }
-          },
-          "required": [
-            "edges"
-          ],
-          "type": "object"
-        },
         {
           "additionalProperties": false,
           "properties": {
@@ -1027,46 +681,18 @@
           "properties": {
             "changes": {
               "properties": {
-                "key": {
-                  "$ref": "#/$defs/Key"
+                "stream": {
+                  "$ref": "#/$defs/StreamId"
                 }
               },
               "required": [
-                "key"
+                "stream"
               ],
               "type": "object"
             }
           },
           "required": [
             "changes"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "project": {
-              "properties": {
-                "into": {
-                  "$ref": "#/$defs/Kind"
-                },
-                "key": {
-                  "$ref": "#/$defs/Key"
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "key",
-                "path",
-                "into"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "project"
           ],
           "type": "object"
         }
@@ -1078,7 +704,7 @@
           "additionalProperties": false,
           "properties": {
             "state": {
-              "$ref": "#/$defs/Key"
+              "$ref": "#/$defs/StreamId"
             }
           },
           "required": [
@@ -1093,10 +719,6 @@
               "properties": {
                 "end": {
                   "$ref": "#/$defs/Pattern"
-                },
-                "open": {
-                  "$ref": "#/$defs/OpenEnd",
-                  "default": "extent"
                 },
                 "start": {
                   "$ref": "#/$defs/Pattern"
@@ -1228,21 +850,6 @@
         }
       ]
     },
-    "Group": {
-      "properties": {
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "key",
-        "path"
-      ],
-      "type": "object"
-    },
     "Input": {
       "oneOf": [
         {
@@ -1260,27 +867,8 @@
             "points"
           ],
           "type": "object"
-        },
-        {
-          "const": "edges",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "records": {
-              "$ref": "#/$defs/Schema"
-            }
-          },
-          "required": [
-            "records"
-          ],
-          "type": "object"
         }
       ]
-    },
-    "Key": {
-      "type": "string"
     },
     "Kind": {
       "oneOf": [
@@ -1299,24 +887,75 @@
         {
           "const": "text",
           "type": "string"
-        },
-        {
-          "const": "value",
-          "type": "string"
         }
       ]
     },
-    "OpenEnd": {
+    "Pattern": {
       "oneOf": [
         {
-          "const": "extent",
-          "type": "string"
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Condition"
+            },
+            "type": {
+              "const": "f64"
+            }
+          }
         },
         {
-          "const": "head",
-          "type": "string"
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Condition2"
+            },
+            "type": {
+              "const": "i64"
+            }
+          }
+        },
+        {
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Condition3"
+            },
+            "type": {
+              "const": "bool"
+            }
+          }
+        },
+        {
+          "properties": {
+            "condition": {
+              "$ref": "#/$defs/Condition4"
+            },
+            "type": {
+              "const": "text"
+            }
+          }
         }
-      ]
+      ],
+      "properties": {
+        "condition": true,
+        "stream": {
+          "$ref": "#/$defs/StreamId"
+        },
+        "type": {
+          "enum": [
+            "f64",
+            "i64",
+            "bool",
+            "text"
+          ]
+        }
+      },
+      "required": [
+        "stream",
+        "type",
+        "condition"
+      ],
+      "type": "object"
+    },
+    "ProcessorId": {
+      "type": "string"
     },
     "Recipe": {
       "oneOf": [
@@ -1343,270 +982,23 @@
             "events"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "per_entity": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "per_entity"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "any_entity": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "any_entity"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "count_entities": {
-              "properties": {
-                "by": {
-                  "$ref": "#/$defs/Group"
-                },
-                "formula": {
-                  "$ref": "#/$defs/Formula"
-                }
-              },
-              "required": [
-                "by",
-                "formula"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "count_entities"
-          ],
-          "type": "object"
         }
       ]
     },
-    "Pattern": {
-      "oneOf": [
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition"
-            },
-            "type": {
-              "const": "f64"
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition2"
-            },
-            "type": {
-              "const": "i64"
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition3"
-            },
-            "type": {
-              "const": "bool"
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition4"
-            },
-            "type": {
-              "const": "text"
-            }
-          }
-        },
-        {
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition5"
-            },
-            "type": {
-              "const": "value"
-            }
-          }
-        },
-        {
-          "not": {
-            "required": [
-              "path"
-            ]
-          },
-          "properties": {
-            "condition": {
-              "$ref": "#/$defs/Condition6"
-            },
-            "type": {
-              "const": "edge"
-            }
-          }
-        }
-      ],
-      "properties": {
-        "condition": true,
-        "key": {
-          "$ref": "#/$defs/Key"
-        },
-        "path": {
-          "type": "string"
-        },
-        "type": {
-          "enum": [
-            "f64",
-            "i64",
-            "bool",
-            "text",
-            "value",
-            "edge"
-          ]
-        }
-      },
-      "required": [
-        "key",
-        "type",
-        "condition"
-      ],
-      "type": "object"
-    },
-    "Schema": {
-      "oneOf": [
-        {
-          "const": "any",
-          "type": "string"
-        },
-        {
-          "const": "null",
-          "type": "string"
-        },
-        {
-          "const": "bool",
-          "type": "string"
-        },
-        {
-          "const": "integer",
-          "type": "string"
-        },
-        {
-          "const": "float",
-          "type": "string"
-        },
-        {
-          "const": "text",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "record": {
-              "additionalProperties": {
-                "$ref": "#/$defs/Schema"
-              },
-              "type": "object"
-            }
-          },
-          "required": [
-            "record"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "optional": {
-              "$ref": "#/$defs/Schema"
-            }
-          },
-          "required": [
-            "optional"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "Value": {
-      "additionalProperties": {
-        "$ref": "#/$defs/Value"
-      },
-      "type": [
-        "null",
-        "boolean",
-        "number",
-        "string",
-        "object"
-      ]
+    "StreamId": {
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "format": {
-      "const": 1
+      "const": 2
     },
     "formula": {
       "$ref": "#/$defs/Recipe"
+    },
+    "id": {
+      "$ref": "#/$defs/ProcessorId"
     },
     "inputs": {
       "items": {
@@ -1614,12 +1006,12 @@
           "input": {
             "$ref": "#/$defs/Input"
           },
-          "key": {
-            "$ref": "#/$defs/Key"
+          "stream": {
+            "$ref": "#/$defs/StreamId"
           }
         },
         "required": [
-          "key",
+          "stream",
           "input"
         ],
         "type": "object"
@@ -1627,11 +1019,12 @@
       "type": "array"
     },
     "output": {
-      "$ref": "#/$defs/Key"
+      "$ref": "#/$defs/StreamId"
     }
   },
   "required": [
     "format",
+    "id",
     "output",
     "formula"
   ],

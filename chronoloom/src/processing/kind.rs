@@ -1,18 +1,16 @@
-//! The data form of the type a projection reads a field into.
+//! The data form of the value type of a point input.
 
 use core::fmt;
 
-/// The type a field of a record is projected into, as data: the kind of
-/// sequence an [`Events::Project`] produces.
+/// The value type of the points of an input, as data: what
+/// [`Input::Points`] declares.
 ///
-/// A `Kind` stands for a Rust type of the points of the result: `Bool` for
-/// `bool`, `Integer` for `i64`, `Float` for `f64` (an integer field widens),
-/// `Text` for `String`, and `Value` for a [`Value`], which keeps a sub-record or
-/// any field whole. It is data so that a projection can be compared, printed and
-/// stored without naming a type parameter.
+/// A `Kind` stands for one of the basic value types a point sequence of a
+/// stream system may carry: `Bool` for `bool`, `Integer` for `i64`, `Float`
+/// for `f64` and `Text` for `String`. It is data so that a declaration can be
+/// compared, printed and stored without naming a type parameter.
 ///
-/// [`Events::Project`]: super::Events::Project
-/// [`Value`]: crate::Value
+/// [`Input::Points`]: super::Input::Points
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -26,8 +24,6 @@ pub enum Kind {
     Float,
     /// `String` points.
     Text,
-    /// `Value` points.
-    Value,
 }
 
 impl fmt::Display for Kind {
@@ -37,7 +33,6 @@ impl fmt::Display for Kind {
             Self::Integer => "integer",
             Self::Float => "float",
             Self::Text => "text",
-            Self::Value => "value",
         })
     }
 }

@@ -10,19 +10,71 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 use crate::sequences::TimePointSequence;
 
-/// What a point sequence's values must be to join a [`StreamSystem`].
+/// The value types a point sequence of a [`StreamSystem`] may carry: the
+/// basic types `bool`, `i64`, `f64` and `String`.
 ///
-/// Implemented for every type that qualifies, so it never needs implementing by
-/// hand: `f64`, `String`, `bool`, and any value type of your own deriving
-/// `Clone, Debug, PartialEq` all qualify. Each requirement buys the system one
-/// property of its own — `Clone`, `Debug`, equality, and being shareable across
-/// threads — and `'static` is what lets the value type be recovered after it
-/// has been erased.
+/// Every point the system holds, records or derives has one of these types,
+/// so a processor, a saved document and a binding always know what they read.
+/// The trait is sealed: it is implemented for those types only, and cannot be
+/// implemented outside the crate. A [`TimePointSequence`] on its own may carry
+/// any value type; joining a system asks for a `PointValue`, and so does
+/// reading one back from a system, so a wrong type is a compile error rather
+/// than a `None`.
+///
+/// ```
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// let mut system = StreamSystem::batch();
+/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+///     TimePointEvent::new(10, String::from("boot")),
+/// ]))?;
+/// # Ok::<(), chronoloom::UpdateError>(())
+/// ```
+///
+/// A value type of one's own, or even a `&str`, is refused:
+///
+/// ```compile_fail
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Reading(f64);
+///
+/// let mut system = StreamSystem::batch();
+/// system.insert_stream("sensor", TimePointSequence::from_events("sensor", vec![
+///     TimePointEvent::new(10, Reading(21.5)),
+/// ]));
+/// ```
+///
+/// ```compile_fail
+/// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+///
+/// let mut system = StreamSystem::batch();
+/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+///     TimePointEvent::new(10, "boot"),
+/// ]));
+/// ```
 ///
 /// [`StreamSystem`]: crate::StreamSystem
-pub trait PointValue: Clone + fmt::Debug + PartialEq + Send + Sync + 'static {}
+pub trait PointValue:
+    sealed::Sealed + Clone + fmt::Debug + PartialEq + Send + Sync + 'static
+{
+}
 
-impl<T: Clone + fmt::Debug + PartialEq + Send + Sync + 'static> PointValue for T {}
+/// The seal of [`PointValue`]: a public trait in a private module, so no type
+/// outside the crate can implement it.
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for bool {}
+    impl Sealed for i64 {}
+    impl Sealed for f64 {}
+    impl Sealed for String {}
+}
+
+impl PointValue for bool {}
+impl PointValue for i64 {}
+impl PointValue for f64 {}
+impl PointValue for String {}
 
 /// The operations a system needs from a point sequence without knowing its
 /// value type. Private: [`AnyPointSequence`] is the public face.
@@ -37,21 +89,11 @@ pub(crate) trait ErasedPoints: fmt::Debug + Send + Sync {
     fn set_attribute(&mut self, attribute: String);
     fn observed(&self) -> &Extent;
     fn observe(&mut self, extent: &Extent);
-    fn observed_mut(&mut self) -> &mut Extent;
     fn slice_bounds(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Box<dyn ErasedPoints>;
-    fn split_before(&mut self, frontier: Timestamp) -> Box<dyn ErasedPoints>;
-    /// Put back a tail taken by `slice_bounds(from..)`, with the extent from
-    /// before. False when `tail` is of another value type.
-    fn restore_tail(&mut self, from: Timestamp, tail: &dyn ErasedPoints, observed: Extent) -> bool;
-    /// Append `next`, which comes after, and grow the extent by its own; false
-    /// and untouched when `next` carries another value type.
-    fn append(&mut self, next: &dyn ErasedPoints) -> bool;
     fn len(&self) -> usize;
     fn value_type_name(&self) -> &'static str;
     /// The sequence without the points equal to the sample before them.
     fn changes(&self) -> Box<dyn ErasedPoints>;
-    /// The distinct instants holding an event in `[start, end)`, in order.
-    fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp>;
 }
 
 impl<T: PointValue> ErasedPoints for TimePointSequence<T> {
@@ -94,51 +136,8 @@ impl<T: PointValue> ErasedPoints for TimePointSequence<T> {
         Self::observe(self, extent);
     }
 
-    fn observed_mut(&mut self) -> &mut Extent {
-        Self::observed_mut(self)
-    }
-
-    fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp> {
-        let mut instants: Vec<Timestamp> = self
-            .range(start..end)
-            .iter()
-            .map(TimePointEvent::timestamp)
-            .collect();
-        instants.dedup();
-        instants
-    }
-
     fn slice_bounds(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Box<dyn ErasedPoints> {
         Box::new(self.slice(range))
-    }
-
-    fn split_before(&mut self, frontier: Timestamp) -> Box<dyn ErasedPoints> {
-        Box::new(Self::split_before(self, frontier))
-    }
-
-    fn restore_tail(&mut self, from: Timestamp, tail: &dyn ErasedPoints, observed: Extent) -> bool {
-        let Some(tail) = tail.as_any().downcast_ref::<Self>() else {
-            return false;
-        };
-        Self::restore_tail(self, from, tail, observed);
-        true
-    }
-
-    fn append(&mut self, next: &dyn ErasedPoints) -> bool {
-        let Some(next) = next.as_any().downcast_ref::<Self>() else {
-            return false;
-        };
-
-        // An event may lie outside its sequence's extent (as at the excluded
-        // end of an observed span); inserting would grow the extent over it,
-        // so the extent is the two extents put together.
-        let mut observed = self.observed().clone();
-        observed.grow(next.observed().as_slice());
-        for event in next.iter() {
-            self.insert(event.clone());
-        }
-        *self.observed_mut() = observed;
-        true
     }
 
     fn len(&self) -> usize {
@@ -224,7 +223,7 @@ impl<T: PointValue> ErasedValue for T {
 
 /// One point value whose type is known only at run time, as an
 /// [`AnyPointSequence`] holds its values together: the way a processor hands
-/// over the points of a member whose value type it does not know.
+/// over the points of a stream whose value type it does not know.
 ///
 /// The type is checked when the value is read back with [`downcast_ref`] or
 /// [`downcast`].
@@ -259,8 +258,18 @@ impl AnyValue {
     }
 
     /// The value, if it is of type `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no value can have
+    /// does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::AnyValue;
+    ///
+    /// let reading = AnyValue::new(21.5_f64);
+    /// let _ = reading.downcast_ref::<f32>();
+    /// ```
     #[must_use]
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&T> {
+    pub fn downcast_ref<T: PointValue>(&self) -> Option<&T> {
         self.0.as_any().downcast_ref()
     }
 
@@ -269,8 +278,15 @@ impl AnyValue {
     ///
     /// # Errors
     ///
-    /// Returns `self` when `T` is not the value's type.
-    pub fn downcast<T: 'static>(self) -> Result<T, Self> {
+    /// Returns `self` when `T` is not the value's type. `T` is a
+    /// [`PointValue`] type, as for [`downcast_ref`](AnyValue::downcast_ref):
+    ///
+    /// ```compile_fail
+    /// use chronoloom::AnyValue;
+    ///
+    /// let _ = AnyValue::new(1_i64).downcast::<u8>();
+    /// ```
+    pub fn downcast<T: PointValue>(self) -> Result<T, Self> {
         if self.0.as_any().is::<T>() {
             let typed = self
                 .0
@@ -384,8 +400,18 @@ impl AnyPointSequence {
     }
 
     /// The sequence, if its events carry values of type `T`.
+    ///
+    /// `T` is a [`PointValue`] type, so asking for a type no sequence of a
+    /// system can carry does not compile, rather than returning `None`:
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{AnyPointSequence, TimePointSequence};
+    ///
+    /// let sequence = AnyPointSequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.downcast_ref::<u8>();
+    /// ```
     #[must_use]
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&TimePointSequence<T>> {
+    pub fn downcast_ref<T: PointValue>(&self) -> Option<&TimePointSequence<T>> {
         self.0.as_any().downcast_ref()
     }
 
@@ -394,8 +420,17 @@ impl AnyPointSequence {
     ///
     /// # Errors
     ///
-    /// Returns `self` when `T` is not the sequence's value type.
-    pub fn downcast<T: 'static>(self) -> Result<TimePointSequence<T>, Self> {
+    /// Returns `self` when `T` is not the sequence's value type. `T` is a
+    /// [`PointValue`] type, as for
+    /// [`downcast_ref`](AnyPointSequence::downcast_ref):
+    ///
+    /// ```compile_fail
+    /// use chronoloom::{AnyPointSequence, TimePointSequence};
+    ///
+    /// let sequence = AnyPointSequence::from(TimePointSequence::<i64>::new("count"));
+    /// let _ = sequence.downcast::<u8>();
+    /// ```
+    pub fn downcast<T: PointValue>(self) -> Result<TimePointSequence<T>, Self> {
         if self.0.as_any().is::<TimePointSequence<T>>() {
             let typed = self
                 .0
@@ -413,18 +448,6 @@ impl AnyPointSequence {
     /// first sample of each run of the extent kept.
     pub(crate) fn changes(&self) -> Self {
         Self(self.0.changes())
-    }
-
-    /// The distinct instants holding an event in `[start, end)`, in order.
-    pub(crate) fn instants_in(&self, start: Timestamp, end: Timestamp) -> Vec<Timestamp> {
-        self.0.instants_in(start, end)
-    }
-
-    /// Append `next`, the points that follow. The extent becomes the union of
-    /// both extents; unlike `insert`, an event outside it does not grow it.
-    /// False and unchanged when the two carry different value types.
-    pub(crate) fn append(&mut self, next: &Self) -> bool {
-        self.0.append(&*next.0)
     }
 
     /// Replace the attribute, for the system's own relabelling.

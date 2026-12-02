@@ -78,8 +78,8 @@ fn with_observed_drops_points_outside() {
 #[test]
 fn inserting_a_span_outside_the_extent_grows_it() {
     let mut up = timeline(&[]).with_observed(window(0, 10));
-    up.insert(span(8, 15));
-    up.insert(span(30, 40));
+    up.insert(span(8, 15)).unwrap();
+    up.insert(span(30, 40)).unwrap();
     assert_eq!(up.observed().as_slice(), [span(0, 15), span(30, 40)]);
     assert_eq!(bounds(&up), [(8, 15), (30, 40)]);
 }
@@ -109,7 +109,8 @@ fn default_extents_never_grow_or_change_equality() {
     assert_eq!(readings.len(), 2);
 
     let mut up = timeline(&[]);
-    up.insert(TimeIntervalEvent::span(i64::MIN, i64::MAX).unwrap());
+    up.insert(TimeIntervalEvent::span(i64::MIN, i64::MAX).unwrap())
+        .unwrap();
     assert_eq!(up.observed(), &Extent::everything());
 }
 
@@ -176,7 +177,7 @@ fn a_transform_that_narrows_decides_inactive_beside_an_inactive_instant() {
 
 #[test]
 fn a_system_observe_narrows_every_member() {
-    let mut system = StreamSystem::new();
+    let mut system = StreamSystem::batch();
     system.insert_stream("a", timeline(&[(0, 50)])).unwrap();
     system
         .insert_stream(

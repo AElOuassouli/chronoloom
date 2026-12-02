@@ -817,7 +817,11 @@ error naming the tag and the stream id.
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
-`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). A finite
+`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). This
+holds in a system, in a processor's patterns, and in a `TimePointSequence<f64>`
+saved as a document of its own; a float nested in another value type of such a
+sequence, such as an `Option<f64>`, is written as `serde` writes it, which
+`serde_json` writes as `null` when it is not finite. A finite
 float is written with the shortest digits that read back as it, and loads back
 bit for bit when the parser rounds correctly. The parser is yours: with
 `serde_json`, turn on its `float_roundtrip` feature

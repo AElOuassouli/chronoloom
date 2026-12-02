@@ -32,11 +32,21 @@
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
-  open span covers the run of the extent holding its start, from the start on,
-  and is unknown after it, so its stored part stops there, `active_duration`
-  counts it up to there, and narrowing the extent (`observe`, `slice`) keeps it
-  open. `insert` now returns a `Result` and refuses a span ending after the
-  instant the open span was opened.
+  open span is known only where it was observed: it covers the run of the
+  extent holding its start, from the start on, so its stored part and
+  `active_duration` stop at the end of that run, and the runs after it are left
+  out of the extent, unknown, since the span may have ended in a gap. On the
+  default extent, everything, a start cuts the extent at its own instant, so
+  the open span is known there only and `complement` is unknown after it.
+  Narrowing the extent (`observe`, `slice`, `with_observed`) and loading a
+  saved timeline keep the span open and cut the runs after its own the same
+  way; `with_observed(Extent::everything())` cuts it at the open instant.
+- `insert` now returns a `Result`. While a span is open it refuses a span
+  ending after the instant the span was opened, with the error an update
+  holding both the start and the span gives, so the result does not depend on
+  how updates are cut: `IntervalError::StartBeforeLastEnd` for a span starting
+  at or before that instant, `IntervalError::AfterOpenSpan` after it. `extend`
+  skips the spans `insert` refuses.
 - Open spans in derived timelines: a result is open when it is ongoing because
   an input is. `union` is open when an operand is open and neither is known
   active to the end of time, `intersection` when both are open or one is open
@@ -51,7 +61,11 @@
   `transform` and a closed span reaching `i64::MAX` are closed. The formulas
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
   operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
-  gives an open span for a start that no end follows. A derived timeline is
+  gives an open span for a start that no end follows, read as a start on a
+  timeline is: known over the run of the extent holding it, the later runs
+  unknown, and known at its start only over the default extent. A `Between`
+  span runs from its start to its end across a gap in the extent too. A
+  derived timeline is
   not meant to be ended by hand: a `StreamSystem` sends ends to the recorded
   streams only.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
@@ -155,39 +169,6 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
-
-## Fixed
-
-- A span reaching the instant a span was opened is refused however the updates
-  are cut: with a span open since 10, `insert` of `[5, 15)` is refused with
-  `IntervalError::StartBeforeLastEnd`, as an update holding both the start and
-  the span refuses it, rather than accepted and merged into the open span. A
-  span starting at that instant is refused the same way, and one starting
-  after it with `IntervalError::AfterOpenSpan`. `extend` skips the spans
-  `insert` refuses, rather than absorbing those starting after the open
-  instant, so ending the open span no longer reads them as inactive.
-- An open span no longer claims what was not observed. On the default extent,
-  everything, `start_at(t)` cuts the extent at `t`, so the open span is known
-  at `t` only: `active_duration` is finite, and `complement` and `Not` are
-  unknown after `t` rather than inactive. Over an extent with gaps, the open
-  span covers the run holding its start, and the runs after it are left out of
-  the extent, unknown, since the span may have ended in a gap; `with_observed`
-  reads an open timeline the same way. `Between` reads its points alike: a span
-  left open in an earlier run is open, with the runs after it unknown, rather
-  than closed with them inactive; an end in a later run closes the span from
-  its start, across the gap; and over the default extent a span left open is
-  known at its start only. `State` over a timeline fed by starts and ends on
-  the default extent, then given a bounded extent with `with_observed`, is
-  `Between` over the points that fed it over that extent. Fed over an extent
-  with gaps set first, or narrowed afterwards as a `StreamSystem` does, the
-  two differ after an end in a later run: the timeline reads the gap before
-  the end as active and the runs after the end as unknown, where `Between`
-  reads them unknown and inactive. `observe`,
-  `slice` and loading an open timeline cut the runs after the open span's own
-  in the same way, and `with_observed(Extent::everything())` on an open
-  timeline is cut at its open instant, as a start is: an open span cannot be
-  observed to the end of time, since an explicit `[i64::MIN, i64::MAX)` is the
-  default extent.
 
 ## Removed
 

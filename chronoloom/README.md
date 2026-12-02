@@ -259,26 +259,27 @@ never cut.
 The open span is *ongoing*: it has started and its end is not known yet.
 Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
 `TimeIntervalEvent` always has both bounds, and one ending at `i64::MAX` is an
-ordinary span covered until the end of time. The open span is known only where
-the timeline was observed, and only up to a gap: it covers the run of the
-extent holding its start, from the start on, so its stored part stops at the
-end of that run, and after it the state is unknown. The runs after it are left
-out of the extent, since the span may have ended in the gap before them. The
-default extent, everything, is no claim about the future: a start cuts it at
-its own instant, so the open span is known there only. Narrowing the extent
-(`observe`, `slice`) keeps the open span open, covering only the first run past
-its start where the narrowing splits it. While it is open, `insert` refuses a
-span ending after the instant it was opened, with the error an update holding
-both the start and the span gives (`IntervalError::StartBeforeLastEnd` for a
-span starting at or before that instant, `IntervalError::AfterOpenSpan` after
-it), so for such a span the result does not depend on how updates are cut;
-`extend` skips such spans.
+ordinary span covered until the end of time. Two timelines are equal only when
+both are closed or both are open since the same instant.
 
-Closing it with `end_at`, even past the extent, covers what inserting the
-whole span covers, and grows the extent to the end: over one run of the extent,
-it gives the timeline inserting the whole span gives, extent included. Two
-timelines are equal only when both are closed or both are open since the same
-instant.
+The open span is known only where the timeline was observed, and only up to a
+gap. It covers the run of the extent holding its start, from the start on, so
+its stored part stops at the end of that run and `active_duration` counts it up
+to there. The runs after it are left out of the extent, unknown, since the span
+may have ended in the gap before them. The default extent, everything, is no
+claim about the future: a start cuts it at its own instant, so the open span is
+known there only. Narrowing the extent (`observe`, `slice`) keeps the span open,
+covering only the first run past its start where the narrowing splits it.
+
+While the span is open, `insert` refuses a span ending after the instant it was
+opened, with the error an update holding both the start and the span gives:
+`IntervalError::StartBeforeLastEnd` for a span starting at or before that
+instant, `IntervalError::AfterOpenSpan` after it. For such a span the result
+does not depend on how updates are cut. `extend`, which cannot fail, skips the
+spans `insert` refuses. Closing the span with `end_at`, even past the extent,
+covers what inserting the whole span covers and grows the extent to the end:
+over one run of the extent, it gives the timeline inserting the whole span
+gives, extent included.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
@@ -446,7 +447,7 @@ assert!(!room.intervals("hot").unwrap().is_observed(-1));
 ```
 
 A span runs from a start to the next end, across a gap in the extent too, and
-is known where the extent observed. A start that no end follows gives an open
+is known where the extent was observed. A start that no end follows gives an open
 span, read as a start on a timeline is: known active up to the end of the run
 of the extent holding it, with the later runs unknown, and over the default
 extent known at the start only. `Occurs` is
@@ -868,6 +869,16 @@ What is open:
   open, but accepted in a later update: with a start at 0 and an end at 10,
   `[5, 15)` then gives `[0, 15)`. For such a span the result depends on how
   the updates are cut.
+- A start forgets the runs of the extent after its own, so a timeline fed a
+  start and an end across a gap of an extent set beforehand, as in a
+  `StreamSystem`, is not `Between` over the same points: over
+  `[0, 20) ∪ [30, 60)`, a start at 10 and an end at 40 give `[10, 40)`
+  observed over `[0, 40)`, the gap active and `[40, 60)` unknown, where
+  `Between` gives `[10, 20) ∪ [30, 40)` with the gap unknown and `[40, 60)`
+  inactive.
+- Openness of a derived timeline is decided operation by operation, so two
+  formulas with the same spans and extent may differ in it, and
+  `conjunctive_normal_form` may change it.
 
 ## Python
 

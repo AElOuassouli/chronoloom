@@ -9,8 +9,8 @@ use core::fmt;
 /// for `f64` and `Text` for `String`. It is data so that a value type can be
 /// compared, printed and stored without naming a type parameter. Each
 /// [`PointValue`] type has its kind as [`PointValue::KIND`],
-/// [`AnyPointSequence::kind`] reads the kind of a sequence,
-/// [`Input::Points`] declares the kind a processor expects, and
+/// [`Sequence::kind`] and [`AnyPointSequence::kind`] read the kind of a
+/// sequence, [`Input::Points`] declares the kind a processor expects, and
 /// [`RecordError::ValueTypeMismatch`] names the kind a stream holds and the
 /// one it was brought.
 ///
@@ -26,6 +26,7 @@ use core::fmt;
 /// outside the crate needs a wildcard arm.
 ///
 /// [`AnyPointSequence::kind`]: crate::AnyPointSequence::kind
+/// [`Sequence::kind`]: crate::Sequence::kind
 /// [`PointValue`]: crate::PointValue
 /// [`PointValue::KIND`]: crate::PointValue::KIND
 /// [`RecordError::ValueTypeMismatch`]: crate::RecordError::ValueTypeMismatch

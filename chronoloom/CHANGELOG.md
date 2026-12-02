@@ -155,20 +155,16 @@
     (`bool`, `integer`, `float` or `text`), the same names a declared input
     uses; any other tag is an error naming the tag and the stream id. A system
     is saved without processors, and a `processors` field in a system document
-    is ignored on load. The open span of a timeline is written
-    from its start with the end `null`; a closed span to `i64::MAX` writes its
-    end as a number.
+    is ignored on load. A float is a JSON number when finite, and a NaN,
+    `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
+    points of a system and the constants of a float pattern alike, so such a
+    stream saves and loads unchanged; any other text where a float is read is
+    refused, naming it. The open span of a timeline is written from its start
+    with the end `null`; a closed span to `i64::MAX` writes its end as a
+    number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
-
-## Fixed
-
-- A float stream of a system holding a NaN, `inf` or `-inf` saves and loads
-  unchanged: such a float is written as the text `"NaN"`, `"Infinity"` or
-  `"-Infinity"` (JSON has no number for it), in the points of a system and the
-  constants of a float pattern alike, where `serde_json` wrote `null`, which
-  did not load. Any other text where a float is read is refused, naming it.
 
 ## Removed
 

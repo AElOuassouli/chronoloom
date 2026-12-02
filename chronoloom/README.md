@@ -629,8 +629,8 @@ one subject over a stretch of time. Each piece answers one question.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
-  `AnyPointSequence::kind` names it as a `Kind`, and `PointValue::KIND` does
-  for a type.
+  `Sequence::kind` and `AnyPointSequence::kind` name it as a `Kind` (a
+  timeline has none), and `PointValue::KIND` does for a type.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
 - **`slice`** cuts every stream to a window of time, keeping ids and labels,
@@ -802,8 +802,11 @@ The point streams of a system and the patterns of a processor are tagged with
 the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
 `i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
 value types a system accepts, so loading a document with another tag is an
-error naming the tag and the stream id. The version history and the shapes are in
-the `serialisation` module documentation.
+error naming the tag and the stream id. A float is a JSON number when it is
+finite; JSON has no number for the others, so a NaN, `inf` and `-inf` are
+written as the text `"NaN"`, `"Infinity"` and `"-Infinity"` and load back as
+they were saved (a NaN as `f64::NAN`). The version history and the shapes are
+in the `serialisation` module documentation.
 
 ### A JSON Schema
 
@@ -840,6 +843,9 @@ What is open:
   live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
+- A `TimePointSequence<f64>` saved as a document of its own, outside a
+  system, writes its values as `serde` writes an `f64`, so `serde_json` writes
+  a NaN or an infinity as `null`, which does not load.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

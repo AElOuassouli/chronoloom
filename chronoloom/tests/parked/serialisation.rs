@@ -278,7 +278,7 @@ fn a_system_document_has_a_stable_shape() {
                 {
                     "stream": "count",
                     "sequence": {
-                        "type": "i64", "attribute": {"name": "count"},
+                        "type": "integer", "attribute": {"name": "count"},
                         "observed": everything, "events": [{"timestamp": 3, "value": 7}]
                     }
                 },
@@ -357,7 +357,7 @@ fn rules(output: &str, formula: Json) -> Json {
 #[test]
 fn processors_are_evaluated_on_load_and_a_failing_one_is_the_load_error() {
     let streams = vec![
-        stream("a", points("i64", json!([{"timestamp": 1, "value": 5}]))),
+        stream("a", points("integer", json!([{"timestamp": 1, "value": 5}]))),
         stream(
             "up",
             json!({"type": "intervals", "attribute": {"name": "up"}, "spans": [[0, 5]]}),

@@ -1,22 +1,67 @@
-//! A [`Pattern`] as data: its stream, the type of the values it reads, and its
-//! condition. The types are the closed set of the
+//! A [`Pattern`] as data: its stream, the [`Kind`] of the values it reads, and
+//! its condition. The kinds are the closed set of the
 //! [`serialisation`](crate::serialisation) module.
+//!
+//! [`Kind`]: crate::Kind
+
+use core::any::Any;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::serialisation::{supported_value_types, TypeTag};
 use crate::stream_system::StreamId;
 
 use super::condition::{Condition, Pattern};
 
-/// The condition of a pattern, tagged with the type of the values it reads.
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename = "Condition")]
-enum ConditionRef<'a> {
-    F64 { condition: &'a Condition<f64> },
-    I64 { condition: &'a Condition<i64> },
-    Bool { condition: &'a Condition<bool> },
-    Text { condition: &'a Condition<String> },
+/// Declare `ConditionRef` and `ConditionBody`, a condition tagged with the kind
+/// of the values it reads, one variant per listed kind, named as the
+/// [`Kind`](crate::Kind) variants and renamed as `Kind` is.
+macro_rules! tagged_condition_with {
+    ([] $($variant:ident($type:ty),)*) => {
+        /// The condition of a pattern, tagged with the kind of the values it
+        /// reads.
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename_all = "snake_case", rename = "Condition")]
+        enum ConditionRef<'a> {
+            $($variant { condition: &'a Condition<$type> },)*
+        }
+
+        impl<'a> ConditionRef<'a> {
+            /// The condition, or `None` when it reads values of no kind.
+            fn of(any: &'a dyn Any) -> Option<Self> {
+                $(
+                    if let Some(condition) = any.downcast_ref::<Condition<$type>>() {
+                        return Some(Self::$variant { condition });
+                    }
+                )*
+                None
+            }
+        }
+
+        /// The condition of a pattern read by its tag, or `Unsupported` for a
+        /// tag that names no kind.
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum ConditionBody {
+            $($variant { condition: Condition<$type> },)*
+            #[serde(other)]
+            Unsupported,
+        }
+
+        impl ConditionBody {
+            /// The pattern on `stream`, or `stream` back for a tag that names
+            /// no kind.
+            fn into_pattern(self, stream: StreamId) -> Result<Pattern, StreamId> {
+                match self {
+                    $(Self::$variant { condition } => Ok(Pattern::new(stream, condition)),)*
+                    Self::Unsupported => Err(stream),
+                }
+            }
+        }
+    };
 }
+
+crate::sequences::point_kinds!(tagged_condition_with,);
 
 #[derive(Serialize)]
 #[serde(rename = "Pattern")]
@@ -31,28 +76,13 @@ impl Serialize for Pattern {
     ///
     /// Refuses a pattern on a value type outside the closed set.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let any = self.condition.as_any();
-        let condition = any
-            .downcast_ref::<Condition<f64>>()
-            .map(|condition| ConditionRef::F64 { condition })
-            .or_else(|| {
-                any.downcast_ref()
-                    .map(|condition| ConditionRef::I64 { condition })
-            })
-            .or_else(|| {
-                any.downcast_ref()
-                    .map(|condition| ConditionRef::Bool { condition })
-            })
-            .or_else(|| {
-                any.downcast_ref()
-                    .map(|condition| ConditionRef::Text { condition })
-            });
-        let condition = condition.ok_or_else(|| {
+        let condition = ConditionRef::of(self.condition.as_any()).ok_or_else(|| {
             ser::Error::custom(format_args!(
                 "the pattern on `{}` reads `{}` values, which the format does not support: it \
-                 supports f64, i64, bool and String",
+                 supports {}",
                 self.stream,
-                self.condition.value_type_name()
+                self.condition.value_type_name(),
+                supported_value_types()
             ))
         })?;
 
@@ -65,47 +95,31 @@ impl Serialize for Pattern {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum ConditionBody {
-    F64 {
-        condition: Condition<f64>,
-    },
-    I64 {
-        condition: Condition<i64>,
-    },
-    Bool {
-        condition: Condition<bool>,
-    },
-    Text {
-        condition: Condition<String>,
-    },
-    #[serde(other)]
-    Unsupported,
-}
-
-#[derive(Deserialize)]
 struct PatternBody {
     stream: StreamId,
+    // The condition reads the tag without taking it, so it comes first.
     #[serde(flatten)]
     condition: ConditionBody,
+    #[serde(flatten)]
+    tag: TypeTag,
 }
 
 impl<'de> Deserialize<'de> for Pattern {
     /// # Errors
     ///
-    /// Refuses a value type outside the closed set.
+    /// Refuses a value type outside the closed set, naming its tag.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let PatternBody { stream, condition } = PatternBody::deserialize(deserializer)?;
+        let PatternBody {
+            stream,
+            condition,
+            tag,
+        } = PatternBody::deserialize(deserializer)?;
 
-        match condition {
-            ConditionBody::F64 { condition } => Ok(Self::new(stream, condition)),
-            ConditionBody::I64 { condition } => Ok(Self::new(stream, condition)),
-            ConditionBody::Bool { condition } => Ok(Self::new(stream, condition)),
-            ConditionBody::Text { condition } => Ok(Self::new(stream, condition)),
-            ConditionBody::Unsupported => Err(de::Error::custom(format_args!(
-                "the pattern on `{stream}` reads an unsupported value type: the format supports \
-                 f64, i64, bool and text"
-            ))),
-        }
+        condition.into_pattern(stream).map_err(|stream| {
+            de::Error::custom(format_args!(
+                "the pattern on `{stream}` reads an unsupported value type: {}",
+                tag.unknown_kind()
+            ))
+        })
     }
 }

@@ -151,8 +151,11 @@
     before it starts is refused, events are sorted, data outside the extent is
     refused (a point at `i64::MAX` excepted), and a processor must pass
     `Processor::check`. Point streams of a system and the patterns of a
-    processor are tagged with one of `f64`, `i64`, `bool` and `text`; any other
-    tag is an error naming the stream id. The open span of a timeline is written
+    processor are tagged with the `Kind` of their values, as a `Kind` is saved
+    (`bool`, `integer`, `float` or `text`), the same names a declared input
+    uses; any other tag is an error naming the tag and the stream id. A system
+    is saved without processors, and a `processors` field in a system document
+    is ignored on load. The open span of a timeline is written
     from its start with the end `null`; a closed span to `i64::MAX` writes its
     end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and

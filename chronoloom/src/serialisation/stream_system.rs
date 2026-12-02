@@ -1,5 +1,6 @@
 //! A [`StreamSystem`] as a document: its mode and its streams in id order.
 
+use core::fmt;
 use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
@@ -11,18 +12,32 @@ use crate::stream_system::{DatasetMode, StreamSystem};
 use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};
 use super::{stream_error, Document, Format};
 
-pub(super) const SUPPORTED: &str = "f64, i64, bool and String";
+/// Declare `SequenceRef`, a sequence tagged with the kind of its points, one
+/// variant per listed kind, or `intervals` for a timeline.
+macro_rules! sequence_ref_with {
+    ([] $($variant:ident($type:ty),)*) => {
+        /// A sequence tagged with the kind of its points, its variants named
+        /// as the [`Kind`] variants and renamed as `Kind` is, or `intervals`
+        /// for a timeline.
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename_all = "snake_case", rename = "Sequence")]
+        pub(super) enum SequenceRef<'a> {
+            $($variant(PointsBodyRef<'a, $type>),)*
+            Intervals(IntervalsBodyRef<'a>),
+        }
 
-/// A sequence tagged with its value type, or `intervals` for a timeline.
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename = "Sequence")]
-pub(super) enum SequenceRef<'a> {
-    F64(PointsBodyRef<'a, f64>),
-    I64(PointsBodyRef<'a, i64>),
-    Bool(PointsBodyRef<'a, bool>),
-    Text(PointsBodyRef<'a, String>),
-    Intervals(IntervalsBodyRef<'a>),
+        impl<'a> SequenceRef<'a> {
+            /// The points, tagged with their kind.
+            fn points(points: &'a AnyPointSequence) -> Self {
+                match points.kind() {
+                    $(Kind::$variant => Self::$variant(typed_body(points)),)*
+                }
+            }
+        }
+    };
 }
+
+crate::sequences::point_kinds!(sequence_ref_with,);
 
 impl<'a> SequenceRef<'a> {
     pub(super) fn of(id: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
@@ -33,12 +48,7 @@ impl<'a> SequenceRef<'a> {
                 .ok_or_else(|| stream_error(id, "holds neither shape of sequence"));
         };
 
-        Ok(match points.kind() {
-            Kind::Float => Self::F64(typed_body(points)),
-            Kind::Integer => Self::I64(typed_body(points)),
-            Kind::Bool => Self::Bool(typed_body(points)),
-            Kind::Text => Self::Text(typed_body(points)),
-        })
+        Ok(Self::points(points))
     }
 }
 
@@ -65,8 +75,8 @@ struct SystemBodyRef<'a> {
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the mode and the streams, each point stream tagged with its value
-    /// type (`f64`, `i64`, `bool` or `text`).
+    /// Saves the mode and the streams, each point stream tagged with its
+    /// [`Kind`] (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
     ///
@@ -95,36 +105,109 @@ impl Serialize for StreamSystem {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum SequenceBody {
-    F64(PointsBody<f64>),
-    I64(PointsBody<i64>),
-    Bool(PointsBody<bool>),
-    Text(PointsBody<String>),
-    Intervals(IntervalsBody),
-    #[serde(other)]
-    Unsupported,
+/// Declare `SequenceBody`, a sequence read by its tag, one variant per listed
+/// kind and `intervals` for a timeline.
+macro_rules! sequence_body_with {
+    ([] $($variant:ident($type:ty),)*) => {
+        /// A sequence read by its tag, its variants named as the [`Kind`]
+        /// variants and renamed as `Kind` is, so the tags read are the tags
+        /// [`SequenceRef`] writes. Any other tag is refused by `serde`, naming
+        /// the tag and the tags it reads.
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        pub(super) enum SequenceBody {
+            $($variant(PointsBody<$type>),)*
+            Intervals(IntervalsBody),
+        }
+
+        impl SequenceBody {
+            /// The sequence, through the checks of its shape.
+            pub(super) fn build(self) -> Result<Sequence, String> {
+                Ok(match self {
+                    $(Self::$variant(body) => body.build()?.into(),)*
+                    Self::Intervals(body) => body.build()?.into(),
+                })
+            }
+        }
+    };
 }
 
-impl SequenceBody {
-    /// The sequence, or `None` for a value type the format does not know.
-    pub(super) fn build(self) -> Result<Option<Sequence>, String> {
-        Ok(Some(match self {
-            Self::F64(body) => body.build()?.into(),
-            Self::I64(body) => body.build()?.into(),
-            Self::Bool(body) => body.build()?.into(),
-            Self::Text(body) => body.build()?.into(),
-            Self::Intervals(body) => body.build()?.into(),
-            Self::Unsupported => return Ok(None),
-        }))
-    }
-}
+crate::sequences::point_kinds!(sequence_body_with,);
 
-#[derive(Deserialize)]
+/// A stream of a system document: its id and its sequence.
 struct StreamBody {
     stream: StreamId,
     sequence: SequenceBody,
+}
+
+/// The fields of a [`StreamBody`]; any other field is ignored.
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "snake_case")]
+enum StreamField {
+    Stream,
+    Sequence,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> Deserialize<'de> for StreamBody {
+    /// Reads the id and the sequence, a sequence that is refused naming the
+    /// id wherever the id comes in the map.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_struct("Stream", &["stream", "sequence"], StreamVisitor)
+    }
+}
+
+struct StreamVisitor;
+
+impl<'de> de::Visitor<'de> for StreamVisitor {
+    type Value = StreamBody;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a stream: its id, `stream`, and its `sequence`")
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<StreamBody, A::Error> {
+        let mut stream: Option<StreamId> = None;
+        let mut sequence: Option<Result<SequenceBody, A::Error>> = None;
+        // A sequence that is refused is reported once the id is read, wherever
+        // it comes in the map; an error after it reports the sequence's.
+        let read = (|| {
+            while let Some(field) = map.next_key()? {
+                match field {
+                    StreamField::Stream if stream.is_some() => {
+                        return Err(de::Error::duplicate_field("stream"));
+                    }
+                    StreamField::Stream => stream = Some(map.next_value()?),
+                    StreamField::Sequence if sequence.is_some() => {
+                        return Err(de::Error::duplicate_field("sequence"));
+                    }
+                    StreamField::Sequence => sequence = Some(map.next_value()),
+                    StreamField::Other => {
+                        map.next_value::<de::IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(())
+        })();
+
+        let named = |error: A::Error| match &stream {
+            Some(id) => de::Error::custom(stream_error(id, error)),
+            None => error,
+        };
+        match (read, sequence) {
+            (_, Some(Err(error))) => Err(named(error)),
+            (Err(error), _) => Err(error),
+            (Ok(()), None) => Err(match &stream {
+                Some(id) => de::Error::custom(stream_error(id, "missing field `sequence`")),
+                None => de::Error::missing_field("stream"),
+            }),
+            (Ok(()), Some(Ok(sequence))) => Ok(StreamBody {
+                stream: stream.ok_or_else(|| de::Error::missing_field("stream"))?,
+                sequence,
+            }),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -156,16 +239,7 @@ fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Loaded>, 
 
         let sequence = sequence
             .build()
-            .map_err(|problem| E::custom(stream_error(&id, problem)))?
-            .ok_or_else(|| {
-                E::custom(stream_error(
-                    &id,
-                    format_args!(
-                        "holds values of a type the format does not support: it supports \
-                         {SUPPORTED}"
-                    ),
-                ))
-            })?;
+            .map_err(|problem| E::custom(stream_error(&id, problem)))?;
         loaded.push(Loaded { id, sequence });
     }
     Ok(loaded)

@@ -799,9 +799,10 @@ and a processor must pass
 says what was wrong and names the stream's id.
 
 The point streams of a system and the patterns of a processor are tagged with
-their value type, `"f64"`, `"i64"`, `"bool"` or `"text"` (for `String`): a
-closed set, the value types a system accepts, so loading a document with another
-tag is an error naming the stream id. The version history and the shapes are in
+the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
+`i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
+value types a system accepts, so loading a document with another tag is an
+error naming the tag and the stream id. The version history and the shapes are in
 the `serialisation` module documentation.
 
 ### A JSON Schema

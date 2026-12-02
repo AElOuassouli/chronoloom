@@ -82,20 +82,23 @@
 //!
 //! Point sequences of a system and the patterns of a processor are generic over
 //! a value type that the document cannot name by itself, so it is tagged with a
-//! `"type"`, and a closed set of types is supported:
+//! `"type"`: the [`Kind`] of the values, written as a `Kind` is saved, so a
+//! declared input `{"points": "float"}` and a stream tagged `"float"` name the
+//! same kind. The set of kinds is closed:
 //!
-//! | tag | Rust type |
-//! |---|---|
-//! | `"f64"` | `f64` |
-//! | `"i64"` | `i64` |
-//! | `"bool"` | `bool` |
-//! | `"text"` | `String` |
+//! | tag | kind | Rust type |
+//! |---|---|---|
+//! | `"bool"` | [`Kind::Bool`] | `bool` |
+//! | `"integer"` | [`Kind::Integer`] | `i64` |
+//! | `"float"` | [`Kind::Float`] | `f64` |
+//! | `"text"` | [`Kind::Text`] | `String` |
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the stream too. A timeline stream is tagged
-//! `"intervals"`. A sequence that is a document on its own is typed by the
-//! caller, `TimePointSequence<T>` for any serialisable `T`, and carries no tag.
+//! tag is an error naming the tag, the kinds the format reads, and the stream.
+//! A timeline stream is tagged `"intervals"`. A sequence that is a document on
+//! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
+//! `T`, and carries no tag.
 //!
 //! # Shapes
 //!
@@ -116,7 +119,8 @@
 //!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its
 //!   own, its `id`, its `output` id, its `formula` and, when it declares any,
-//!   its `inputs`.
+//!   its `inputs`. A system is saved without processors, and a `processors`
+//!   field in a system document is ignored on load.
 //!
 //! # JSON Schema
 //!
@@ -164,11 +168,16 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors; processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
 //!
 //! A format 1 document is refused, as any number this version does not know.
 //!
 //! [`Extent`]: crate::Extent
+//! [`Kind`]: crate::Kind
+//! [`Kind::Bool`]: crate::Kind::Bool
+//! [`Kind::Integer`]: crate::Kind::Integer
+//! [`Kind::Float`]: crate::Kind::Float
+//! [`Kind::Text`]: crate::Kind::Text
 //! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue
 //! [`Processor`]: crate::Processor
@@ -190,9 +199,11 @@ mod processor;
 mod schema;
 mod sequences;
 mod stream_system;
+mod type_tag;
 
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
+pub(crate) use type_tag::{supported_value_types, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.

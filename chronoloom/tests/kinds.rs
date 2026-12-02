@@ -338,6 +338,28 @@ fn a_system_of_every_kind_saves_and_loads_unchanged() {
     }
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn a_point_stream_of_every_kind_is_tagged_with_the_saved_name_of_its_kind() {
+    for row in rows() {
+        let kind = row.kind();
+        let system = recorded(row.as_ref(), "stream");
+
+        let saved = serde_json::to_value(&system).expect("the system serialises");
+        let tag = saved["streams"][0]["sequence"]["type"].clone();
+        assert_eq!(tag, serde_json::to_value(kind).expect("a kind serialises"));
+        assert_eq!(tag, kind.to_string());
+        assert_eq!(serde_json::from_value::<Kind>(tag).ok(), Some(kind));
+
+        let loaded: StreamSystem = serde_json::from_value(saved).expect("the document loads");
+        assert_eq!(
+            loaded.get("stream").and_then(|sequence| sequence.kind()),
+            Some(kind)
+        );
+        assert_eq!(loaded, system);
+    }
+}
+
 /// The id of the stream of `kind` in the system holding every kind.
 fn id_of(kind: Kind) -> String {
     kind.to_string()

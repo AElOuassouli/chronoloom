@@ -1,16 +1,12 @@
-//! A [`StreamSystem`] as a document: its mode, its streams in id order and its
-//! processors in the order they are evaluated in. Derived streams are not stored: loading
-//! evaluates the processors again.
+//! A [`StreamSystem`] as a document: its mode and its streams in id order.
 
 use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::processor::Processor;
 use crate::store::{Sequence, StreamId};
 use crate::stream_system::{DatasetMode, StreamSystem};
 
-use super::processor::{ProcessorBody, ProcessorBodyRef};
 use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};
 use super::{stream_error, Document, Format};
 
@@ -78,14 +74,10 @@ struct StreamRef<'a> {
 struct SystemBodyRef<'a> {
     mode: DatasetMode,
     streams: Vec<StreamRef<'a>>,
-    processors: Vec<ProcessorBodyRef<'a>>,
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the streams and the processors, which give the rest back.
-    /// A derived stream is not saved, and loading
-    /// evaluates the processors again over the saved streams: a system whose
-    /// derived streams differ from that, a slice, loads with the others.
+    /// Saves the mode and the streams.
     ///
     /// # Errors
     ///
@@ -108,7 +100,6 @@ impl Serialize for StreamSystem {
             body: SystemBodyRef {
                 mode: self.mode(),
                 streams,
-                processors: self.processors().map(ProcessorBodyRef::of).collect(),
             },
         }
         .serialize(serializer)
@@ -151,8 +142,6 @@ struct StreamBody {
 struct SystemBody {
     mode: DatasetMode,
     streams: Vec<StreamBody>,
-    #[serde(default)]
-    processors: Vec<ProcessorBody>,
 }
 
 /// A stream of a document, built.
@@ -194,14 +183,12 @@ fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Loaded>, 
 }
 
 impl<'de> Deserialize<'de> for StreamSystem {
-    /// Builds every stream through the checks of its own, then adds the
-    /// processors in order, which evaluates the derived streams.
+    /// Builds every stream through the checks of its own and inserts it.
     ///
     /// # Errors
     ///
     /// Refuses a document of an unknown mode, a stream that breaks an invariant,
-    /// naming its id, a stream that appears twice, a processor that fails its own check, and a processor the system
-    /// refuses or that fails over the streams, naming its output.
+    /// naming its id, and a stream that appears twice.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,
@@ -214,14 +201,6 @@ impl<'de> Deserialize<'de> for StreamSystem {
             system
                 .insert_stream(id.clone(), sequence)
                 .map_err(|error| de::Error::custom(stream_error(&id, error)))?;
-        }
-
-        for processor in body.processors {
-            let processor: Processor = processor.build().map_err(de::Error::custom)?;
-            let id = processor.id().clone();
-            system
-                .add_processor(processor)
-                .map_err(|error| de::Error::custom(format_args!("processor `{id}`: {error}")))?;
         }
 
         system.set_mode(body.mode);

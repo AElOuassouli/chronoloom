@@ -20,13 +20,7 @@
 //!     TimePointEvent::new(3, 4_i64),
 //!     TimePointEvent::new(9, 8_i64),
 //! ]))?;
-//! system.add_processor(Processor::new(
-//!     "busy",
-//!     "busy",
-//!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
-//! ))?;
 //!
-//! // The derived stream is not saved: loading evaluates the processor again.
 //! let saved = serde_json::to_string(&system)?;
 //! let loaded: StreamSystem = serde_json::from_str(&saved)?;
 //! assert_eq!(loaded, system);
@@ -77,12 +71,9 @@
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
 //! - A processor passes [`Processor::check`], and no stream appears twice in a
-//!   system or among the inputs a processor declares; no processor id appears
-//!   twice in a system, and no two processors of a system share a formula. A `While` timeout is positive.
-//! - A system is loaded as it is built in code: the streams are inserted, then
-//!   the processors added in order. A processor the system refuses or that
-//!   fails over the streams, an output a processor writes that a stream already
-//!   holds, say, is the error of the load, naming its id.
+//!   system or among the inputs a processor declares. A `While` timeout is
+//!   positive.
+//! - A system is loaded as it is built in code: its streams are inserted.
 //!
 //! A refusal is the error of the format in use, and its message says what was
 //! wrong and, for a stream of a system, under which id.
@@ -121,15 +112,11 @@
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in id order and its `processors` in the order they are
-//!   evaluated in. A stream is its id, `stream`, and its tagged `sequence`. The derived
-//!   streams are not stored: they are computed again on load, over the saved streams. A system whose derived
-//!   streams are not what its processors give over its own streams, a
-//!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
-//!   processors give over the saved ones, so it does not round trip. A
-//!   processor in a system is the body of its own document, without the format
-//!   number: its `id`, its `output` id, its `formula` and, when it declares
-//!   any, its `inputs`. A document of another `mode` is refused.
+//!   `streams` in id order: `{ "format": 2, "mode", "streams" }`. A stream is
+//!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
+//!   is refused. A processor is not part of a system: it is a document of its
+//!   own, its `id`, its `output` id, its `formula` and, when it declares any,
+//!   its `inputs`.
 //!
 //! # JSON Schema
 //!
@@ -177,7 +164,7 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | the system's `mode`, `"batch"` or `"live"`; processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors; processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
 //!
 //! A format 1 document is refused, as any number this version does not know.
 //!

@@ -13,8 +13,8 @@
   known, and its extent says where. `TimeIntervalSequence::complement` is the
   observed instants that are not active, labelled `¬A` (`Attribute::Complement`).
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
-  `StreamSystem`: the data and extent inside the range, with labels and the
-  processor a derived stream came from kept. A reversed range gives an empty,
+  `StreamSystem`: the data and extent inside the range, with labels kept. A
+  reversed range gives an empty,
   unobserved result.
 - Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
   new last span and `end_at(t)` closes it, in time order. A start is refused
@@ -99,7 +99,8 @@
   type); without declarations a processor reads each stream as its formula
   reads it. `Processor::validate` lists every problem without a system, in a
   stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
-  the first, and a `StreamSystem` holds the streams to the declarations.
+  the first, and `Processor::evaluate` holds the streams of a `StreamSystem`
+  to the declarations.
 - `StreamId`, the identity of a stream, kept apart from its attribute (its
   description): two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
@@ -107,40 +108,22 @@
 - `AnyValue`, a point value whose type is known only at run time, read back
   with `downcast_ref` or `downcast` as one of the `PointValue` types.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
-  `SequenceSystem`: a `DatasetMode`, its streams by `StreamId` and its
-  processors by `ProcessorId`.
+  `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
   - Streams: `insert_stream`, `remove_stream`, `relabel` (a stream's attribute,
     kept apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
-    `is_empty`, `stream_ids` (every id), `streams` and `derived`.
-  - Processors: `add_processor` evaluates a processor and keeps its output, a
-    derived stream, up to date; it refuses an id it holds
-    (`UpdateError::ProcessorTaken`), an output already in use
-    (`UpdateError::Taken`) or a read of a stream it does not hold.
-    `processor(id)`, `producer(stream)`, `is_derived(stream)` and
-    `remove_processor(id)` (`UpdateError::UnknownProcessor`) find and remove
-    them. The system evaluates its processors in an order computed from what
-    they read, each after the processors whose outputs it reads and otherwise
-    by id, and `processors()` lists them in it. What a processor reads cannot
-    be removed (`UpdateError::Read`).
-  - A derived stream, timeline or points, is labelled with its processor's
-    formula written out, and labels are unique among derived streams:
-    `add_processor` refuses a processor whose formula another one already has
-    (`UpdateError::LabelTaken`).
-  - Derived streams are read-only (`UpdateError::Derived`) and follow every
-    change. `update(Update)` records points, spans, starts and ends
+    `is_empty`, `stream_ids` and `streams`.
+  - `update(Update)` records points, spans, starts and ends
     (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
     nothing, a timeline's in time order with an end before a start at one
-    instant (`RecordError::Timeline` when a timeline refuses one), and
-    evaluates again only the processors whose inputs were updated
-    or are the output of a processor that changed. It returns a `Report`:
-    `changed()`, the derived streams whose content changed, and `evaluated()`,
-    the outputs of the processors that ran. `observe(&extent)` narrows every
-    stream at once.
-  - A recorded stream stays as it was recorded: cleaning one is a processor
-    writing a new derived stream.
+    instant (`RecordError::Timeline` when a timeline refuses one).
+    `observe(&extent)` narrows every stream at once. `UpdateError` is
+    `Record` or `Taken`, which no method returns for now: `insert_stream`
+    replaces the stream under an id it already holds.
+  - A recorded stream stays as it was recorded: cleaning one is evaluating a
+    processor and inserting its output as a new stream.
 - The optional `serde` feature (the only dependency, off by default, which
   leaves the default build with none): `Serialize` and `Deserialize` for
   sequences, extents, formulas, processors and systems, with the
@@ -148,13 +131,8 @@
   `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
   `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
   and a reader refuses any other number.
-  - A system is `{ "format": 2, "mode", "streams", "processors" }`, its mode
-    `"batch"` or `"live"`, with the recorded streams and the processors in
-    evaluation order. Derived streams are not stored but evaluated again on
-    load over the saved streams, so a `slice`, whose derived streams are not
-    what the processors give over its own streams, loads with different ones. A
-    processor that fails over the streams is the error of the load. A
-    stream is its id, under `stream`, and its tagged `sequence`; a pattern
+  - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
+    `"live"`, with its streams in id order. A stream is its id, under `stream`, and its tagged `sequence`; a pattern
     and a declared input name the stream they read under `stream` too.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
@@ -172,6 +150,14 @@
 
 ## Removed
 
+- Processors held and run by a system: `StreamSystem` no longer holds
+  processors or derived streams kept up to date (`add_processor`,
+  `remove_processor`, `processor`, `processors`, `producer`, `derived`,
+  `is_derived`), `update`, `insert_stream` and `observe` return `()` rather
+  than a `Report`, `Report` is gone, and so are the `UpdateError` variants
+  `Process`, `Derived`, `ProcessorTaken`, `LabelTaken`, `Read` and
+  `UnknownProcessor`. A processor is evaluated with `Processor::evaluate`, and
+  its output inserted as a stream. A saved system no longer has `processors`.
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
   a `StreamSystem` holds, records into and reads the streams. `Sequence`,
   `AnyPointSequence`, `PointValue` and `RecordError` stay at the crate root and

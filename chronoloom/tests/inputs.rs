@@ -247,12 +247,6 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         update::run(&flags, &processor),
         Err(ProcessError::ValueTypeMismatch { stream, .. }) if stream.as_str() == "log"
     ));
-
-    // Nothing is added when the streams do not satisfy a declaration.
-    let mut system = update::run(&missing, &[]).expect("streams alone");
-    let before = system.clone();
-    assert!(system.add_processor(processor[0].clone()).is_err());
-    assert_eq!(system, before);
 }
 
 #[test]

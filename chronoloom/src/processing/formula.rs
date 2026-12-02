@@ -136,8 +136,8 @@ use super::condition::Pattern;
 /// instant is refused although its inputs accept that end, and
 /// [`end_at`](TimeIntervalSequence::end_at) inside its extent makes the
 /// instants after the end known inactive, where evaluating again from the
-/// closed inputs says unknown. A [`StreamSystem`] never ends a derived stream:
-/// ends go to the recorded streams it reads.
+/// closed inputs says unknown: send ends to the recorded streams it reads,
+/// and evaluate again.
 ///
 /// Closing the open inputs with [`end_at(t)`](TimeIntervalSequence::end_at)
 /// then evaluating gives what evaluating then closing the result at `t` gives

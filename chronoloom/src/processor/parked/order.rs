@@ -7,11 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::processor::{Processor, ProcessorId};
 use crate::store::StreamId;
 
-use super::streams::Streams;
 use super::{Report, UpdateError};
+use crate::stream_system::streams::Streams;
 
 /// The processors of a system, by id.
-pub(super) type Processors = BTreeMap<ProcessorId, Processor>;
+pub(crate) type Processors = BTreeMap<ProcessorId, Processor>;
 
 /// The ids of `processors` in a topological order of the read graph: every
 /// processor after the producers of what it reads, ties broken by id.
@@ -20,7 +20,7 @@ pub(super) type Processors = BTreeMap<ProcessorId, Processor>;
 ///
 /// The outputs of the processors left out when the reads form a cycle, in id
 /// order.
-pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<StreamId>> {
+pub(crate) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<StreamId>> {
     let producers: BTreeMap<&StreamId, &ProcessorId> = processors
         .iter()
         .map(|(id, processor)| (processor.output(), id))
@@ -71,14 +71,14 @@ pub(super) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorI
 }
 
 /// The processor whose output is `stream`, if one is.
-pub(super) fn producer<'a>(processors: &'a Processors, stream: &str) -> Option<&'a Processor> {
+pub(crate) fn producer<'a>(processors: &'a Processors, stream: &str) -> Option<&'a Processor> {
     processors
         .values()
         .find(|processor| processor.output().as_str() == stream)
 }
 
 /// The processors that read `stream`, in id order.
-pub(super) fn readers<'a>(
+pub(crate) fn readers<'a>(
     processors: &'a Processors,
     stream: &'a str,
 ) -> impl Iterator<Item = &'a Processor> + 'a {
@@ -92,7 +92,7 @@ pub(super) fn readers<'a>(
 
 /// The ids, in `order`, of the processors that read a stream of `changed`,
 /// directly or through the output of another affected processor.
-pub(super) fn affected(
+pub(crate) fn affected(
     processors: &Processors,
     order: &[ProcessorId],
     changed: &BTreeSet<StreamId>,
@@ -125,7 +125,7 @@ pub(super) fn affected(
 /// before it changed.
 ///
 /// On an error, `streams` may be half updated: callers work on a copy.
-pub(super) fn evaluate(
+pub(crate) fn evaluate(
     processors: &Processors,
     ids: &[ProcessorId],
     streams: &mut Streams,

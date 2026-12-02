@@ -14,8 +14,7 @@ use chronoloom::sequences::attribute::{Attribute, SetOperation};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::stream_system::{
-    AnyPointSequence, DatasetMode, PointValue, RecordError, Report, Sequence, StreamId, Update,
-    UpdateError,
+    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
 };
 use chronoloom::{
     AnyPointSequence as RootAnyPointSequence, Attribute as RootAttribute,
@@ -28,8 +27,8 @@ use chronoloom::{
 use chronoloom::{
     Condition as RootCondition, DatasetMode as RootDatasetMode, Events as RootEvents,
     Formula as RootFormula, Pattern as RootPattern, ProcessError as RootProcessError,
-    Processor as RootProcessor, Recipe as RootRecipe, Report as RootReport,
-    StreamSystem as RootStreamSystem, Update as RootUpdate, UpdateError as RootUpdateError,
+    Processor as RootProcessor, Recipe as RootRecipe, StreamSystem as RootStreamSystem,
+    Update as RootUpdate, UpdateError as RootUpdateError,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the

@@ -5,7 +5,7 @@ use std::ops::Bound;
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
 use chronoloom::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
-use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
+use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -416,9 +416,8 @@ fn an_empty_update_records_nothing() -> Result<(), UpdateError> {
 
     let update = Update::new();
     assert!(update.is_empty());
-    let report = system.update(update)?;
+    system.update(update)?;
 
-    assert!(report.is_empty());
     assert_eq!(system, before);
     Ok(())
 }
@@ -601,10 +600,28 @@ fn slicing_with_unbounded_or_reversed_ranges() {
 
 #[test]
 fn observing_narrows_every_stream() {
-    let mut system = described_system();
-    system
-        .observe(&Extent::from_spans(vec![span(0, 5)]))
-        .unwrap();
-    assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
-    assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
+    let extent = Extent::from_spans(vec![span(0, 5)]);
+    for live in [false, true] {
+        let mut system = described_system();
+        if live {
+            system.set_mode(DatasetMode::Live);
+        }
+        assert_eq!(system.observe(&extent), Ok(()));
+        assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
+        assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
+
+        // The same as a system of the narrowed sequences, inserted one by one.
+        let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+        up.observe(&extent);
+        let mut temperature = points("temperature", [(2, 1.5_f64), (8, 2.5)]);
+        temperature.observe(&extent);
+        let mut expected = if live {
+            StreamSystem::live()
+        } else {
+            StreamSystem::batch()
+        };
+        insert(&mut expected, "up", up);
+        insert(&mut expected, "temperature", temperature);
+        assert_eq!(system, expected);
+    }
 }

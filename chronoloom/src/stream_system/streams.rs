@@ -2,7 +2,7 @@
 //! update into them, relabelling one, and cutting all of them to an extent or
 //! a window of time.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use crate::primitives::Timestamp;
@@ -13,8 +13,8 @@ use crate::store::{RecordError, Sequence, StreamId};
 use super::update::Pending;
 use super::Update;
 
-/// The streams and derived streams of a system, by id.
-pub(super) type Streams = BTreeMap<StreamId, Sequence>;
+/// The streams of a system, by id.
+pub(crate) type Streams = BTreeMap<StreamId, Sequence>;
 
 /// Record every event in `update` into `streams`, all or nothing.
 ///
@@ -31,7 +31,7 @@ pub(super) type Streams = BTreeMap<StreamId, Sequence>;
 /// The first push, in push order, whose id is unknown or holds the other
 /// shape or value type, then the first timeline, in the order of its first
 /// push, that refuses its spans, starts or ends ([`RecordError::Timeline`]).
-pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
+pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
     for (id, pending) in &update.chunks {
         check(streams, id.as_str(), pending)?;
     }
@@ -84,7 +84,7 @@ pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
 /// # Errors
 ///
 /// [`RecordError::Unknown`] if no stream is under `id`; nothing changes.
-pub(super) fn relabel(
+pub(crate) fn relabel(
     streams: &mut Streams,
     id: &str,
     attribute: impl Into<String>,
@@ -96,16 +96,10 @@ pub(super) fn relabel(
     Ok(())
 }
 
-/// Narrow the extent of every stream but the `derived` ones to its overlap
-/// with `extent`, cutting the data outside it.
-///
-/// Derived streams are left as they were, so that evaluating their processors
-/// again compares the new outputs with the old ones.
-pub(super) fn observe(streams: &mut Streams, extent: &Extent, derived: &BTreeSet<StreamId>) {
-    for (id, stream) in streams.iter_mut() {
-        if derived.contains(id) {
-            continue;
-        }
+/// Narrow the extent of every stream to its overlap with `extent`, cutting
+/// the data outside it.
+pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
+    for stream in streams.values_mut() {
         match stream {
             Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
             Sequence::TimeInterval(timeline) => timeline.observe(extent),

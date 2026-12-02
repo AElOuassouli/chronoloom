@@ -10,13 +10,13 @@ use crate::stream_system::StreamSystem;
 
 use super::ProcessorId;
 
-/// One recipe of a [`StreamSystem`]: its id, the inputs it reads, a formula
+/// One recipe over a [`StreamSystem`]: its id, the inputs it reads, a formula
 /// over them, and the id of the one output it produces.
 ///
-/// A processor is an entity of its own, found by its [`ProcessorId`]: a system
-/// holds its processors under their ids, and refuses a second one with an id
-/// it holds. The id names the processor, the output id names the stream it
-/// writes, and the two are independent.
+/// A processor is an entity of its own, named by its [`ProcessorId`], and is
+/// evaluated over a system with [`evaluate`](Processor::evaluate), which
+/// changes nothing. The id names the processor, the output id names the
+/// stream its output is meant to be filed under, and the two are independent.
 ///
 /// The recipe is a [`Recipe`]: a state [`Formula`] gives a timeline, an
 /// [`Events`] formula gives points: either is one stream, under the output
@@ -25,8 +25,8 @@ use super::ProcessorId;
 /// The inputs are the streams the formula reads, found from the formula itself:
 /// [`Processor::new`] needs nothing else. [`with_input`](Processor::with_input)
 /// declares what one of them must be (a timeline or points of a value type,
-/// as [`Input`] says), which the system checks every
-/// time it evaluates the processor; a declared stream the formula does not read
+/// as [`Input`] says), which is checked every
+/// time the processor is evaluated; a declared stream the formula does not read
 /// is an input all the same, and must be present.
 ///
 /// # Declared inputs and validation
@@ -147,8 +147,8 @@ impl Processor {
     /// # Errors
     ///
     /// The first declared input the system does not satisfy, in id order;
-    /// [`ProcessError::Cycle`] for a processor reading its own output, as
-    /// adding it to a stream system would refuse; otherwise the first
+    /// [`ProcessError::Cycle`] for a processor reading its own output;
+    /// otherwise the first
     /// [`ProcessError`] the recipe meets.
     pub fn evaluate(&self, system: &StreamSystem) -> Result<Sequence, ProcessError> {
         processing::check_declared(

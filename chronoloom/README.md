@@ -802,16 +802,20 @@ The point streams of a system and the patterns of a processor are tagged with
 the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
 `i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
 value types a system accepts, so loading a document with another tag is an
-error naming the tag and the stream id. A float is a JSON number when it is
-finite; JSON has no number for the others, so a NaN, `inf` and `-inf` are
-written as the text `"NaN"`, `"Infinity"` and `"-Infinity"` and load back as
-they were saved (a NaN as `f64::NAN`). A finite float is written with the
-shortest digits that read back as it and loads back bit for bit with a
-correctly rounded parser: parse documents with `serde_json`'s `float_roundtrip`
-feature on (`cargo add serde_json --features float_roundtrip`), which the
-`serde` feature of this crate cannot turn on for your own dependency; without
-it, some seventeen-digit values load one unit in the last place off. The
-version history and the shapes are in the `serialisation` module
+error naming the tag and the stream id.
+
+A float is a JSON number when it is finite; JSON has no number for the others,
+so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
+`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). A finite
+float is written with the shortest digits that read back as it, and loads back
+bit for bit when the parser rounds correctly. The parser is yours: with
+`serde_json`, turn on its `float_roundtrip` feature
+(`cargo add serde_json --features float_roundtrip`), which the `serde` feature
+of this crate cannot turn on for your dependency (the `json-schema` feature
+does, through the `serde_json` it adds). Without it, some seventeen-digit
+values load one unit in the last place off.
+
+The version history and the shapes are in the `serialisation` module
 documentation.
 
 ### A JSON Schema

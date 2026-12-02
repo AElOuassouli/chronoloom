@@ -7,8 +7,9 @@ use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::interval::operations::intersection_spans;
+use crate::sequences::Sequence;
 use crate::sequences::{Extent, TimeIntervalSequence};
-use crate::store::{Sequence, StreamId};
+use crate::stream_system::StreamId;
 
 use super::reading::read;
 

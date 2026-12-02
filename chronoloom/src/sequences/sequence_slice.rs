@@ -4,8 +4,8 @@ use std::ops::RangeBounds;
 
 use crate::primitives::Timestamp;
 
-use super::erased::AnyPointSequence;
-use super::Sequence;
+use super::any_point_sequence::AnyPointSequence;
+use super::sequence::Sequence;
 
 impl Sequence {
     /// The part of the sequence inside `range`, as [`slice`] does for either

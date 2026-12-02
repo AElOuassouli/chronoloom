@@ -5,7 +5,8 @@ use std::ops::RangeBounds;
 
 use crate::primitives::Timestamp;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
-use crate::store::{PointValue, Sequence, StreamId};
+use crate::sequences::{PointValue, Sequence};
+use crate::stream_system::StreamId;
 
 use super::streams::{self, Streams};
 use super::{DatasetMode, Update, UpdateError};

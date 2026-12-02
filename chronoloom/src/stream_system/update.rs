@@ -7,7 +7,8 @@ use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
 use crate::sequences::interval::TimelineInput;
 use crate::sequences::TimePointSequence;
 
-use crate::store::{ErasedPoints, PointValue, StreamId};
+use crate::sequences::{ErasedPoints, PointValue};
+use crate::stream_system::StreamId;
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a
 /// [`StreamSystem`], by stream, all or nothing.

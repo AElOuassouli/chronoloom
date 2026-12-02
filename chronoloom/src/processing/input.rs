@@ -3,10 +3,11 @@
 use core::any::type_name;
 use core::fmt;
 
-use crate::store::{Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::StreamId;
 
 use super::errors::ProcessError;
-use super::kind::Kind;
+use crate::sequences::Kind;
 
 /// What a [`Processor`] expects of a stream it reads: a
 /// timeline, or points of one value type.

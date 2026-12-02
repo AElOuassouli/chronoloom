@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::store::{Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
 use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};

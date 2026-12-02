@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 use super::condition::Pattern;
 

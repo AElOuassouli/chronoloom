@@ -11,7 +11,7 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
 use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 impl JsonSchema for Pattern {
     fn schema_name() -> Cow<'static, str> {

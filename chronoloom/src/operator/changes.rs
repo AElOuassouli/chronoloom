@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::processing::ProcessError;
-use crate::store::{AnyPointSequence, Sequence, StreamId};
+use crate::sequences::{AnyPointSequence, Sequence};
+use crate::stream_system::StreamId;
 
 use super::reading::points;
 

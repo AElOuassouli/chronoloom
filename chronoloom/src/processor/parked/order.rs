@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::processor::{Processor, ProcessorId};
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 use super::{Report, UpdateError};
 use crate::stream_system::streams::Streams;

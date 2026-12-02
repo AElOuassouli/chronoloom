@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::store::{RecordError, StreamId};
+use crate::stream_system::{RecordError, StreamId};
 
 /// Why a change to a [`StreamSystem`] was refused. Nothing changed in any
 /// case.

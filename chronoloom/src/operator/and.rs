@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::ProcessError;
+use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{Sequence, StreamId};
+use crate::stream_system::StreamId;
 
 use super::plan::Node;
 

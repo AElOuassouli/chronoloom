@@ -6,8 +6,9 @@ use crate::primitives::TimeIntervalEvent;
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
+use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{Sequence, StreamId};
+use crate::stream_system::StreamId;
 
 use super::reading::read;
 

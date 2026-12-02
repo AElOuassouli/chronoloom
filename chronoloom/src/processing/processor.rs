@@ -3,7 +3,8 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use crate::store::{Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::StreamId;
 
 use super::errors::ProcessError;
 use super::events::Events;

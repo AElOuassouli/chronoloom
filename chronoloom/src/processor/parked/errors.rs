@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::processing::ProcessError;
 use crate::processor::ProcessorId;
-use crate::store::{RecordError, StreamId};
+use crate::stream_system::{RecordError, StreamId};
 
 /// Why a change to a stream system with processors was refused: the
 /// variants of the public `UpdateError` and the processor ones. Nothing

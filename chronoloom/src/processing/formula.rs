@@ -6,7 +6,7 @@ use core::ops::Not;
 use crate::primitives::Timestamp;
 #[cfg(doc)]
 use crate::sequences::TimeIntervalSequence;
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 #[cfg(doc)]
 use crate::stream_system::StreamSystem;
 

@@ -17,18 +17,17 @@ mod errors;
 mod events;
 mod formula;
 mod input;
-mod kind;
 mod processor;
 #[cfg(feature = "serde")]
 mod serialisation;
 mod validate;
 
+pub use crate::sequences::Kind;
 pub use condition::{Condition, Pattern};
 pub use errors::ProcessError;
 pub use events::Events;
 pub use formula::Formula;
 pub use input::Input;
-pub use kind::Kind;
 pub(crate) use processor::check_declared;
 pub use processor::Recipe;
 pub(crate) use validate::problems;

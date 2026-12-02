@@ -10,7 +10,7 @@ use core::fmt;
 /// for `f64` and `Text` for `String`. It is data so that a declaration can be
 /// compared, printed and stored without naming a type parameter.
 ///
-/// [`Input::Points`]: super::Input::Points
+/// [`Input::Points`]: crate::processing::Input::Points
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -1,6 +1,6 @@
 //! Checking a processor against the inputs it declares, without a system.
 
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 use super::condition::Pattern;
 use super::errors::ProcessError;

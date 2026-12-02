@@ -4,7 +4,8 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
 
-use super::erased::{AnyPointSequence, PointValue};
+use super::any_point_sequence::AnyPointSequence;
+use super::point_value::PointValue;
 
 /// A sequence of either shape, as a [`StreamSystem`] holds it.
 ///

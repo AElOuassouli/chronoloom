@@ -5,7 +5,8 @@ use core::fmt;
 
 use crate::primitives::Timestamp;
 use crate::sequences::TimePointSequence;
-use crate::store::{AnyPointSequence, PointValue, StreamId};
+use crate::sequences::{AnyPointSequence, PointValue};
+use crate::stream_system::StreamId;
 
 /// What a point's value must satisfy, as data over the value type `T`.
 ///

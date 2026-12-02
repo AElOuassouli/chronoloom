@@ -7,7 +7,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::processing::{Input, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 use super::{Document, Format};
 

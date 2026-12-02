@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use crate::processing::ProcessError;
+use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{Sequence, StreamId};
+use crate::stream_system::StreamId;
 
 #[derive(Debug, Clone)]
 pub(super) struct State {

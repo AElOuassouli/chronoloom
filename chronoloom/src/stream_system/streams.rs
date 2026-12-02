@@ -8,7 +8,8 @@ use std::ops::Bound;
 use crate::primitives::Timestamp;
 use crate::sequences::interval::{sort_inputs, TimelineInput};
 use crate::sequences::Extent;
-use crate::store::{RecordError, Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::{RecordError, StreamId};
 
 use super::update::Pending;
 use super::Update;

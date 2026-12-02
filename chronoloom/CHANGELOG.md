@@ -105,8 +105,9 @@
   description): two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
   data.
-- `AnyValue`, a point value whose type is known only at run time, read back
-  with `downcast_ref` or `downcast` as one of the `PointValue` types.
+- `Sequence`, `AnyPointSequence`, `PointValue` and `Kind` in module
+  `sequences`, their canonical paths. The paths they had (`stream_system`,
+  `processing::Kind` and the crate root) still name them.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -161,19 +162,19 @@
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
   a `StreamSystem` holds, records into and reads the streams. `Sequence`,
   `AnyPointSequence`, `PointValue` and `RecordError` stay at the crate root and
-  are also in `stream_system`, as are the new `StreamId` and `AnyValue`.
+  are also in `stream_system`, as is the new `StreamId`.
 - `sequence_system::Batch`, the recording buffer: it is now
   `stream_system::Update` (also at the crate root), and `Batch` is no longer at
   the crate root. `Update::points` and `Update::spans` take a stream id.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
-  `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
+  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update` or a
+  `Pattern`) carries one of those four basic types, and `&str`
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.
 - Reading points back as a type that is not a `PointValue`:
   `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
-  `downcast` of `AnyPointSequence` and `AnyValue` are bounded by `PointValue`,
+  `downcast` of `AnyPointSequence` are bounded by `PointValue`,
   so a wrong type is a compile error rather than `None`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.

@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
-use crate::store::{Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::StreamId;
 use crate::stream_system::StreamSystem;
 
 use super::ProcessorId;

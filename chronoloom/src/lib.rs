@@ -157,7 +157,6 @@ pub mod processor;
 pub mod sequences;
 #[cfg(feature = "serde")]
 pub mod serialisation;
-mod store;
 pub mod stream_system;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
@@ -165,6 +164,6 @@ pub use processing::{Condition, Events, Formula, Input, Kind, Pattern, ProcessEr
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, DatasetMode, PointValue, RecordError, Sequence, StreamId,
-    StreamSystem, Update, UpdateError,
+    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem,
+    Update, UpdateError,
 };

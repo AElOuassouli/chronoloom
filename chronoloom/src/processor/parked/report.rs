@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
 /// What a change to a stream system did to its derived streams.
 ///

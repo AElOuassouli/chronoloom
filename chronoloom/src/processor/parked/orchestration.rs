@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 use crate::processing::ProcessError;
 use crate::processor::{Processor, ProcessorId};
 use crate::sequences::Extent;
-use crate::store::{RecordError, Sequence, StreamId};
+use crate::sequences::Sequence;
 use crate::stream_system::streams::{self, Streams};
 use crate::stream_system::Update;
+use crate::stream_system::{RecordError, StreamId};
 
 use super::order::{affected, evaluate, evaluation_order, producer, readers, Processors};
 use super::{Report, UpdateError};

@@ -805,8 +805,14 @@ value types a system accepts, so loading a document with another tag is an
 error naming the tag and the stream id. A float is a JSON number when it is
 finite; JSON has no number for the others, so a NaN, `inf` and `-inf` are
 written as the text `"NaN"`, `"Infinity"` and `"-Infinity"` and load back as
-they were saved (a NaN as `f64::NAN`). The version history and the shapes are
-in the `serialisation` module documentation.
+they were saved (a NaN as `f64::NAN`). A finite float is written with the
+shortest digits that read back as it and loads back bit for bit with a
+correctly rounded parser: parse documents with `serde_json`'s `float_roundtrip`
+feature on (`cargo add serde_json --features float_roundtrip`), which the
+`serde` feature of this crate cannot turn on for your own dependency; without
+it, some seventeen-digit values load one unit in the last place off. The
+version history and the shapes are in the `serialisation` module
+documentation.
 
 ### A JSON Schema
 

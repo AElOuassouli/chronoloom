@@ -619,6 +619,69 @@ fn floats_that_are_not_finite_are_written_as_text_and_load_bit_for_bit() {
     );
 }
 
+/// A finite float drawn three ways: any finite bit pattern, a value in [0, 1),
+/// or a value in [1e-12, 1e-9), the last two negated half the time.
+/// Seventeen-digit values like these are the ones a parser that is not
+/// correctly rounded loads one unit in the last place off.
+fn finite_float(random: &mut Random) -> f64 {
+    // A uniform fraction in [0, 1) from the top 53 bits.
+    let fraction = |random: &mut Random| (random.next_u64() >> 11) as f64 / (1_u64 << 53) as f64;
+    let signed = |random: &mut Random, value: f64| {
+        if random.chance(1, 2) {
+            -value
+        } else {
+            value
+        }
+    };
+    match random.below(3) {
+        0 => loop {
+            let value = f64::from_bits(random.next_u64());
+            if value.is_finite() {
+                break value;
+            }
+        },
+        1 => {
+            let value = fraction(random);
+            signed(random, value)
+        }
+        _ => {
+            let value = 1e-12 + fraction(random) * (1e-9 - 1e-12);
+            signed(random, value)
+        }
+    }
+}
+
+#[test]
+fn random_finite_floats_save_and_load_bit_for_bit() {
+    for_each_seed(property_cases(), |random, _| {
+        let values: Vec<f64> = (0..64).map(|_| finite_float(random)).collect();
+        let mut system = StreamSystem::batch();
+        system
+            .insert_stream(
+                "reading",
+                TimePointSequence::from_events(
+                    "reading",
+                    (1..)
+                        .zip(&values)
+                        .map(|(at, value)| TimePointEvent::new(at, *value))
+                        .collect(),
+                ),
+            )
+            .expect("every stream is accepted");
+
+        let loaded = round_trip(&system);
+
+        let loaded: Vec<u64> = loaded
+            .points::<f64>("reading")
+            .expect("a float stream")
+            .iter()
+            .map(|event| event.value().to_bits())
+            .collect();
+        let saved: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
+        assert_eq!(loaded, saved, "values {values:?}");
+    });
+}
+
 #[test]
 fn a_float_written_as_unknown_text_or_null_is_refused() {
     for value in ["nan", "inf", "+Infinity", ""] {

@@ -101,6 +101,14 @@
 //! [`f64::NEG_INFINITY`]; a NaN keeps neither its sign nor its payload. Any
 //! other text where a float is read is refused, naming it.
 //!
+//! A finite float is written with the shortest digits that read back as it,
+//! and loads back bit for bit with a correctly rounded parser. The parser is
+//! the caller's: a caller reading documents with `serde_json` needs its
+//! `float_roundtrip` feature, which the `serde` feature of this crate cannot
+//! turn on for the caller's dependency (the `serde_json` that the
+//! `json-schema` feature adds, and this crate's tests, have it on). Without
+//! it, some seventeen-digit values load one unit in the last place off.
+//!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
 //! tag is an error naming the tag, the kinds the format reads, and the stream.

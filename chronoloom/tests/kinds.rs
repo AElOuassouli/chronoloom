@@ -177,7 +177,10 @@ fn rows() -> Vec<Box<dyn Row>> {
         Box::new(Samples(vec![
             -1.5_f64,
             0.0,
-            21.5,
+            // Seventeen digits that a parser that is not correctly rounded
+            // loads one unit in the last place off (at most nine samples: one
+            // per instant).
+            0.985_690_694_632_869_5,
             f64::MAX,
             f64::MIN_POSITIVE,
             f64::NAN,

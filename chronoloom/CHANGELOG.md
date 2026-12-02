@@ -159,9 +159,12 @@
     `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
     points of a system and the constants of a float pattern alike, so such a
     stream saves and loads unchanged; any other text where a float is read is
-    refused, naming it. The open span of a timeline is written from its start
-    with the end `null`; a closed span to `i64::MAX` writes its end as a
-    number.
+    refused, naming it. A finite float is written with the shortest digits that
+    read back as it and loads back bit for bit with a correctly rounded parser:
+    a caller parsing documents with `serde_json` needs its `float_roundtrip`
+    feature, which the `serde_json` added by `json-schema` has on. The open
+    span of a timeline is written from its start with the end `null`; a closed
+    span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.

@@ -75,10 +75,10 @@
 
 mod any_point_sequence;
 pub mod attribute;
-mod erased_points;
 pub mod extent;
 pub mod interval;
 mod kind;
+mod point_kinds;
 mod point_value;
 mod sequence;
 mod sequence_slice;
@@ -86,10 +86,12 @@ pub mod time_point;
 
 pub use any_point_sequence::AnyPointSequence;
 pub use attribute::{Attribute, SetOperation};
-pub(crate) use erased_points::ErasedPoints;
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
 pub use kind::Kind;
+pub(crate) use point_kinds::{
+    kinded_enum, kinded_enum_with, match_points, match_points_with, point_kinds,
+};
 pub use point_value::PointValue;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

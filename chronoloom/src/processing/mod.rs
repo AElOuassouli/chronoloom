@@ -27,6 +27,7 @@ pub use condition::{Condition, Pattern};
 pub use errors::ProcessError;
 pub use events::Events;
 pub use formula::Formula;
+pub(crate) use input::value_type_name;
 pub use input::Input;
 pub(crate) use processor::check_declared;
 pub use processor::Recipe;

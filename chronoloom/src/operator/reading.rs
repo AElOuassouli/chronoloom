@@ -38,7 +38,7 @@ pub(super) fn points<'a>(
 pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessError {
     ProcessError::ValueTypeMismatch {
         stream: pattern.stream.clone(),
-        expected: points.value_type_name(),
+        expected: crate::processing::value_type_name(points.kind()),
         found: pattern.condition.value_type_name(),
     }
 }

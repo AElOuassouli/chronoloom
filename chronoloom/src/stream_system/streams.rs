@@ -68,7 +68,7 @@ pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
         let Some(Sequence::TimePoint(sequence)) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
-        events.record_into(sequence.as_erased_mut());
+        events.record_into(sequence);
     }
     for (id, inputs) in timelines {
         let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(id.as_str()) else {
@@ -102,7 +102,7 @@ pub(crate) fn relabel(
 pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
     for stream in streams.values_mut() {
         match stream {
-            Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
+            Sequence::TimePoint(points) => points.observe(extent),
             Sequence::TimeInterval(timeline) => timeline.observe(extent),
         }
     }
@@ -122,13 +122,13 @@ fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordErr
 
     match (stream, pending) {
         (Sequence::TimePoint(points), Pending::Points(events)) => {
-            if events.fits(&*points.0) {
+            if events.fits(points) {
                 Ok(())
             } else {
                 Err(RecordError::ValueTypeMismatch {
                     stream: id.to_owned(),
-                    expected: points.value_type_name(),
-                    found: events.value_type_name(),
+                    expected: points.kind(),
+                    found: events.kind(),
                 })
             }
         }

@@ -186,7 +186,7 @@ impl Orchestration {
                     continue;
                 }
                 match stream {
-                    Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
+                    Sequence::TimePoint(points) => points.observe(extent),
                     Sequence::TimeInterval(timeline) => timeline.observe(extent),
                 }
             }

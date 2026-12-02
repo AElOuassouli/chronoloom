@@ -37,19 +37,16 @@ impl Input {
     /// The name of the value type of the points, as [`core::any::type_name`]
     /// spells it, or `None` for a timeline.
     pub(crate) fn value_type_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::Timeline => return None,
-            Self::Points(Kind::Bool) => type_name::<bool>(),
-            Self::Points(Kind::Integer) => type_name::<i64>(),
-            Self::Points(Kind::Float) => type_name::<f64>(),
-            Self::Points(Kind::Text) => type_name::<String>(),
-        })
+        match self {
+            Self::Timeline => None,
+            Self::Points(kind) => Some(value_type_name(*kind)),
+        }
     }
 
     /// Whether `sequence`, the stream `stream`, is what the input
     /// declares.
     pub(crate) fn check(&self, stream: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
-        let Some(expected) = self.value_type_name() else {
+        let Self::Points(kind) = self else {
             return match sequence {
                 Sequence::TimeInterval(_) => Ok(()),
                 Sequence::TimePoint(_) => Err(ProcessError::NotATimeline {
@@ -62,15 +59,26 @@ impl Input {
                 stream: stream.clone(),
             });
         };
-        if points.value_type_name() != expected {
+        if points.kind() != *kind {
             return Err(ProcessError::ValueTypeMismatch {
                 stream: stream.clone(),
-                expected: points.value_type_name(),
-                found: expected,
+                expected: value_type_name(points.kind()),
+                found: value_type_name(*kind),
             });
         }
 
         Ok(())
+    }
+}
+
+/// The name of the value type `kind` stands for, as [`core::any::type_name`]
+/// spells it: what [`ProcessError::ValueTypeMismatch`] carries.
+pub(crate) fn value_type_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Bool => type_name::<bool>(),
+        Kind::Integer => type_name::<i64>(),
+        Kind::Float => type_name::<f64>(),
+        Kind::Text => type_name::<String>(),
     }
 }
 

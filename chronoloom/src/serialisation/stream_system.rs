@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::sequences::Sequence;
+use crate::sequences::{AnyPointSequence, Kind, PointValue, Sequence};
 use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
@@ -33,35 +33,22 @@ impl<'a> SequenceRef<'a> {
                 .ok_or_else(|| stream_error(id, "holds neither shape of sequence"));
         };
 
-        sequence
-            .as_time_point::<f64>()
-            .map(|typed| Self::F64(PointsBodyRef::new(typed)))
-            .or_else(|| {
-                sequence
-                    .as_time_point::<i64>()
-                    .map(|typed| Self::I64(PointsBodyRef::new(typed)))
-            })
-            .or_else(|| {
-                sequence
-                    .as_time_point::<bool>()
-                    .map(|typed| Self::Bool(PointsBodyRef::new(typed)))
-            })
-            .or_else(|| {
-                sequence
-                    .as_time_point::<String>()
-                    .map(|typed| Self::Text(PointsBodyRef::new(typed)))
-            })
-            .ok_or_else(|| {
-                stream_error(
-                    id,
-                    format_args!(
-                        "holds `{}` values, which the format does not support: it supports \
-                         {SUPPORTED}",
-                        points.value_type_name()
-                    ),
-                )
-            })
+        Ok(match points.kind() {
+            Kind::Float => Self::F64(typed_body(points)),
+            Kind::Integer => Self::I64(typed_body(points)),
+            Kind::Bool => Self::Bool(typed_body(points)),
+            Kind::Text => Self::Text(typed_body(points)),
+        })
     }
+}
+
+/// The body of `points`, whose kind is the kind of `T`.
+fn typed_body<T: PointValue>(points: &AnyPointSequence) -> PointsBodyRef<'_, T> {
+    PointsBodyRef::new(
+        points
+            .downcast_ref()
+            .expect("the kind of the points names their value type"),
+    )
 }
 
 #[derive(Serialize)]
@@ -78,12 +65,13 @@ struct SystemBodyRef<'a> {
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the mode and the streams.
+    /// Saves the mode and the streams, each point stream tagged with its value
+    /// type (`f64`, `i64`, `bool` or `text`).
     ///
     /// # Errors
     ///
-    /// Refuses a point stream whose value type is outside the closed set, and
-    /// names its id.
+    /// Only the errors of the serializer: every stream a system holds can be
+    /// saved.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let streams = self
             .streams()

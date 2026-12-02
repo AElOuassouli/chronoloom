@@ -108,6 +108,11 @@
 - `Sequence`, `AnyPointSequence`, `PointValue` and `Kind` in module
   `sequences`, their canonical paths. The paths they had (`stream_system`,
   `processing::Kind` and the crate root) still name them.
+- `AnyPointSequence::kind()` and `PointValue::KIND`: the `Kind` of a point
+  sequence and of a value type. `Kind` is `#[non_exhaustive]`, so more kinds
+  can be added without a breaking change. `RecordError::ValueTypeMismatch`
+  carries its `expected` and `found` value types as `Kind`s, and its message
+  prints them (`holds float values, not text`).
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -176,6 +181,8 @@
   `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
   `downcast` of `AnyPointSequence` are bounded by `PointValue`,
   so a wrong type is a compile error rather than `None`.
+- `AnyPointSequence::value_type_name()`: `kind()` names the value type as
+  data.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

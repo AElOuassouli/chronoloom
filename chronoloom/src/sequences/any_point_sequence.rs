@@ -2,12 +2,13 @@
 //! types can sit side by side in one system.
 
 use core::fmt;
+use core::ops::Bound;
 
+use crate::primitives::Timestamp;
 use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
-use crate::sequences::TimePointSequence;
+use crate::sequences::{kinded_enum, match_points, Kind, TimePointSequence};
 
-use super::erased_points::ErasedPoints;
 use super::point_value::PointValue;
 
 /// A [`TimePointSequence`] whose value type is known only at run time.
@@ -16,7 +17,7 @@ use super::point_value::PointValue;
 /// lines: each sequence keeps its own value type, and the type is checked when
 /// the sequence is read back with [`downcast_ref`] or [`downcast`]. Anything
 /// that does not depend on the value type — the attribute, the number of events —
-/// can be read without knowing it.
+/// can be read without knowing it, and [`kind`] names the value type as data.
 ///
 /// ```
 /// use chronoloom::primitives::TimePointEvent;
@@ -29,6 +30,7 @@ use super::point_value::PointValue;
 /// let erased = AnyPointSequence::from(temperature);
 ///
 /// assert_eq!(erased.label(), "temperature");
+/// assert_eq!(erased.kind(), chronoloom::sequences::Kind::Float);
 /// assert!(erased.downcast_ref::<String>().is_none());
 /// assert_eq!(erased.downcast_ref::<f64>().map(|s| s.len()), Some(1));
 /// ```
@@ -37,18 +39,33 @@ use super::point_value::PointValue;
 /// stream system through an [`Update`] instead, and its attribute
 /// changes through [`StreamSystem::relabel`].
 ///
+/// Two sequences are equal when both carry the same value type and the typed
+/// sequences are equal: sequences of different value types are never equal,
+/// even when both are empty. Only `PartialEq`: an `f64` reading of `NaN` is
+/// not equal even to itself. `Debug` prints the typed sequence, as though it
+/// had never been erased.
+///
 /// [`downcast`]: AnyPointSequence::downcast
 /// [`downcast_ref`]: AnyPointSequence::downcast_ref
+/// [`kind`]: AnyPointSequence::kind
 /// [`StreamSystem`]: crate::StreamSystem
 /// [`StreamSystem::relabel`]: crate::StreamSystem::relabel
 /// [`Update`]: crate::Update
-pub struct AnyPointSequence(pub(crate) Box<dyn ErasedPoints>);
+#[derive(Clone, PartialEq)]
+pub struct AnyPointSequence(Points);
+
+kinded_enum!(
+    /// A point sequence of any kind.
+    #[derive(Clone, PartialEq)]
+    Points,
+    TimePointSequence
+);
 
 impl AnyPointSequence {
     /// What the sequence is a record of.
     #[must_use]
     pub fn attribute(&self) -> &Attribute {
-        self.0.attribute()
+        match_points!(Points, &self.0, typed => typed.attribute())
     }
 
     /// The sequence's attribute written out.
@@ -60,13 +77,13 @@ impl AnyPointSequence {
     /// The instants the sequence was observed over.
     #[must_use]
     pub fn observed(&self) -> &Extent {
-        self.0.observed()
+        match_points!(Points, &self.0, typed => typed.observed())
     }
 
     /// How many events the sequence holds.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.len()
+        match_points!(Points, &self.0, typed => typed.len())
     }
 
     /// Whether the sequence holds no events at all.
@@ -75,17 +92,10 @@ impl AnyPointSequence {
         self.len() == 0
     }
 
-    /// The name of the value type the events carry, as
-    /// [`core::any::type_name`] spells it.
-    ///
-    /// Meant for messages and debugging: the exact text is not guaranteed
-    /// stable across compiler versions, so compare types with
-    /// [`downcast_ref`] rather than with this.
-    ///
-    /// [`downcast_ref`]: AnyPointSequence::downcast_ref
+    /// The kind of value the events carry.
     #[must_use]
-    pub fn value_type_name(&self) -> &'static str {
-        self.0.value_type_name()
+    pub const fn kind(&self) -> Kind {
+        self.0.kind()
     }
 
     /// The sequence, if its events carry values of type `T`.
@@ -101,7 +111,7 @@ impl AnyPointSequence {
     /// ```
     #[must_use]
     pub fn downcast_ref<T: PointValue>(&self) -> Option<&TimePointSequence<T>> {
-        self.0.as_any().downcast_ref()
+        T::points_ref(&self.0)
     }
 
     /// Recover the typed sequence, or get `self` back unchanged when its events
@@ -120,63 +130,47 @@ impl AnyPointSequence {
     /// let _ = sequence.downcast::<u8>();
     /// ```
     pub fn downcast<T: PointValue>(self) -> Result<TimePointSequence<T>, Self> {
-        if self.0.as_any().is::<TimePointSequence<T>>() {
-            let typed = self
-                .0
-                .into_any()
-                .downcast()
-                .expect("the value type was checked just above");
+        T::from_points(self.0).map_err(Self)
+    }
 
-            Ok(*typed)
-        } else {
-            Err(self)
-        }
+    /// The typed sequence to record into, if its events carry values of type
+    /// `T`.
+    pub(crate) fn downcast_mut<T: PointValue>(&mut self) -> Option<&mut TimePointSequence<T>> {
+        T::points_mut(&mut self.0)
     }
 
     /// The sequence without the points equal to the sample before them, the
     /// first sample of each run of the extent kept.
     pub(crate) fn changes(&self) -> Self {
-        Self(self.0.changes())
+        match_points!(Points, &self.0, typed => Self::from(typed.changes()))
+    }
+
+    /// The part of the sequence inside `range`.
+    pub(crate) fn slice(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Self {
+        match_points!(Points, &self.0, typed => Self::from(typed.slice(range)))
+    }
+
+    /// Narrow the extent to its overlap with `extent`, cutting the data
+    /// outside it.
+    pub(crate) fn observe(&mut self, extent: &Extent) {
+        match_points!(Points, &mut self.0, typed => typed.observe(extent));
     }
 
     /// Replace the attribute, for the system's own relabelling.
     pub(crate) fn set_attribute(&mut self, attribute: String) {
-        self.0.set_attribute(attribute);
-    }
-
-    /// The type-erased sequence, for the system's own in-place recording.
-    pub(crate) fn as_erased_mut(&mut self) -> &mut dyn ErasedPoints {
-        &mut *self.0
+        match_points!(Points, &mut self.0, typed => typed.set_attribute(attribute));
     }
 }
 
 impl<T: PointValue> From<TimePointSequence<T>> for AnyPointSequence {
     fn from(sequence: TimePointSequence<T>) -> Self {
-        Self(Box::new(sequence))
-    }
-}
-
-impl Clone for AnyPointSequence {
-    fn clone(&self) -> Self {
-        Self(self.0.clone_box())
+        Self(T::into_points(sequence))
     }
 }
 
 impl fmt::Debug for AnyPointSequence {
     /// The typed sequence's own `Debug`, as though it had never been erased.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.0, f)
-    }
-}
-
-impl PartialEq for AnyPointSequence {
-    /// Equal when both carry the same value type and the typed sequences are
-    /// equal. Sequences of different value types are never equal, even when
-    /// both are empty.
-    ///
-    /// Only `PartialEq`: the values need only be `PartialEq` themselves, and an
-    /// `f64` reading of `NaN` is not equal even to itself.
-    fn eq(&self, other: &Self) -> bool {
-        self.0.equals(&*other.0)
+        match_points!(Points, &self.0, typed => fmt::Debug::fmt(typed, f))
     }
 }

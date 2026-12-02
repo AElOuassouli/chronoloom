@@ -20,13 +20,7 @@
 //!     TimePointEvent::new(3, 4_i64),
 //!     TimePointEvent::new(9, 8_i64),
 //! ]))?;
-//! system.add_processor(Processor::new(
-//!     "busy",
-//!     "busy",
-//!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
-//! ))?;
 //!
-//! // The derived stream is not saved: loading evaluates the processor again.
 //! let saved = serde_json::to_string(&system)?;
 //! let loaded: StreamSystem = serde_json::from_str(&saved)?;
 //! assert_eq!(loaded, system);
@@ -77,12 +71,9 @@
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
 //! - A processor passes [`Processor::check`], and no stream appears twice in a
-//!   system or among the inputs a processor declares; no processor id appears
-//!   twice in a system, and no two processors of a system share a formula. A `While` timeout is positive.
-//! - A system is loaded as it is built in code: the streams are inserted, then
-//!   the processors added in order. A processor the system refuses or that
-//!   fails over the streams, an output a processor writes that a stream already
-//!   holds, say, is the error of the load, naming its id.
+//!   system or among the inputs a processor declares. A `While` timeout is
+//!   positive.
+//! - A system is loaded as it is built in code: its streams are inserted.
 //!
 //! A refusal is the error of the format in use, and its message says what was
 //! wrong and, for a stream of a system, under which id.
@@ -91,20 +82,40 @@
 //!
 //! Point sequences of a system and the patterns of a processor are generic over
 //! a value type that the document cannot name by itself, so it is tagged with a
-//! `"type"`, and a closed set of types is supported:
+//! `"type"`: the [`Kind`] of the values, written as a `Kind` is saved, so a
+//! declared input `{"points": "float"}` and a stream tagged `"float"` name the
+//! same kind. The set of kinds is closed:
 //!
-//! | tag | Rust type |
-//! |---|---|
-//! | `"f64"` | `f64` |
-//! | `"i64"` | `i64` |
-//! | `"bool"` | `bool` |
-//! | `"text"` | `String` |
+//! | tag | kind | Rust type |
+//! |---|---|---|
+//! | `"bool"` | [`Kind::Bool`] | `bool` |
+//! | `"integer"` | [`Kind::Integer`] | `i64` |
+//! | `"float"` | [`Kind::Float`] | `f64` |
+//! | `"text"` | [`Kind::Text`] | `String` |
+//!
+//! A float is a JSON number when it is finite, `-0.0` included. JSON has no
+//! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
+//! written as the text `"NaN"`, `"Infinity"` and `"-Infinity"`, as OPC UA
+//! writes them, in the points of a system and the constants of a pattern
+//! alike, and read back as [`f64::NAN`], [`f64::INFINITY`] and
+//! [`f64::NEG_INFINITY`]; a NaN keeps neither its sign nor its payload. Any
+//! other text where a float is read is refused, naming it.
+//!
+//! A finite float is written with the shortest digits that read back as it,
+//! and loads back bit for bit with a correctly rounded parser. The parser is
+//! the caller's: a caller reading documents with `serde_json` needs its
+//! `float_roundtrip` feature, which the `serde` feature of this crate cannot
+//! turn on for the caller's dependency (the `serde_json` that the
+//! `json-schema` feature adds, and this crate's tests, have it on). Without
+//! it, some seventeen-digit values load one unit in the last place off.
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the stream too. A timeline stream is tagged
-//! `"intervals"`. A sequence that is a document on its own is typed by the
-//! caller, `TimePointSequence<T>` for any serialisable `T`, and carries no tag.
+//! tag is an error naming the tag, the kinds the format reads, and the stream.
+//! A timeline stream is tagged `"intervals"`. A sequence that is a document on
+//! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
+//! `T`, and carries no tag: its values are written as `serde` writes `T`, so
+//! `serde_json` writes a float that is not finite in it as `null`.
 //!
 //! # Shapes
 //!
@@ -121,15 +132,12 @@
 //!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in id order and its `processors` in the order they are
-//!   evaluated in. A stream is its id, `stream`, and its tagged `sequence`. The derived
-//!   streams are not stored: they are computed again on load, over the saved streams. A system whose derived
-//!   streams are not what its processors give over its own streams, a
-//!   [`slice`](crate::StreamSystem::slice), loads with the derived streams the
-//!   processors give over the saved ones, so it does not round trip. A
-//!   processor in a system is the body of its own document, without the format
-//!   number: its `id`, its `output` id, its `formula` and, when it declares
-//!   any, its `inputs`. A document of another `mode` is refused.
+//!   `streams` in id order: `{ "format": 2, "mode", "streams" }`. A stream is
+//!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
+//!   is refused. A processor is not part of a system: it is a document of its
+//!   own, its `id`, its `output` id, its `formula` and, when it declares any,
+//!   its `inputs`. A system is saved without processors, and a `processors`
+//!   field in a system document is ignored on load.
 //!
 //! # JSON Schema
 //!
@@ -177,11 +185,16 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | the system's `mode`, `"batch"` or `"live"`; processor ids; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
 //!
 //! A format 1 document is refused, as any number this version does not know.
 //!
 //! [`Extent`]: crate::Extent
+//! [`Kind`]: crate::Kind
+//! [`Kind::Bool`]: crate::Kind::Bool
+//! [`Kind::Integer`]: crate::Kind::Integer
+//! [`Kind::Float`]: crate::Kind::Float
+//! [`Kind::Text`]: crate::Kind::Text
 //! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue
 //! [`Processor`]: crate::Processor
@@ -198,14 +211,18 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use crate::primitives::Timestamp;
 
 mod extent;
+mod point_values;
 mod processor;
 #[cfg(feature = "json-schema")]
 mod schema;
 mod sequences;
 mod stream_system;
+mod type_tag;
 
+pub(crate) use point_values::{DocumentValue, DocumentValueRef};
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
+pub(crate) use type_tag::{supported_value_types, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.

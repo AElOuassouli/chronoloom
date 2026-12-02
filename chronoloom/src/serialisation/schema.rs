@@ -11,7 +11,10 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
 use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::store::StreamId;
+use crate::sequences::Kind;
+
+use super::DocumentValue;
+use crate::stream_system::StreamId;
 
 impl JsonSchema for Pattern {
     fn schema_name() -> Cow<'static, str> {
@@ -20,28 +23,36 @@ impl JsonSchema for Pattern {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let stream = generator.subschema_for::<StreamId>();
-        let typed = |tag: &str, condition: Schema| {
+        // A tag is the saved name of a kind.
+        let tag = |kind: Kind| serde_json::to_value(kind).expect("a kind is saved as its name");
+        let typed = |kind: Kind, condition: Schema| {
             json_schema!({
                 "properties": {
-                    "type": {"const": tag},
+                    "type": {"const": tag(kind)},
                     "condition": condition
                 }
             })
         };
-        let variants = [
-            typed("f64", generator.subschema_for::<Condition<f64>>()),
-            typed("i64", generator.subschema_for::<Condition<i64>>()),
-            typed("bool", generator.subschema_for::<Condition<bool>>()),
-            typed("text", generator.subschema_for::<Condition<String>>()),
-        ];
+        macro_rules! variants_with {
+            ([] $($variant:ident($type:ty),)*) => {
+                [$(typed(Kind::$variant, generator.subschema_for::<Condition<DocumentValue<$type>>>()),)*]
+            };
+        }
+        let variants = crate::sequences::point_kinds!(variants_with,);
+        macro_rules! tags_with {
+            ([] $($variant:ident($type:ty),)*) => {
+                [$(tag(Kind::$variant),)*]
+            };
+        }
+        let tags = crate::sequences::point_kinds!(tags_with,);
 
         json_schema!({
             "description": "The points of a member whose value satisfies a condition, over \
-                            one of the value types of the format",
+                            one of the kinds of the format",
             "type": "object",
             "properties": {
                 "stream": stream,
-                "type": {"enum": ["f64", "i64", "bool", "text"]},
+                "type": {"enum": tags},
                 "condition": true
             },
             "required": ["stream", "type", "condition"],

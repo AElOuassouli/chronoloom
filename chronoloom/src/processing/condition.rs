@@ -5,7 +5,8 @@ use core::fmt;
 
 use crate::primitives::Timestamp;
 use crate::sequences::TimePointSequence;
-use crate::store::{AnyPointSequence, PointValue, StreamId};
+use crate::sequences::{AnyPointSequence, PointValue};
+use crate::stream_system::StreamId;
 
 /// What a point's value must satisfy, as data over the value type `T`.
 ///
@@ -74,6 +75,63 @@ pub enum Condition<T> {
     Or(Vec<Condition<T>>),
     /// A value that does not satisfy the condition.
     Not(Box<Condition<T>>),
+}
+
+#[cfg(feature = "serde")]
+impl<T> Condition<T> {
+    /// The same condition, each constant passed through `f`.
+    pub(crate) fn map_values<U>(self, f: &impl Fn(T) -> U) -> Condition<U> {
+        let map_all = |conditions: Vec<Self>| {
+            conditions
+                .into_iter()
+                .map(|condition| condition.map_values(f))
+                .collect()
+        };
+        match self {
+            Self::Any => Condition::Any,
+            Self::Equals(constant) => Condition::Equals(f(constant)),
+            Self::NotEquals(constant) => Condition::NotEquals(f(constant)),
+            Self::Less(constant) => Condition::Less(f(constant)),
+            Self::LessOrEqual(constant) => Condition::LessOrEqual(f(constant)),
+            Self::Greater(constant) => Condition::Greater(f(constant)),
+            Self::GreaterOrEqual(constant) => Condition::GreaterOrEqual(f(constant)),
+            Self::Within { low, high } => Condition::Within {
+                low: f(low),
+                high: f(high),
+            },
+            Self::In(constants) => Condition::In(constants.into_iter().map(f).collect()),
+            Self::And(conditions) => Condition::And(map_all(conditions)),
+            Self::Or(conditions) => Condition::Or(map_all(conditions)),
+            Self::Not(condition) => Condition::Not(Box::new(condition.map_values(f))),
+        }
+    }
+
+    /// The same condition over borrowed constants, each passed through `f`.
+    pub(crate) fn map_value_refs<'a, U>(&'a self, f: &impl Fn(&'a T) -> U) -> Condition<U> {
+        let map_all = |conditions: &'a [Self]| {
+            conditions
+                .iter()
+                .map(|condition| condition.map_value_refs(f))
+                .collect()
+        };
+        match self {
+            Self::Any => Condition::Any,
+            Self::Equals(constant) => Condition::Equals(f(constant)),
+            Self::NotEquals(constant) => Condition::NotEquals(f(constant)),
+            Self::Less(constant) => Condition::Less(f(constant)),
+            Self::LessOrEqual(constant) => Condition::LessOrEqual(f(constant)),
+            Self::Greater(constant) => Condition::Greater(f(constant)),
+            Self::GreaterOrEqual(constant) => Condition::GreaterOrEqual(f(constant)),
+            Self::Within { low, high } => Condition::Within {
+                low: f(low),
+                high: f(high),
+            },
+            Self::In(constants) => Condition::In(constants.iter().map(f).collect()),
+            Self::And(conditions) => Condition::And(map_all(conditions)),
+            Self::Or(conditions) => Condition::Or(map_all(conditions)),
+            Self::Not(condition) => Condition::Not(Box::new(condition.map_value_refs(f))),
+        }
+    }
 }
 
 impl<T: PartialOrd> Condition<T> {

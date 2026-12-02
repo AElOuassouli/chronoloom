@@ -17,11 +17,11 @@ categories = ["date-and-time", "data-structures"]
 [dependencies]
 schemars = { version = "1.2.3", default-features = false, features = ["derive"], optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
-serde_json = { version = "1.0.154", optional = true }
+serde_json = { version = "1.0.154", optional = true, features = ["float_roundtrip"] }
 
 [features]
 serde = ["dep:serde"]
 json-schema = ["serde", "dep:schemars", "dep:serde_json"]
 
 [dev-dependencies]
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

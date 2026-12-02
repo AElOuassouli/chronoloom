@@ -82,23 +82,19 @@
 //! id, the inputs it reads, a formula over them, and the one output it
 //! produces; it is
 //! how point sequences become timelines, and timelines become new ones.
-//! A [`StreamSystem`] runs them over the data it holds.
+//! [`Processor::evaluate`] runs one over the data a [`StreamSystem`] holds.
 //! [`Processor::with_input`] declares what a processor expects of its inputs,
 //! and [`Processor::validate`] lists every problem without a system.
 //!
 //! # Stream systems
 //!
-//! A [`StreamSystem`] is a [`DatasetMode`], the streams of a subject by
-//! [`StreamId`], and its [`Processor`]s by [`ProcessorId`]. A stream is a
-//! timeline or points of one [`PointValue`] type (`bool`, `i64`, `f64` or
-//! `String`); a derived stream is the output of a processor, labelled with its
-//! formula, and [`StreamSystem::producer`] finds that processor. Live mode is a
-//! placeholder for now, behaving exactly as batch mode. Derived streams are
-//! read-only and follow every change: an [`update`](StreamSystem::update)
-//! records into the streams, all or nothing, and evaluates again the
-//! processors that read what changed, and no others, returning a [`Report`]. A
-//! recorded stream is never rewritten: cleaning one is a processor writing a
-//! new derived stream. As a dataset, [`StreamSystem::observe`] and
+//! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject by
+//! [`StreamId`]. A stream is a timeline or points of one [`PointValue`] type
+//! (`bool`, `i64`, `f64` or `String`), whose [`Kind`] names it as data. Live mode is a placeholder for now,
+//! behaving exactly as batch mode. An [`update`](StreamSystem::update) records
+//! into the streams, all or nothing. A recorded stream is never rewritten:
+//! cleaning one is evaluating a processor and inserting its output as a new
+//! stream. As a dataset, [`StreamSystem::observe`] and
 //! [`StreamSystem::slice`] narrow every stream to an extent or a window of time
 //! at once.
 //!
@@ -161,7 +157,6 @@ pub mod processor;
 pub mod sequences;
 #[cfg(feature = "serde")]
 pub mod serialisation;
-mod store;
 pub mod stream_system;
 
 pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
@@ -169,6 +164,6 @@ pub use processing::{Condition, Events, Formula, Input, Kind, Pattern, ProcessEr
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, AnyValue, DatasetMode, PointValue, RecordError, Report, Sequence, StreamId,
-    StreamSystem, Update, UpdateError,
+    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem,
+    Update, UpdateError,
 };

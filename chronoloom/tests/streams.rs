@@ -3,9 +3,9 @@
 use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
-use chronoloom::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
+use chronoloom::sequences::{Extent, Kind, TimeIntervalSequence, TimePointSequence};
 use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
-use chronoloom::stream_system::{StreamSystem, Update, UpdateError};
+use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -267,14 +267,11 @@ fn inserting_under_a_recorded_id_replaces_the_stream() {
 fn remove_takes_the_stream_out() {
     let mut system = machine();
 
-    let removed = system
-        .remove_stream("up")
-        .expect("no processor reads it")
-        .expect("the timeline exists");
+    let removed = system.remove_stream("up").expect("the timeline exists");
 
     assert!(removed.as_time_interval().is_some());
     assert!(!system.contains("up"));
-    assert_eq!(system.remove_stream("up"), Ok(None));
+    assert_eq!(system.remove_stream("up"), None);
     assert_eq!(system.len(), 2);
 }
 
@@ -351,11 +348,80 @@ fn recording_the_wrong_value_type_is_refused() {
         refused,
         Err(UpdateError::Record(RecordError::ValueTypeMismatch {
             stream: String::from("temperature"),
-            expected: std::any::type_name::<f64>(),
-            found: std::any::type_name::<i64>(),
+            expected: Kind::Float,
+            found: Kind::Integer,
         }))
     );
     assert_eq!(system, before);
+}
+
+/// An empty stream of each kind, with the kind, by name.
+fn one_stream_of_each_kind() -> [(Kind, AnyPointSequence); 4] {
+    [
+        (Kind::Bool, TimePointSequence::<bool>::new("reading").into()),
+        (
+            Kind::Integer,
+            TimePointSequence::<i64>::new("reading").into(),
+        ),
+        (Kind::Float, TimePointSequence::<f64>::new("reading").into()),
+        (
+            Kind::Text,
+            TimePointSequence::<String>::new("reading").into(),
+        ),
+    ]
+}
+
+/// An update of one point of `kind` for the stream `reading`.
+fn one_point_of(kind: Kind) -> Update {
+    match kind {
+        Kind::Bool => points_update("reading", [TimePointEvent::new(10, true)]),
+        Kind::Integer => points_update("reading", [TimePointEvent::new(10, 1_i64)]),
+        Kind::Float => points_update("reading", [TimePointEvent::new(10, 1.0_f64)]),
+        Kind::Text => points_update("reading", [TimePointEvent::new(10, String::from("one"))]),
+        _ => unreachable!("the tests cover the four kinds"),
+    }
+}
+
+#[test]
+fn an_update_of_another_kind_is_refused_for_every_pair_of_kinds() {
+    for (expected, stream) in one_stream_of_each_kind() {
+        for (found, _) in one_stream_of_each_kind() {
+            let mut system = StreamSystem::batch();
+            insert(&mut system, "reading", stream.clone());
+            let before = system.clone();
+
+            let recorded = system.update(one_point_of(found));
+
+            if expected == found {
+                assert_eq!(recorded, Ok(()));
+                assert_eq!(system.get("reading").map(Sequence::len), Some(1));
+            } else {
+                assert_eq!(
+                    recorded,
+                    Err(UpdateError::Record(RecordError::ValueTypeMismatch {
+                        stream: String::from("reading"),
+                        expected,
+                        found,
+                    }))
+                );
+                assert_eq!(system, before);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_value_type_mismatch_names_the_kinds() {
+    let mismatch = RecordError::ValueTypeMismatch {
+        stream: String::from("temperature"),
+        expected: Kind::Float,
+        found: Kind::Text,
+    };
+
+    assert_eq!(
+        mismatch.to_string(),
+        "the sequence for `temperature` holds float values, not text"
+    );
 }
 
 #[test]
@@ -416,28 +482,43 @@ fn an_empty_update_records_nothing() -> Result<(), UpdateError> {
 
     let update = Update::new();
     assert!(update.is_empty());
-    let report = system.update(update)?;
+    system.update(update)?;
 
-    assert!(report.is_empty());
     assert_eq!(system, before);
     Ok(())
 }
 
+/// A push that spoils an update, and the refusal it causes.
+type BadPush = (fn(&mut Update), UpdateError);
+
 #[test]
 fn one_bad_push_rejects_the_whole_batch() {
-    let bad_pushes: [fn(&mut Update); 3] = [
-        |update| {
-            update.points("humidity", [TimePointEvent::new(10, 0.4_f64)]);
-        },
-        |update| {
-            update.spans("temperature", [span(0, 10)]);
-        },
-        |update| {
-            update.points("log", [TimePointEvent::new(10, 1_i64)]);
-        },
+    let bad_pushes: [BadPush; 3] = [
+        (
+            |update| {
+                update.points("humidity", [TimePointEvent::new(10, 0.4_f64)]);
+            },
+            unknown("humidity"),
+        ),
+        (
+            |update| {
+                update.spans("temperature", [span(0, 10)]);
+            },
+            shape_mismatch("temperature"),
+        ),
+        (
+            |update| {
+                update.points("log", [TimePointEvent::new(10, 1_i64)]);
+            },
+            UpdateError::Record(RecordError::ValueTypeMismatch {
+                stream: String::from("log"),
+                expected: Kind::Text,
+                found: Kind::Integer,
+            }),
+        ),
     ];
 
-    for bad_push in bad_pushes {
+    for (bad_push, refusal) in bad_pushes {
         let mut system = machine();
         let before = system.clone();
 
@@ -447,7 +528,7 @@ fn one_bad_push_rejects_the_whole_batch() {
             .spans("up", [span(0, 10)]);
         bad_push(&mut update);
 
-        assert!(system.update(update).is_err());
+        assert_eq!(system.update(update), Err(refusal));
         assert_eq!(system, before);
     }
 }
@@ -513,6 +594,53 @@ fn a_clone_is_equal_and_independent() -> Result<(), UpdateError> {
         Vec::<i64>::new()
     );
     Ok(())
+}
+
+#[test]
+fn an_erased_sequence_knows_its_kind() {
+    for (kind, stream) in one_stream_of_each_kind() {
+        assert_eq!(stream.kind(), kind);
+    }
+    assert_eq!(<bool as PointValue>::KIND, Kind::Bool);
+    assert_eq!(<i64 as PointValue>::KIND, Kind::Integer);
+    assert_eq!(<f64 as PointValue>::KIND, Kind::Float);
+    assert_eq!(<String as PointValue>::KIND, Kind::Text);
+}
+
+#[test]
+fn a_sequence_knows_the_kind_of_its_points_and_a_timeline_has_none() {
+    for (kind, stream) in one_stream_of_each_kind() {
+        assert_eq!(Sequence::from(stream).kind(), Some(kind));
+    }
+    assert_eq!(Sequence::from(TimeIntervalSequence::new("up")).kind(), None);
+    assert_eq!(
+        Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 10)])).kind(),
+        None
+    );
+}
+
+#[test]
+fn erased_sequences_of_different_kinds_are_never_equal_even_empty() {
+    for (left_kind, left) in one_stream_of_each_kind() {
+        for (right_kind, right) in one_stream_of_each_kind() {
+            assert_eq!(left == right, left_kind == right_kind);
+        }
+    }
+}
+
+#[test]
+fn an_erased_sequence_prints_as_the_typed_sequence() {
+    let typed = points("reading", [(10, 1.0_f64), (20, 2.0)]);
+    let text = points("log", [(10, String::from("boot"))]);
+
+    assert_eq!(
+        format!("{:?}", AnyPointSequence::from(typed.clone())),
+        format!("{typed:?}")
+    );
+    assert_eq!(
+        format!("{:#?}", AnyPointSequence::from(text.clone())),
+        format!("{text:#?}")
+    );
 }
 
 #[test]
@@ -601,10 +729,28 @@ fn slicing_with_unbounded_or_reversed_ranges() {
 
 #[test]
 fn observing_narrows_every_stream() {
-    let mut system = described_system();
-    system
-        .observe(&Extent::from_spans(vec![span(0, 5)]))
-        .unwrap();
-    assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
-    assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
+    let extent = Extent::from_spans(vec![span(0, 5)]);
+    for live in [false, true] {
+        let mut system = described_system();
+        if live {
+            system.set_mode(DatasetMode::Live);
+        }
+        assert_eq!(system.observe(&extent), Ok(()));
+        assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
+        assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
+
+        // The same as a system of the narrowed sequences, inserted one by one.
+        let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+        up.observe(&extent);
+        let mut temperature = points("temperature", [(2, 1.5_f64), (8, 2.5)]);
+        temperature.observe(&extent);
+        let mut expected = if live {
+            StreamSystem::live()
+        } else {
+            StreamSystem::batch()
+        };
+        insert(&mut expected, "up", up);
+        insert(&mut expected, "temperature", temperature);
+        assert_eq!(system, expected);
+    }
 }

@@ -5,20 +5,16 @@
 //! The clock is in seconds from the start of the recording, which spans
 //! `[0, 600)`.
 
-use chronoloom::stream_system::UpdateError;
 use chronoloom::{
-    Condition, Extent, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
+    TimePointSequence,
 };
 
 const MOTION: &str = "sensor-7f3a";
-const MOTION_ACTIVE: &str = "sensor-7f3a:active";
 const OCCUPANCY: &str = "sensor-2b91";
-const CROWDED: &str = "sensor-2b91:crowded";
 const CROSSINGS: &str = "sensor-c04d";
 const FIRST_AGENT: &str = "agent-1";
 const SECOND_AGENT: &str = "agent-2";
-const ANY_AGENT: &str = "agents:any";
 
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).unwrap()
@@ -61,12 +57,6 @@ fn motion_points() -> TimePointSequence<String> {
     .with_observed(recording())
 }
 
-/// The motion state: active from each start to the next end.
-fn motion_formula() -> Formula {
-    let event = |name: &str| Pattern::new(MOTION, Condition::Equals(String::from(name)));
-    Formula::between(event("motion_start"), event("motion_end"))
-}
-
 /// People counted in a room every minute.
 fn occupancy_points() -> TimePointSequence<i64> {
     let counts = [2, 4, 6, 8, 7, 5, 3, 6, 9];
@@ -76,12 +66,6 @@ fn occupancy_points() -> TimePointSequence<i64> {
         .map(|(index, count)| TimePointEvent::new(60 * index as i64, *count))
         .collect();
     TimePointSequence::from_events("people counted", events).with_observed(recording())
-}
-
-/// Level signal: crowded while the last count is above five, held to the end
-/// of the recording.
-fn crowded_formula() -> Formula {
-    Formula::while_matching(Pattern::new(OCCUPANCY, Condition::Greater(5_i64)))
 }
 
 fn crossing_points() -> TimePointSequence<String> {
@@ -102,20 +86,7 @@ fn agent_timeline(label: &str, start: i64, end: i64) -> TimeIntervalSequence {
     TimeIntervalSequence::from_spans(label, vec![span(start, end)]).with_observed(recording())
 }
 
-/// The members derived from the others: motion, crowding and presence.
-fn derivations() -> Vec<Processor> {
-    vec![
-        Processor::new(MOTION_ACTIVE, MOTION_ACTIVE, motion_formula()),
-        Processor::new(CROWDED, CROWDED, crowded_formula()),
-        Processor::new(
-            ANY_AGENT,
-            ANY_AGENT,
-            Formula::state(FIRST_AGENT).or(Formula::state(SECOND_AGENT)),
-        ),
-    ]
-}
-
-/// One building, every mapping of a sensor dataset at once.
+/// One building, every sensor of a dataset at once.
 fn building() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system.insert_stream(MOTION, motion_points()).unwrap();
@@ -127,46 +98,7 @@ fn building() -> StreamSystem {
     system
         .insert_stream(SECOND_AGENT, agent_timeline("agent 2 present", 200, 500))
         .unwrap();
-
-    for processor in derivations() {
-        system.add_processor(processor).unwrap();
-    }
-
     system
-}
-
-#[test]
-fn motion_edges_become_a_timeline_observed_like_the_events() {
-    let system = building();
-    let active = system.intervals(MOTION_ACTIVE).unwrap();
-
-    assert_eq!(bounds(active), [(100, 250), (400, 460)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 600)]);
-    // Inactive and unknown differ: the sensor watched [0, 600).
-    assert!(!active.contains(300) && active.is_observed(300));
-    assert!(!active.contains(700) && !active.is_observed(700));
-    // The labels live in the attributes, the stream ids stay the sensor ids, and a
-    // derived member is labelled with the formula it came from.
-    assert_eq!(system.get(MOTION).unwrap().label(), "motion events");
-    assert_eq!(
-        active.label(),
-        format!("between({MOTION} = \"motion_start\", {MOTION} = \"motion_end\")")
-    );
-}
-
-#[test]
-fn a_threshold_over_sampled_counts_gives_the_crowded_spans() {
-    let system = building();
-    let counts = system.points::<i64>(OCCUPANCY).unwrap();
-    assert_eq!(counts.len(), 9);
-    assert_eq!(counts.nearest(130).map(|event| *event.value()), Some(6));
-
-    // Above five from 120 until the sample at 300 (exactly five), and again from
-    // 420 until the recording ends at 600.
-    let crowded = system.intervals(CROWDED).unwrap();
-    assert_eq!(bounds(crowded), [(120, 300), (420, 600)]);
-    assert!(crowded.contains(120) && !crowded.contains(300));
-    assert_eq!(extent_bounds(crowded.observed()), [(0, 600)]);
 }
 
 #[test]
@@ -186,20 +118,6 @@ fn crossings_keep_their_timing_and_the_insertion_order_of_ties() {
 }
 
 #[test]
-fn presence_is_one_member_per_agent_and_their_union() {
-    let system = building();
-    let first = system.intervals(FIRST_AGENT).unwrap();
-    let second = system.intervals(SECOND_AGENT).unwrap();
-    let any = system.intervals(ANY_AGENT).unwrap();
-
-    assert_eq!(bounds(first), [(0, 300)]);
-    assert_eq!(bounds(second), [(200, 500)]);
-    assert_eq!(bounds(any), [(0, 500)]);
-    assert!(any.covers_same(&first.union(second)));
-    assert_eq!(any.label(), format!("{FIRST_AGENT} ∨ {SECOND_AGENT}"));
-}
-
-#[test]
 fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
     let mut system = building();
     let stopped_at = 450;
@@ -207,7 +125,7 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
         .observe(&Extent::from_spans(vec![span(i64::MIN, stopped_at)]))
         .unwrap();
 
-    // Every member ends at the stop, whatever it observed before.
+    // Every stream ends at the stop, whatever it observed before.
     for id in system.stream_ids() {
         let observed = system.get(id.as_str()).unwrap().observed();
         assert!(observed.contains(stopped_at - 1), "{id} stops too early");
@@ -219,23 +137,19 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
         );
     }
 
-    // Before the stop there are instants observed and inactive: the sensor
-    // looked and saw nothing. After it, an instant is not active either, but it
-    // is not observed, so only `is_observed` tells the two apart.
-    let active = system.intervals(MOTION_ACTIVE).unwrap();
-    assert!(!active.contains(300) && active.is_observed(300));
-    assert!(!active.contains(500) && !active.is_observed(500));
-    // The data is cut at the stop: the second motion span ends there.
-    assert_eq!(bounds(active), [(100, 250), (400, 450)]);
-    assert!(active.contains(449) && !active.contains(450));
-
-    let crowded = system.intervals(CROWDED).unwrap();
-    assert_eq!(bounds(crowded), [(120, 300), (420, 450)]);
+    // The data is cut at the stop: the second agent leaves there.
+    let second = system.intervals(SECOND_AGENT).unwrap();
+    assert_eq!(bounds(second), [(200, 450)]);
+    assert!(!second.contains(460) && !second.is_observed(460));
 
     // Points after the stop are dropped, those before it stay.
     let counts = system.points::<i64>(OCCUPANCY).unwrap();
     assert_eq!(counts.len(), 8);
     assert!(counts.is_observed(420) && !counts.is_observed(480));
+    assert_eq!(
+        timestamps(system.points::<String>(MOTION).unwrap()),
+        [100, 250, 400]
+    );
 }
 
 #[test]
@@ -251,13 +165,6 @@ fn a_relabel_changes_only_the_description() {
         timestamps(system.points::<String>(CROSSINGS).unwrap()),
         data
     );
-    // A derived stream is described by its formula, and is not relabelled.
-    assert_eq!(
-        system.relabel(CROWDED, "busy room"),
-        Err(UpdateError::Derived {
-            stream: CROWDED.into()
-        })
-    );
 
     // A clone carries it all, and equality sees it.
     let copy = system.clone();
@@ -267,7 +174,7 @@ fn a_relabel_changes_only_the_description() {
 }
 
 #[test]
-fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
+fn a_playback_window_slices_every_stream_and_keeps_what_describes_them() {
     let mut system = building();
     system.relabel(MOTION, "movement events").unwrap();
 
@@ -281,7 +188,7 @@ fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
             system.get(id).unwrap().label(),
             "{id}"
         );
-        // Every member is observed over the window and nowhere else.
+        // Every stream is observed over the window and nowhere else.
         let observed = window.get(id).unwrap().observed();
         assert_eq!(extent_bounds(observed), [(100, 400)], "{id}");
     }
@@ -298,22 +205,15 @@ fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
         timestamps(window.points::<i64>(OCCUPANCY).unwrap()),
         [120, 180, 240, 300, 360]
     );
-
-    assert_eq!(
-        bounds(window.intervals(MOTION_ACTIVE).unwrap()),
-        [(100, 250)]
-    );
-    assert_eq!(bounds(window.intervals(CROWDED).unwrap()), [(120, 300)]);
     assert_eq!(bounds(window.intervals(FIRST_AGENT).unwrap()), [(100, 300)]);
     assert_eq!(
         bounds(window.intervals(SECOND_AGENT).unwrap()),
         [(200, 400)]
     );
-    assert_eq!(bounds(window.intervals(ANY_AGENT).unwrap()), [(100, 400)]);
 
     // The original is untouched.
     assert_eq!(
-        bounds(system.intervals(CROWDED).unwrap()),
-        [(120, 300), (420, 600)]
+        bounds(system.intervals(SECOND_AGENT).unwrap()),
+        [(200, 500)]
     );
 }

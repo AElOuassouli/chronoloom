@@ -1,13 +1,11 @@
 //! The data an update brings to a stream system.
 
-use core::any;
-use core::fmt;
-
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
 use crate::sequences::interval::TimelineInput;
-use crate::sequences::TimePointSequence;
+use crate::sequences::PendingPoints;
 
-use crate::store::{ErasedPoints, PointValue, StreamId};
+use crate::sequences::PointValue;
+use crate::stream_system::StreamId;
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a
 /// [`StreamSystem`], by stream, all or nothing.
@@ -89,7 +87,7 @@ impl Update {
     ) -> &mut Self {
         let events: Vec<TimePointEvent<T>> = events.into_iter().collect();
         self.chunks
-            .push((stream.into(), Pending::Points(Box::new(events))));
+            .push((stream.into(), Pending::Points(T::into_pending(events))));
 
         self
     }
@@ -152,7 +150,7 @@ impl Update {
 /// The events one push carried, waiting to be recorded.
 #[derive(Debug)]
 pub(crate) enum Pending {
-    Points(Box<dyn ErasedEvents>),
+    Points(PendingPoints),
     Timeline(Vec<TimelineInput>),
 }
 
@@ -162,42 +160,5 @@ impl Pending {
             Self::Points(events) => events.len(),
             Self::Timeline(inputs) => inputs.len(),
         }
-    }
-}
-
-/// A `Vec` of point events whose value type is known only at run time, and
-/// can be checked against a sequence before it is moved into one.
-pub(crate) trait ErasedEvents: fmt::Debug + Send + Sync {
-    fn len(&self) -> usize;
-    fn value_type_name(&self) -> &'static str;
-    /// Whether `target` is a point sequence these events can be recorded into.
-    fn fits(&self, target: &dyn ErasedPoints) -> bool;
-    /// Move the events into `target`.
-    ///
-    /// # Panics
-    ///
-    /// If `target` does not [fit](ErasedEvents::fits). Callers check first.
-    fn record_into(self: Box<Self>, target: &mut dyn ErasedPoints);
-}
-
-impl<T: PointValue> ErasedEvents for Vec<TimePointEvent<T>> {
-    fn len(&self) -> usize {
-        Vec::len(self)
-    }
-
-    fn value_type_name(&self) -> &'static str {
-        any::type_name::<T>()
-    }
-
-    fn fits(&self, target: &dyn ErasedPoints) -> bool {
-        target.as_any().is::<TimePointSequence<T>>()
-    }
-
-    fn record_into(self: Box<Self>, target: &mut dyn ErasedPoints) {
-        target
-            .as_any_mut()
-            .downcast_mut::<TimePointSequence<T>>()
-            .expect("the value type is checked before anything is recorded")
-            .extend(*self);
     }
 }

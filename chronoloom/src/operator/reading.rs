@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use crate::primitives::Timestamp;
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::Extent;
-use crate::store::{AnyPointSequence, Sequence, StreamId};
+use crate::sequences::{AnyPointSequence, Sequence};
+use crate::stream_system::StreamId;
 
 /// Whether each point of a stream matches, in the stream's order, and where it
 /// was observed.
@@ -37,7 +38,7 @@ pub(super) fn points<'a>(
 pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessError {
     ProcessError::ValueTypeMismatch {
         stream: pattern.stream.clone(),
-        expected: points.value_type_name(),
+        expected: crate::processing::value_type_name(points.kind()),
         found: pattern.condition.value_type_name(),
     }
 }

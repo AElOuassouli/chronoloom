@@ -108,7 +108,7 @@ fn the_schema_accepts_a_pattern_of_every_value_type() {
 fn the_schema_refuses_what_a_reader_refuses() {
     let output = |formula: Json| json!({"format": 2, "id": "a", "output": "a", "formula": formula});
     let pattern = |extra: Json| {
-        let mut base = json!({"stream": "k", "type": "i64", "condition": {"equals": 1}});
+        let mut base = json!({"stream": "k", "type": "integer", "condition": {"equals": 1}});
         base.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
@@ -139,7 +139,7 @@ fn the_schema_refuses_what_a_reader_refuses() {
         pattern(json!({"condition": {"sideways": 1}})),
         pattern(json!({"stream": 7})),
         output(json!({"state": {"while": {
-            "pattern": {"stream": "k", "type": "i64", "condition": "any"},
+            "pattern": {"stream": "k", "type": "integer", "condition": "any"},
             "timeout": "soon"
         }}})),
         output(json!({"events": {"project": {"stream": "a", "path": "p", "into": "integer"}}})),

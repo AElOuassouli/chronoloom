@@ -3,6 +3,8 @@
 //! events, recorded in time order a few at a time, over the empty streams the
 //! processors read.
 
+#![allow(dead_code, reason = "each test file uses some of these")]
+
 use std::collections::BTreeMap;
 
 use chronoloom::stream_system::{StreamSystem, Update};

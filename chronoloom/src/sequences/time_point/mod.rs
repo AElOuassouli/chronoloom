@@ -5,6 +5,7 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 
 mod accessors;
+mod changes;
 mod mutation;
 mod queries;
 mod slice;

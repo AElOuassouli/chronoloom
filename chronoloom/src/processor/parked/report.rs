@@ -2,21 +2,18 @@
 
 use std::collections::BTreeSet;
 
-use crate::store::StreamId;
+use crate::stream_system::StreamId;
 
-/// What a change to a [`StreamSystem`] did to its derived streams.
+/// What a change to a stream system did to its derived streams.
 ///
-/// An [`update`](super::StreamSystem::update), `insert_stream` or
-/// `add_processor` evaluates again only the processors that
+/// An `update`, `insert_stream` or `add_processor` evaluates again only the processors that
 /// read what changed: a processor runs only if one of its inputs was updated or
 /// is the output of a processor that changed.
 /// `changed` names the derived streams whose content differs afterwards, and
 /// `evaluated` the outputs of every processor that ran, whether or not its
 /// output differs (a processor that reads only unchanged outputs does not run), so a host can tell "unchanged" from "not looked at".
-///
-/// [`StreamSystem`]: super::StreamSystem
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Report {
+pub(crate) struct Report {
     pub(super) changed: BTreeSet<StreamId>,
     pub(super) evaluated: BTreeSet<StreamId>,
 }
@@ -24,7 +21,7 @@ pub struct Report {
 impl Report {
     /// The derived streams whose content changed, appeared or disappeared.
     #[must_use]
-    pub const fn changed(&self) -> &BTreeSet<StreamId> {
+    pub(crate) const fn changed(&self) -> &BTreeSet<StreamId> {
         &self.changed
     }
 
@@ -32,13 +29,13 @@ impl Report {
     /// not their content changed. A processor whose inputs all came out
     /// unchanged is not among them.
     #[must_use]
-    pub const fn evaluated(&self) -> &BTreeSet<StreamId> {
+    pub(crate) const fn evaluated(&self) -> &BTreeSet<StreamId> {
         &self.evaluated
     }
 
     /// Whether no derived stream changed.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.changed.is_empty()
     }
 }

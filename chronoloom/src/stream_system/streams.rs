@@ -2,19 +2,20 @@
 //! update into them, relabelling one, and cutting all of them to an extent or
 //! a window of time.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use crate::primitives::Timestamp;
 use crate::sequences::interval::{sort_inputs, TimelineInput};
 use crate::sequences::Extent;
-use crate::store::{RecordError, Sequence, StreamId};
+use crate::sequences::Sequence;
+use crate::stream_system::{RecordError, StreamId};
 
 use super::update::Pending;
 use super::Update;
 
-/// The streams and derived streams of a system, by id.
-pub(super) type Streams = BTreeMap<StreamId, Sequence>;
+/// The streams of a system, by id.
+pub(crate) type Streams = BTreeMap<StreamId, Sequence>;
 
 /// Record every event in `update` into `streams`, all or nothing.
 ///
@@ -31,7 +32,7 @@ pub(super) type Streams = BTreeMap<StreamId, Sequence>;
 /// The first push, in push order, whose id is unknown or holds the other
 /// shape or value type, then the first timeline, in the order of its first
 /// push, that refuses its spans, starts or ends ([`RecordError::Timeline`]).
-pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
+pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
     for (id, pending) in &update.chunks {
         check(streams, id.as_str(), pending)?;
     }
@@ -67,7 +68,7 @@ pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
         let Some(Sequence::TimePoint(sequence)) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
-        events.record_into(sequence.as_erased_mut());
+        events.record_into(sequence);
     }
     for (id, inputs) in timelines {
         let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(id.as_str()) else {
@@ -84,7 +85,7 @@ pub(super) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
 /// # Errors
 ///
 /// [`RecordError::Unknown`] if no stream is under `id`; nothing changes.
-pub(super) fn relabel(
+pub(crate) fn relabel(
     streams: &mut Streams,
     id: &str,
     attribute: impl Into<String>,
@@ -96,18 +97,12 @@ pub(super) fn relabel(
     Ok(())
 }
 
-/// Narrow the extent of every stream but the `derived` ones to its overlap
-/// with `extent`, cutting the data outside it.
-///
-/// Derived streams are left as they were, so that evaluating their processors
-/// again compares the new outputs with the old ones.
-pub(super) fn observe(streams: &mut Streams, extent: &Extent, derived: &BTreeSet<StreamId>) {
-    for (id, stream) in streams.iter_mut() {
-        if derived.contains(id) {
-            continue;
-        }
+/// Narrow the extent of every stream to its overlap with `extent`, cutting
+/// the data outside it.
+pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
+    for stream in streams.values_mut() {
         match stream {
-            Sequence::TimePoint(points) => points.as_erased_mut().observe(extent),
+            Sequence::TimePoint(points) => points.observe(extent),
             Sequence::TimeInterval(timeline) => timeline.observe(extent),
         }
     }
@@ -127,13 +122,13 @@ fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordErr
 
     match (stream, pending) {
         (Sequence::TimePoint(points), Pending::Points(events)) => {
-            if events.fits(&*points.0) {
+            if events.fits(points) {
                 Ok(())
             } else {
                 Err(RecordError::ValueTypeMismatch {
                     stream: id.to_owned(),
-                    expected: points.value_type_name(),
-                    found: events.value_type_name(),
+                    expected: points.kind(),
+                    found: events.kind(),
                 })
             }
         }

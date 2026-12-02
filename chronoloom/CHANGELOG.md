@@ -13,8 +13,8 @@
   known, and its extent says where. `TimeIntervalSequence::complement` is the
   observed instants that are not active, labelled `¬A` (`Attribute::Complement`).
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
-  `StreamSystem`: the data and extent inside the range, with labels and the
-  processor a derived stream came from kept. A reversed range gives an empty,
+  `StreamSystem`: the data and extent inside the range, with labels kept. A
+  reversed range gives an empty,
   unobserved result.
 - Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
   new last span and `end_at(t)` closes it, in time order. A start is refused
@@ -99,48 +99,42 @@
   type); without declarations a processor reads each stream as its formula
   reads it. `Processor::validate` lists every problem without a system, in a
   stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
-  the first, and a `StreamSystem` holds the streams to the declarations.
+  the first, and `Processor::evaluate` holds the streams of a `StreamSystem`
+  to the declarations.
 - `StreamId`, the identity of a stream, kept apart from its attribute (its
   description): two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
   data.
-- `AnyValue`, a point value whose type is known only at run time, read back
-  with `downcast_ref` or `downcast` as one of the `PointValue` types.
+- `Kind`, the value type of a point sequence as data (`Bool`, `Integer`,
+  `Float`, `Text`), in module `sequences` and at the crate root (also
+  `processing::Kind`, the same type): what `Input::Points` declares,
+  `PointValue::KIND` for a value type, and `AnyPointSequence::kind()` and
+  `Sequence::kind()` (`None` for a timeline) for a sequence. `Kind` is
+  `#[non_exhaustive]`, so more kinds can be added without a breaking change.
+  `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
+  types as `Kind`s rather than type names, and its message prints them
+  (`holds float values, not text`).
+- `Sequence`, `AnyPointSequence` and `PointValue` live in module `sequences`;
+  they are still at the crate root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
-  `SequenceSystem`: a `DatasetMode`, its streams by `StreamId` and its
-  processors by `ProcessorId`.
+  `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
-  - Streams: `insert_stream`, `remove_stream`, `relabel` (a stream's attribute,
-    kept apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
-    `is_empty`, `stream_ids` (every id), `streams` and `derived`.
-  - Processors: `add_processor` evaluates a processor and keeps its output, a
-    derived stream, up to date; it refuses an id it holds
-    (`UpdateError::ProcessorTaken`), an output already in use
-    (`UpdateError::Taken`) or a read of a stream it does not hold.
-    `processor(id)`, `producer(stream)`, `is_derived(stream)` and
-    `remove_processor(id)` (`UpdateError::UnknownProcessor`) find and remove
-    them. The system evaluates its processors in an order computed from what
-    they read, each after the processors whose outputs it reads and otherwise
-    by id, and `processors()` lists them in it. What a processor reads cannot
-    be removed (`UpdateError::Read`).
-  - A derived stream, timeline or points, is labelled with its processor's
-    formula written out, and labels are unique among derived streams:
-    `add_processor` refuses a processor whose formula another one already has
-    (`UpdateError::LabelTaken`).
-  - Derived streams are read-only (`UpdateError::Derived`) and follow every
-    change. `update(Update)` records points, spans, starts and ends
+  - Streams: `insert_stream`, `remove_stream` (which returns the removed
+    stream, `None` for an unknown id), `relabel` (a stream's attribute, kept
+    apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
+    `is_empty`, `stream_ids` and `streams`.
+  - `update(Update)` records points, spans, starts and ends
     (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
     nothing, a timeline's in time order with an end before a start at one
-    instant (`RecordError::Timeline` when a timeline refuses one), and
-    evaluates again only the processors whose inputs were updated
-    or are the output of a processor that changed. It returns a `Report`:
-    `changed()`, the derived streams whose content changed, and `evaluated()`,
-    the outputs of the processors that ran. `observe(&extent)` narrows every
-    stream at once.
-  - A recorded stream stays as it was recorded: cleaning one is a processor
-    writing a new derived stream.
+    instant (`RecordError::Timeline` when a timeline refuses one).
+    `observe(&extent)` narrows every stream at once. `UpdateError` is
+    `Record` only, and `#[non_exhaustive]`: `insert_stream` replaces the stream
+    under an id it already holds.
+  - The system runs no processors, and a recorded stream stays as it was
+    recorded: deriving or cleaning one is evaluating a processor
+    (`Processor::evaluate`) and inserting its output as a new stream.
 - The optional `serde` feature (the only dependency, off by default, which
   leaves the default build with none): `Serialize` and `Deserialize` for
   sequences, extents, formulas, processors and systems, with the
@@ -148,13 +142,8 @@
   `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
   `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
   and a reader refuses any other number.
-  - A system is `{ "format": 2, "mode", "streams", "processors" }`, its mode
-    `"batch"` or `"live"`, with the recorded streams and the processors in
-    evaluation order. Derived streams are not stored but evaluated again on
-    load over the saved streams, so a `slice`, whose derived streams are not
-    what the processors give over its own streams, loads with different ones. A
-    processor that fails over the streams is the error of the load. A
-    stream is its id, under `stream`, and its tagged `sequence`; a pattern
+  - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
+    `"live"`, with its streams in id order. A stream is its id, under `stream`, and its tagged `sequence`; a pattern
     and a declared input name the stream they read under `stream` too.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
@@ -162,10 +151,20 @@
     before it starts is refused, events are sorted, data outside the extent is
     refused (a point at `i64::MAX` excepted), and a processor must pass
     `Processor::check`. Point streams of a system and the patterns of a
-    processor are tagged with one of `f64`, `i64`, `bool` and `text`; any other
-    tag is an error naming the stream id. The open span of a timeline is written
-    from its start with the end `null`; a closed span to `i64::MAX` writes its
-    end as a number.
+    processor are tagged with the `Kind` of their values, as a `Kind` is saved
+    (`bool`, `integer`, `float` or `text`), the same names a declared input
+    uses; any other tag is an error naming the tag and the stream id. A system
+    is saved without processors, and a `processors` field in a system document
+    is ignored on load. A float is a JSON number when finite, and a NaN,
+    `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
+    points of a system and the constants of a float pattern alike, so such a
+    stream saves and loads unchanged; any other text where a float is read is
+    refused, naming it. A finite float is written with the shortest digits that
+    read back as it and loads back bit for bit with a correctly rounded parser:
+    a caller parsing documents with `serde_json` needs its `float_roundtrip`
+    feature, which the `serde_json` added by `json-schema` has on. The open
+    span of a timeline is written from its start with the end `null`; a closed
+    span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
@@ -173,22 +172,23 @@
 ## Removed
 
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
-  a `StreamSystem` holds, records into and reads the streams. `Sequence`,
-  `AnyPointSequence`, `PointValue` and `RecordError` stay at the crate root and
-  are also in `stream_system`, as are the new `StreamId` and `AnyValue`.
+  a `StreamSystem` holds, records into and reads the streams. `RecordError`
+  stays at the crate root and is also in `stream_system`.
 - `sequence_system::Batch`, the recording buffer: it is now
   `stream_system::Update` (also at the crate root), and `Batch` is no longer at
   the crate root. `Update::points` and `Update::spans` take a stream id.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update`, a
-  `Pattern` or an `AnyValue`) carries one of those four basic types, and `&str`
+  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update` or a
+  `Pattern`) carries one of those four basic types, and `&str`
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.
 - Reading points back as a type that is not a `PointValue`:
   `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
-  `downcast` of `AnyPointSequence` and `AnyValue` are bounded by `PointValue`,
+  `downcast` of `AnyPointSequence` are bounded by `PointValue`,
   so a wrong type is a compile error rather than `None`.
+- `AnyPointSequence::value_type_name()`: `kind()` names the value type as
+  data.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

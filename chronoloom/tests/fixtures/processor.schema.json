@@ -10,8 +10,7 @@
           "additionalProperties": false,
           "properties": {
             "equals": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -23,8 +22,7 @@
           "additionalProperties": false,
           "properties": {
             "not_equals": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -36,8 +34,7 @@
           "additionalProperties": false,
           "properties": {
             "less": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -49,8 +46,7 @@
           "additionalProperties": false,
           "properties": {
             "less_or_equal": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -62,8 +58,7 @@
           "additionalProperties": false,
           "properties": {
             "greater": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -75,8 +70,7 @@
           "additionalProperties": false,
           "properties": {
             "greater_or_equal": {
-              "format": "double",
-              "type": "number"
+              "type": "boolean"
             }
           },
           "required": [
@@ -90,12 +84,10 @@
             "within": {
               "properties": {
                 "high": {
-                  "format": "double",
-                  "type": "number"
+                  "type": "boolean"
                 },
                 "low": {
-                  "format": "double",
-                  "type": "number"
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -115,8 +107,7 @@
           "properties": {
             "in": {
               "items": {
-                "format": "double",
-                "type": "number"
+                "type": "boolean"
               },
               "type": "array"
             }
@@ -350,7 +341,19 @@
           "additionalProperties": false,
           "properties": {
             "equals": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -362,7 +365,19 @@
           "additionalProperties": false,
           "properties": {
             "not_equals": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -374,7 +389,19 @@
           "additionalProperties": false,
           "properties": {
             "less": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -386,7 +413,19 @@
           "additionalProperties": false,
           "properties": {
             "less_or_equal": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -398,7 +437,19 @@
           "additionalProperties": false,
           "properties": {
             "greater": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -410,7 +461,19 @@
           "additionalProperties": false,
           "properties": {
             "greater_or_equal": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -424,10 +487,34 @@
             "within": {
               "properties": {
                 "high": {
-                  "type": "boolean"
+                  "oneOf": [
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "NaN",
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
                 },
                 "low": {
-                  "type": "boolean"
+                  "oneOf": [
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "NaN",
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
                 }
               },
               "required": [
@@ -447,7 +534,19 @@
           "properties": {
             "in": {
               "items": {
-                "type": "boolean"
+                "oneOf": [
+                  {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  {
+                    "enum": [
+                      "NaN",
+                      "Infinity",
+                      "-Infinity"
+                    ]
+                  }
+                ]
               },
               "type": "array"
             }
@@ -898,7 +997,7 @@
               "$ref": "#/$defs/Condition"
             },
             "type": {
-              "const": "f64"
+              "const": "bool"
             }
           }
         },
@@ -908,7 +1007,7 @@
               "$ref": "#/$defs/Condition2"
             },
             "type": {
-              "const": "i64"
+              "const": "integer"
             }
           }
         },
@@ -918,7 +1017,7 @@
               "$ref": "#/$defs/Condition3"
             },
             "type": {
-              "const": "bool"
+              "const": "float"
             }
           }
         },
@@ -940,9 +1039,9 @@
         },
         "type": {
           "enum": [
-            "f64",
-            "i64",
             "bool",
+            "integer",
+            "float",
             "text"
           ]
         }

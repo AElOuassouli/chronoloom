@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::processing::{Events, Formula, ProcessError, Recipe};
 use crate::sequences::TimeIntervalSequence;
-use crate::store::{AnyPointSequence, Sequence, StreamId};
+use crate::sequences::{AnyPointSequence, Sequence};
+use crate::stream_system::StreamId;
 
 use super::and::And;
 use super::between::Between;

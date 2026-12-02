@@ -3,6 +3,7 @@
 use core::fmt;
 
 use crate::primitives::IntervalError;
+use crate::sequences::Kind;
 
 /// Why events could not be recorded into a [`StreamSystem`].
 ///
@@ -33,10 +34,10 @@ pub enum RecordError {
     ValueTypeMismatch {
         /// The sequence the points were meant for.
         stream: String,
-        /// The value type the sequence holds.
-        expected: &'static str,
-        /// The value type the recorded points carried.
-        found: &'static str,
+        /// The kind of value the sequence holds.
+        expected: Kind,
+        /// The kind of value the recorded points carried.
+        found: Kind,
     },
 
     /// A timeline refused the spans, starts or ends recorded into it, as
@@ -67,7 +68,7 @@ impl fmt::Display for RecordError {
                 found,
             } => write!(
                 f,
-                "the sequence for `{stream}` holds `{expected}` values, not `{found}`"
+                "the sequence for `{stream}` holds {expected} values, not {found}"
             ),
             Self::Timeline { stream, error } => {
                 write!(f, "the timeline for `{stream}` refused: {error}")

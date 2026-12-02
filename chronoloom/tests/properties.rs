@@ -579,12 +579,10 @@ fn formula(random: &mut Random, world: &World, depth: u32) -> (Formula, Knowledg
 
 /// Evaluate `formula`, which never fails over a world's members.
 fn evaluate(formula: &Formula, world: &World) -> TimeIntervalSequence {
-    let mut system = world.system.clone();
-    system
-        .add_processor(Processor::new("evaluated", "evaluated", formula.clone()))
-        .expect("a random formula reads only members of its world");
-    system
-        .intervals("evaluated")
+    Processor::new("evaluated", "evaluated", formula.clone())
+        .evaluate(&world.system)
+        .expect("a random formula reads only members of its world")
+        .as_time_interval()
         .expect("a formula derives a timeline")
         .clone()
 }

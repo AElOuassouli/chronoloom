@@ -61,14 +61,39 @@
 //! assert_eq!(window.len(), 1);
 //! ```
 //!
+//! # In a stream system
+//!
+//! A [`StreamSystem`] holds each stream as a [`Sequence`] of either shape.
+//! Point sequences of different value types sit side by side because their
+//! value type is hidden behind [`AnyPointSequence`], and it is limited to the
+//! [`PointValue`] types: `bool`, `i64`, `f64` and `String`. [`Kind`] is the
+//! data form of those types, for declaring, comparing and storing one without
+//! a type parameter.
+//!
 //! [`primitives`]: crate::primitives
+//! [`StreamSystem`]: crate::StreamSystem
 
+mod any_point_sequence;
 pub mod attribute;
 pub mod extent;
 pub mod interval;
+mod kind;
+mod pending_points;
+mod point_kinds;
+mod point_value;
+mod sequence;
+mod sequence_slice;
 pub mod time_point;
 
+pub use any_point_sequence::AnyPointSequence;
 pub use attribute::{Attribute, SetOperation};
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
+pub use kind::Kind;
+pub(crate) use pending_points::PendingPoints;
+pub(crate) use point_kinds::{
+    kinded_enum, kinded_enum_with, match_points, match_points_with, point_kinds,
+};
+pub use point_value::PointValue;
+pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

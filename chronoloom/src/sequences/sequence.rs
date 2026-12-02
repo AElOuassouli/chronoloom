@@ -5,6 +5,7 @@ use crate::sequences::extent::Extent;
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
 
 use super::any_point_sequence::AnyPointSequence;
+use super::kind::Kind;
 use super::point_value::PointValue;
 
 /// A sequence of either shape, as a [`StreamSystem`] holds it.
@@ -94,6 +95,31 @@ impl Sequence {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// The [`Kind`] of the values a point sequence's events carry, `None` for a
+    /// timeline, whose spans carry no value.
+    ///
+    /// ```
+    /// use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent};
+    /// use chronoloom::sequences::{Kind, TimeIntervalSequence, TimePointSequence};
+    /// use chronoloom::Sequence;
+    ///
+    /// let log = TimePointSequence::from_events("log", vec![
+    ///     TimePointEvent::new(10, String::from("boot")),
+    /// ]);
+    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 10)?]);
+    ///
+    /// assert_eq!(Sequence::from(log).kind(), Some(Kind::Text));
+    /// assert_eq!(Sequence::from(up).kind(), None);
+    /// # Ok::<(), chronoloom::primitives::IntervalError>(())
+    /// ```
+    #[must_use]
+    pub const fn kind(&self) -> Option<Kind> {
+        match self {
+            Self::TimePoint(points) => Some(points.kind()),
+            Self::TimeInterval(_) => None,
+        }
     }
 
     /// The point sequence, if this is one and its events carry values of type

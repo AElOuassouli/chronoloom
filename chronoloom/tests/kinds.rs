@@ -134,15 +134,6 @@ fn rows() -> Vec<Box<dyn Row>> {
     ]
 }
 
-/// The kind of the point sequence under `id`, `None` for a timeline or no
-/// stream.
-fn kind_of(system: &StreamSystem, id: &str) -> Option<Kind> {
-    match system.get(id)? {
-        Sequence::TimePoint(points) => Some(points.kind()),
-        Sequence::TimeInterval(_) => None,
-    }
-}
-
 fn span(start: Timestamp, end: Timestamp) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).expect("test spans are valid")
 }
@@ -166,7 +157,11 @@ fn recorded(row: &dyn Row, id: &str) -> StreamSystem {
 /// Check that the stream under `id` holds `row`'s kind and the points at
 /// `instants`, and is read as no other kind.
 fn assert_holds(system: &StreamSystem, row: &dyn Row, id: &str, instants: &[Timestamp]) {
-    assert_eq!(kind_of(system, id), Some(row.kind()), "the kind of `{id}`");
+    assert_eq!(
+        system.get(id).map(Sequence::kind),
+        Some(Some(row.kind())),
+        "the kind of `{id}`"
+    );
     assert_eq!(
         row.read(system, id).as_deref(),
         Some(instants),
@@ -362,7 +357,7 @@ fn assert_holds_every_kind(
         }
     }
     assert_eq!(system.intervals("up"), Some(timeline));
-    assert_eq!(kind_of(system, "up"), None);
+    assert_eq!(system.get("up").map(Sequence::kind), Some(None));
     assert_eq!(system.len(), rows().len() + 1);
 }
 

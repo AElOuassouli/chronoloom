@@ -78,6 +78,7 @@ pub mod attribute;
 pub mod extent;
 pub mod interval;
 mod kind;
+mod pending_points;
 mod point_kinds;
 mod point_value;
 mod sequence;
@@ -89,6 +90,7 @@ pub use attribute::{Attribute, SetOperation};
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
 pub use kind::Kind;
+pub(crate) use pending_points::PendingPoints;
 pub(crate) use point_kinds::{
     kinded_enum, kinded_enum_with, match_points, match_points_with, point_kinds,
 };

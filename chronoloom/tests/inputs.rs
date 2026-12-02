@@ -200,7 +200,9 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
     assert!(update::run(&world(), &processor).is_ok());
 
     let mut missing = world();
-    missing.remove_stream("door").unwrap();
+    missing
+        .remove_stream("door")
+        .expect("the world holds `door`");
     assert_eq!(
         update::run(&missing, &processor).err(),
         Some(ProcessError::UnknownStream {

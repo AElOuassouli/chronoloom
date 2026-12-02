@@ -267,14 +267,11 @@ fn inserting_under_a_recorded_id_replaces_the_stream() {
 fn remove_takes_the_stream_out() {
     let mut system = machine();
 
-    let removed = system
-        .remove_stream("up")
-        .expect("no processor reads it")
-        .expect("the timeline exists");
+    let removed = system.remove_stream("up").expect("the timeline exists");
 
     assert!(removed.as_time_interval().is_some());
     assert!(!system.contains("up"));
-    assert_eq!(system.remove_stream("up"), Ok(None));
+    assert_eq!(system.remove_stream("up"), None);
     assert_eq!(system.len(), 2);
 }
 
@@ -608,6 +605,18 @@ fn an_erased_sequence_knows_its_kind() {
     assert_eq!(<i64 as PointValue>::KIND, Kind::Integer);
     assert_eq!(<f64 as PointValue>::KIND, Kind::Float);
     assert_eq!(<String as PointValue>::KIND, Kind::Text);
+}
+
+#[test]
+fn a_sequence_knows_the_kind_of_its_points_and_a_timeline_has_none() {
+    for (kind, stream) in one_stream_of_each_kind() {
+        assert_eq!(Sequence::from(stream).kind(), Some(kind));
+    }
+    assert_eq!(Sequence::from(TimeIntervalSequence::new("up")).kind(), None);
+    assert_eq!(
+        Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 10)])).kind(),
+        None
+    );
 }
 
 #[test]

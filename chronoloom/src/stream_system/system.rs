@@ -146,15 +146,11 @@ impl StreamSystem {
         }
     }
 
-    /// Take the stream under `id` out of the system.
-    ///
-    /// # Errors
-    ///
-    /// None for now: removing a stream the system does not hold gives
-    /// `Ok(None)`.
-    pub fn remove_stream(&mut self, id: &str) -> Result<Option<Sequence>, UpdateError> {
+    /// Take the stream under `id` out of the system, and return it: `None` if
+    /// the system holds no stream under `id`.
+    pub fn remove_stream(&mut self, id: &str) -> Option<Sequence> {
         match self.mode {
-            DatasetMode::Batch | DatasetMode::Live => Ok(self.streams.remove(id)),
+            DatasetMode::Batch | DatasetMode::Live => self.streams.remove(id),
         }
     }
 

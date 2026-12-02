@@ -108,11 +108,12 @@
 - `Kind`, the value type of a point sequence as data (`Bool`, `Integer`,
   `Float`, `Text`), in module `sequences` and at the crate root (also
   `processing::Kind`, the same type): what `Input::Points` declares,
-  `PointValue::KIND` for a value type and `AnyPointSequence::kind()` for a
-  sequence. `Kind` is `#[non_exhaustive]`, so more kinds can be added without
-  a breaking change. `RecordError::ValueTypeMismatch` carries its `expected`
-  and `found` value types as `Kind`s rather than type names, and its message
-  prints them (`holds float values, not text`).
+  `PointValue::KIND` for a value type, and `AnyPointSequence::kind()` and
+  `Sequence::kind()` (`None` for a timeline) for a sequence. `Kind` is
+  `#[non_exhaustive]`, so more kinds can be added without a breaking change.
+  `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
+  types as `Kind`s rather than type names, and its message prints them
+  (`holds float values, not text`).
 - `Sequence`, `AnyPointSequence` and `PointValue` live in module `sequences`;
   they are still at the crate root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
@@ -120,16 +121,17 @@
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
-  - Streams: `insert_stream`, `remove_stream`, `relabel` (a stream's attribute,
-    kept apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
+  - Streams: `insert_stream`, `remove_stream` (which returns the removed
+    stream, `None` for an unknown id), `relabel` (a stream's attribute, kept
+    apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
     `is_empty`, `stream_ids` and `streams`.
   - `update(Update)` records points, spans, starts and ends
     (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
     nothing, a timeline's in time order with an end before a start at one
     instant (`RecordError::Timeline` when a timeline refuses one).
     `observe(&extent)` narrows every stream at once. `UpdateError` is
-    `Record` or `Taken`, which no method returns for now: `insert_stream`
-    replaces the stream under an id it already holds.
+    `Record` only, and `#[non_exhaustive]`: `insert_stream` replaces the stream
+    under an id it already holds.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.

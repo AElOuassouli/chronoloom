@@ -67,8 +67,8 @@ pub trait PointValue:
 mod sealed {
     use crate::primitives::TimePointEvent;
     use crate::sequences::any_point_sequence::Points;
+    use crate::sequences::PendingPoints;
     use crate::sequences::TimePointSequence;
-    use crate::stream_system::update::PendingPoints;
 
     pub trait Sealed: Sized {
         /// The sequence, as points of its kind.

@@ -93,12 +93,21 @@
 //! | `"float"` | [`Kind::Float`] | `f64` |
 //! | `"text"` | [`Kind::Text`] | `String` |
 //!
+//! A float is a JSON number when it is finite, `-0.0` included. JSON has no
+//! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
+//! written as the text `"NaN"`, `"Infinity"` and `"-Infinity"`, as OPC UA
+//! writes them, in the points of a system and the constants of a pattern
+//! alike, and read back as [`f64::NAN`], [`f64::INFINITY`] and
+//! [`f64::NEG_INFINITY`]; a NaN keeps neither its sign nor its payload. Any
+//! other text where a float is read is refused, naming it.
+//!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
 //! tag is an error naming the tag, the kinds the format reads, and the stream.
 //! A timeline stream is tagged `"intervals"`. A sequence that is a document on
 //! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
-//! `T`, and carries no tag.
+//! `T`, and carries no tag: its values are written as `serde` writes `T`, so
+//! `serde_json` writes a float that is not finite in it as `null`.
 //!
 //! # Shapes
 //!
@@ -168,7 +177,7 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
 //!
 //! A format 1 document is refused, as any number this version does not know.
 //!
@@ -194,6 +203,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use crate::primitives::Timestamp;
 
 mod extent;
+mod point_values;
 mod processor;
 #[cfg(feature = "json-schema")]
 mod schema;
@@ -201,6 +211,7 @@ mod sequences;
 mod stream_system;
 mod type_tag;
 
+pub(crate) use point_values::{DocumentValue, DocumentValueRef};
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
 pub(crate) use type_tag::{supported_value_types, TypeTag};

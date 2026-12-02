@@ -341,8 +341,19 @@
           "additionalProperties": false,
           "properties": {
             "equals": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -354,8 +365,19 @@
           "additionalProperties": false,
           "properties": {
             "not_equals": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -367,8 +389,19 @@
           "additionalProperties": false,
           "properties": {
             "less": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -380,8 +413,19 @@
           "additionalProperties": false,
           "properties": {
             "less_or_equal": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -393,8 +437,19 @@
           "additionalProperties": false,
           "properties": {
             "greater": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -406,8 +461,19 @@
           "additionalProperties": false,
           "properties": {
             "greater_or_equal": {
-              "format": "double",
-              "type": "number"
+              "oneOf": [
+                {
+                  "format": "double",
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "NaN",
+                    "Infinity",
+                    "-Infinity"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -421,12 +487,34 @@
             "within": {
               "properties": {
                 "high": {
-                  "format": "double",
-                  "type": "number"
+                  "oneOf": [
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "NaN",
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
                 },
                 "low": {
-                  "format": "double",
-                  "type": "number"
+                  "oneOf": [
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "enum": [
+                        "NaN",
+                        "Infinity",
+                        "-Infinity"
+                      ]
+                    }
+                  ]
                 }
               },
               "required": [
@@ -446,8 +534,19 @@
           "properties": {
             "in": {
               "items": {
-                "format": "double",
-                "type": "number"
+                "oneOf": [
+                  {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  {
+                    "enum": [
+                      "NaN",
+                      "Infinity",
+                      "-Infinity"
+                    ]
+                  }
+                ]
               },
               "type": "array"
             }

@@ -8,7 +8,7 @@ use core::any::Any;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::serialisation::{supported_value_types, TypeTag};
+use crate::serialisation::{supported_value_types, DocumentValue, DocumentValueRef, TypeTag};
 use crate::stream_system::StreamId;
 
 use super::condition::{Condition, Pattern};
@@ -19,11 +19,11 @@ use super::condition::{Condition, Pattern};
 macro_rules! tagged_condition_with {
     ([] $($variant:ident($type:ty),)*) => {
         /// The condition of a pattern, tagged with the kind of the values it
-        /// reads.
+        /// reads, its constants written as the values of points are.
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case", rename = "Condition")]
         enum ConditionRef<'a> {
-            $($variant { condition: &'a Condition<$type> },)*
+            $($variant { condition: Condition<DocumentValueRef<'a, $type>> },)*
         }
 
         impl<'a> ConditionRef<'a> {
@@ -31,6 +31,7 @@ macro_rules! tagged_condition_with {
             fn of(any: &'a dyn Any) -> Option<Self> {
                 $(
                     if let Some(condition) = any.downcast_ref::<Condition<$type>>() {
+                        let condition = condition.map_value_refs(&DocumentValueRef);
                         return Some(Self::$variant { condition });
                     }
                 )*
@@ -43,7 +44,7 @@ macro_rules! tagged_condition_with {
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         enum ConditionBody {
-            $($variant { condition: Condition<$type> },)*
+            $($variant { condition: Condition<DocumentValue<$type>> },)*
             #[serde(other)]
             Unsupported,
         }
@@ -53,7 +54,10 @@ macro_rules! tagged_condition_with {
             /// no kind.
             fn into_pattern(self, stream: StreamId) -> Result<Pattern, StreamId> {
                 match self {
-                    $(Self::$variant { condition } => Ok(Pattern::new(stream, condition)),)*
+                    $(Self::$variant { condition } => Ok(Pattern::new(
+                        stream,
+                        condition.map_values(&|DocumentValue(value)| value),
+                    )),)*
                     Self::Unsupported => Err(stream),
                 }
             }

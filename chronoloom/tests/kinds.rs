@@ -3,7 +3,9 @@
 //! saved and loaded.
 //!
 //! The tests run over a table with one row per [`Kind`], each with typed sample
-//! values, so adding a kind means adding one row to [`rows`].
+//! values, so adding a kind means adding one row to [`rows`]. Values are
+//! compared with [`Same`], floats bit for bit, so `f64::NAN` equals itself and
+//! `-0.0` differs from `0.0`.
 
 use std::collections::BTreeSet;
 
@@ -16,7 +18,7 @@ use chronoloom::stream_system::{
 /// The instants the tests record points at.
 /// As many as the largest number of samples of a row, so the points carry
 /// every sample of every row.
-const INSTANTS: [Timestamp; 5] = [10, 20, 30, 40, 50];
+const INSTANTS: [Timestamp; 9] = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 /// The distance between [`INSTANTS`]: the sample of an instant is picked by
 /// the instant divided by it.
 const STEP: Timestamp = 10;
@@ -40,6 +42,41 @@ trait Row {
     /// Check that the points of the stream under `id` carry every sample, and
     /// that no two neighbouring points carry the same one.
     fn assert_carries_every_sample(&self, system: &StreamSystem, id: &str);
+    /// Check that the point streams under `id` of `left` and `right` are the
+    /// same, their values compared with [`Same`].
+    fn assert_same_points(&self, left: &StreamSystem, right: &StreamSystem, id: &str);
+}
+
+/// Equality of values that tells every value apart from every other: floats
+/// are compared bit for bit, so `f64::NAN` is the same as itself and `-0.0` is
+/// not the same as `0.0`. A document keeps only the canonical NaN: any other
+/// NaN loads as `f64::NAN`, so the rows sample that one only.
+trait Same: PointValue {
+    fn same(&self, other: &Self) -> bool;
+}
+
+impl Same for bool {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl Same for i64 {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+impl Same for f64 {
+    fn same(&self, other: &Self) -> bool {
+        self.to_bits() == other.to_bits()
+    }
+}
+
+impl Same for String {
+    fn same(&self, other: &Self) -> bool {
+        self == other
+    }
 }
 
 /// The sample values of one kind: the point at an instant carries the sample
@@ -48,7 +85,7 @@ trait Row {
 /// the points at [`INSTANTS`] carry every sample, neighbours different ones.
 struct Samples<T>(Vec<T>);
 
-impl<T: PointValue> Samples<T> {
+impl<T: Same> Samples<T> {
     fn value(&self, instant: Timestamp) -> T {
         let count = i64::try_from(self.0.len()).expect("few samples");
         let index =
@@ -57,7 +94,7 @@ impl<T: PointValue> Samples<T> {
     }
 }
 
-impl<T: PointValue> Row for Samples<T> {
+impl<T: Same> Row for Samples<T> {
     fn kind(&self) -> Kind {
         T::KIND
     }
@@ -80,12 +117,12 @@ impl<T: PointValue> Row for Samples<T> {
     fn read(&self, system: &StreamSystem, id: &str) -> Option<Vec<Timestamp>> {
         let points = system.points::<T>(id)?;
         for event in points.iter() {
-            assert_eq!(
-                event.value(),
-                &self.value(event.timestamp()),
-                "the {} point at {} of `{id}`",
+            assert!(
+                event.value().same(&self.value(event.timestamp())),
+                "the {} point at {} of `{id}` carries {:?}",
                 T::KIND,
-                event.timestamp()
+                event.timestamp(),
+                event.value()
             );
         }
         Some(points.iter().map(TimePointEvent::timestamp).collect())
@@ -95,19 +132,38 @@ impl<T: PointValue> Row for Samples<T> {
         let points = system.points::<T>(id).expect("a stream of this kind");
         for sample in &self.0 {
             assert!(
-                points.iter().any(|event| event.value() == sample),
+                points.iter().any(|event| event.value().same(sample)),
                 "no {} point of `{id}` carries {sample:?}",
                 T::KIND
             );
         }
         for pair in points.as_slice().windows(2) {
-            assert_ne!(
-                pair[0].value(),
-                pair[1].value(),
+            assert!(
+                !pair[0].value().same(pair[1].value()),
                 "the {} points of `{id}` at {} and {}",
                 T::KIND,
                 pair[0].timestamp(),
                 pair[1].timestamp()
+            );
+        }
+    }
+
+    fn assert_same_points(&self, left: &StreamSystem, right: &StreamSystem, id: &str) {
+        let (left, right) = (left.points::<T>(id), right.points::<T>(id));
+        let (Some(left), Some(right)) = (left, right) else {
+            panic!("`{id}` holds {} points on one side only", T::KIND);
+        };
+        assert_eq!(
+            left.attribute(),
+            right.attribute(),
+            "the attribute of `{id}`"
+        );
+        assert_eq!(left.observed(), right.observed(), "the extent of `{id}`");
+        assert_eq!(left.len(), right.len(), "the points of `{id}`");
+        for (left, right) in left.iter().zip(right.iter()) {
+            assert!(
+                left.timestamp() == right.timestamp() && left.value().same(right.value()),
+                "the points of `{id}`: {left:?} and {right:?}"
             );
         }
     }
@@ -124,6 +180,10 @@ fn rows() -> Vec<Box<dyn Row>> {
             21.5,
             f64::MAX,
             f64::MIN_POSITIVE,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
         ])),
         Box::new(Samples(vec![
             String::new(),
@@ -152,6 +212,31 @@ fn recorded(row: &dyn Row, id: &str) -> StreamSystem {
     row.push(&mut update, id, &INSTANTS);
     system.update(update).expect("points of the stream's kind");
     system
+}
+
+/// Check that `left` and `right` are the same system: the same mode, and the
+/// same streams, their point values compared with [`Same`].
+fn assert_same_system(left: &StreamSystem, right: &StreamSystem) {
+    assert_eq!(left.mode(), right.mode(), "the mode");
+    let ids = |system: &StreamSystem| system.streams().cloned().collect::<Vec<_>>();
+    assert_eq!(ids(left), ids(right), "the streams");
+    for id in left.streams() {
+        let id = id.as_str();
+        let kind = left.get(id).and_then(Sequence::kind);
+        assert_eq!(
+            kind,
+            right.get(id).and_then(Sequence::kind),
+            "the kind of `{id}`"
+        );
+        match kind {
+            None => assert_eq!(left.get(id), right.get(id), "the timeline `{id}`"),
+            Some(kind) => rows()
+                .iter()
+                .find(|row| row.kind() == kind)
+                .expect("every kind has a row")
+                .assert_same_points(left, right, id),
+        }
+    }
 }
 
 /// Check that the stream under `id` holds `row`'s kind and the points at
@@ -224,7 +309,7 @@ fn points_of_every_kind_are_recorded_into_a_stream_of_their_kind() {
             &system,
             row.as_ref(),
             "stream",
-            &[5, 10, 20, 25, 30, 40, 50],
+            &[5, 10, 20, 25, 30, 40, 50, 60, 70, 80, 90],
         );
     }
 }
@@ -249,7 +334,7 @@ fn points_of_every_other_kind_are_refused_naming_both_kinds_and_nothing_is_recor
             found.push(&mut update, "companion", &INSTANTS);
             update.spans("up", [span(0, 10)]);
             found.push(&mut update, "target", &[50]);
-            expected.push(&mut update, "target", &[60]);
+            expected.push(&mut update, "target", &[100]);
 
             let error = system.update(update).expect_err("a point of another kind");
 
@@ -267,7 +352,7 @@ fn points_of_every_other_kind_are_refused_naming_both_kinds_and_nothing_is_recor
                     && message.contains(&found.kind().to_string()),
                 "{message}"
             );
-            assert_eq!(system, before, "nothing recorded");
+            assert_same_system(&system, &before);
         }
     }
 }
@@ -326,14 +411,14 @@ fn a_system_of_every_kind_saves_and_loads_unchanged() {
 
         let loaded = round_trip(&system);
 
-        assert_eq!(loaded, system);
+        assert_same_system(&loaded, &system);
         assert_holds(&loaded, row.as_ref(), "stream", &INSTANTS);
         row.assert_carries_every_sample(&loaded, "stream");
 
         let mut empty = StreamSystem::batch();
         row.insert(&mut empty, "empty");
         let loaded = round_trip(&empty);
-        assert_eq!(loaded, empty);
+        assert_same_system(&loaded, &empty);
         assert_holds(&loaded, row.as_ref(), "empty", &[]);
     }
 }
@@ -356,7 +441,7 @@ fn a_point_stream_of_every_kind_is_tagged_with_the_saved_name_of_its_kind() {
             loaded.get("stream").and_then(|sequence| sequence.kind()),
             Some(kind)
         );
-        assert_eq!(loaded, system);
+        assert_same_system(&loaded, &system);
     }
 }
 
@@ -411,12 +496,12 @@ fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
     let table = rows();
     let mut update = Update::new();
     for row in &table {
-        row.push(&mut update, &id_of(row.kind()), &[60]);
+        row.push(&mut update, &id_of(row.kind()), &[100]);
     }
     update.spans("up", [span(60, 70)]);
     for (index, found) in table.iter().enumerate() {
         let expected = &table[(index + 1) % table.len()];
-        found.push(&mut update, &id_of(expected.kind()), &[80]);
+        found.push(&mut update, &id_of(expected.kind()), &[110]);
     }
     let error = system.update(update).expect_err("points of another kind");
     // Pushes are checked in the order they were made: the first mismatch is
@@ -429,7 +514,7 @@ fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
             found: Kind::Bool,
         }),
     );
-    assert_eq!(system, before, "nothing recorded");
+    assert_same_system(&system, &before);
 
     // Slice.
     let sliced = system.slice(SLICE);
@@ -449,9 +534,9 @@ fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
     #[cfg(feature = "serde")]
     {
         let loaded = round_trip(&system);
-        assert_eq!(loaded, system);
+        assert_same_system(&loaded, &system);
         assert_eq!(loaded.mode(), chronoloom::stream_system::DatasetMode::Live);
         assert_holds_every_kind(&loaded, &INSTANTS, &timeline);
-        assert_eq!(round_trip(&observed), observed);
+        assert_same_system(&round_trip(&observed), &observed);
     }
 }

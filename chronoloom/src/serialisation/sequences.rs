@@ -8,6 +8,7 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 
+use super::point_values::{DocumentForm, DocumentValue, DocumentValueRef};
 use super::{Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
@@ -19,20 +20,60 @@ pub(super) struct PointsBody<T> {
     events: Vec<TimePointEvent<T>>,
 }
 
-/// A point sequence borrowed for writing.
+/// A point sequence borrowed for writing, its events written as `E` is.
 #[derive(Serialize)]
-pub(super) struct PointsBodyRef<'a, T> {
+pub(super) struct PointsBodyRef<'a, E> {
     attribute: &'a Attribute,
     observed: &'a Extent,
-    events: &'a [TimePointEvent<T>],
+    events: E,
 }
 
-impl<'a, T> PointsBodyRef<'a, T> {
+impl<'a, T> PointsBodyRef<'a, &'a [TimePointEvent<T>]> {
+    /// The sequence, its values written as `serde` writes them.
     pub(super) fn new(sequence: &'a TimePointSequence<T>) -> Self {
         Self {
             attribute: sequence.attribute(),
             observed: sequence.observed(),
             events: sequence.as_slice(),
+        }
+    }
+}
+
+impl<'a, T> PointsBodyRef<'a, DocumentEvents<'a, T>> {
+    /// The sequence, its values written in their [`DocumentForm`].
+    pub(super) fn in_document_form(sequence: &'a TimePointSequence<T>) -> Self {
+        Self {
+            attribute: sequence.attribute(),
+            observed: sequence.observed(),
+            events: DocumentEvents(sequence.as_slice()),
+        }
+    }
+}
+
+/// Events borrowed for writing, their values in their [`DocumentForm`].
+pub(super) struct DocumentEvents<'a, T>(&'a [TimePointEvent<T>]);
+
+impl<T: DocumentForm> Serialize for DocumentEvents<'_, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.0.iter().map(|event| {
+                TimePointEvent::new(event.timestamp(), DocumentValueRef(event.value()))
+            }),
+        )
+    }
+}
+
+impl<T> PointsBody<DocumentValue<T>> {
+    /// The body with the values read in their [`DocumentForm`] unwrapped.
+    pub(super) fn into_values(self) -> PointsBody<T> {
+        PointsBody {
+            attribute: self.attribute,
+            observed: self.observed,
+            events: self
+                .events
+                .into_iter()
+                .map(|event| event.map(|DocumentValue(value)| value))
+                .collect(),
         }
     }
 }

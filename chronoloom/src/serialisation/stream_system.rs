@@ -9,7 +9,10 @@ use crate::sequences::{AnyPointSequence, Kind, PointValue, Sequence};
 use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
-use super::sequences::{IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef};
+use super::point_values::DocumentValue;
+use super::sequences::{
+    DocumentEvents, IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef,
+};
 use super::{stream_error, Document, Format};
 
 /// Declare `SequenceRef`, a sequence tagged with the kind of its points, one
@@ -22,7 +25,7 @@ macro_rules! sequence_ref_with {
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case", rename = "Sequence")]
         pub(super) enum SequenceRef<'a> {
-            $($variant(PointsBodyRef<'a, $type>),)*
+            $($variant(PointsBodyRef<'a, DocumentEvents<'a, $type>>),)*
             Intervals(IntervalsBodyRef<'a>),
         }
 
@@ -53,8 +56,10 @@ impl<'a> SequenceRef<'a> {
 }
 
 /// The body of `points`, whose kind is the kind of `T`.
-fn typed_body<T: PointValue>(points: &AnyPointSequence) -> PointsBodyRef<'_, T> {
-    PointsBodyRef::new(
+fn typed_body<T: PointValue>(
+    points: &AnyPointSequence,
+) -> PointsBodyRef<'_, DocumentEvents<'_, T>> {
+    PointsBodyRef::in_document_form(
         points
             .downcast_ref()
             .expect("the kind of the points names their value type"),
@@ -116,7 +121,7 @@ macro_rules! sequence_body_with {
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         pub(super) enum SequenceBody {
-            $($variant(PointsBody<$type>),)*
+            $($variant(PointsBody<DocumentValue<$type>>),)*
             Intervals(IntervalsBody),
         }
 
@@ -124,7 +129,7 @@ macro_rules! sequence_body_with {
             /// The sequence, through the checks of its shape.
             pub(super) fn build(self) -> Result<Sequence, String> {
                 Ok(match self {
-                    $(Self::$variant(body) => body.build()?.into(),)*
+                    $(Self::$variant(body) => body.into_values().build()?.into(),)*
                     Self::Intervals(body) => body.build()?.into(),
                 })
             }

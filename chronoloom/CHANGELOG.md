@@ -162,6 +162,14 @@
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
 
+## Fixed
+
+- A float stream of a system holding a NaN, `inf` or `-inf` saves and loads
+  unchanged: such a float is written as the text `"NaN"`, `"Infinity"` or
+  `"-Infinity"` (JSON has no number for it), in the points of a system and the
+  constants of a float pattern alike, where `serde_json` wrote `null`, which
+  did not load. Any other text where a float is read is refused, naming it.
+
 ## Removed
 
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:

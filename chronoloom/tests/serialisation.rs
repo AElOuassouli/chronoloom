@@ -526,6 +526,186 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_id_and_tag() {
 }
 
 #[test]
+fn floats_that_are_not_finite_are_written_as_text_and_load_bit_for_bit() {
+    let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 1.5];
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(
+            "temperature",
+            TimePointSequence::from_events(
+                "temperature",
+                (1..)
+                    .zip(values)
+                    .map(|(at, value)| TimePointEvent::new(at, value))
+                    .collect(),
+            ),
+        )
+        .expect("every stream is accepted");
+
+    let saved = serde_json::to_value(&system).expect("the system serialises");
+    let written: Vec<Json> = saved["streams"][0]["sequence"]["events"]
+        .as_array()
+        .expect("events are a list")
+        .iter()
+        .map(|event| event["value"].clone())
+        .collect();
+    assert_eq!(
+        written,
+        [
+            json!("NaN"),
+            json!("Infinity"),
+            json!("-Infinity"),
+            json!(-0.0),
+            json!(1.5)
+        ]
+    );
+    assert!(
+        written[3].as_f64().is_some_and(f64::is_sign_negative),
+        "{saved}"
+    );
+
+    let text = serde_json::to_string(&system).expect("the system serialises");
+    assert!(
+        text.contains(r#""value":"NaN""#) && text.contains(r#""value":-0.0"#),
+        "{text}"
+    );
+    let loaded: StreamSystem = serde_json::from_str(&text).expect("the document loads");
+    let bits = |system: &StreamSystem| -> Vec<(i64, u64)> {
+        system
+            .points::<f64>("temperature")
+            .expect("a float stream")
+            .iter()
+            .map(|event| (event.timestamp(), event.value().to_bits()))
+            .collect()
+    };
+    assert_eq!(bits(&loaded), bits(&system));
+
+    // Any other NaN, its sign or payload set, is written as the canonical one.
+    let mut others = StreamSystem::batch();
+    others
+        .insert_stream(
+            "temperature",
+            TimePointSequence::from_events(
+                "temperature",
+                vec![
+                    TimePointEvent::new(1, -f64::NAN),
+                    TimePointEvent::new(2, f64::from_bits(0x7ff8_0000_0000_0001)),
+                ],
+            ),
+        )
+        .expect("every stream is accepted");
+    let saved = serde_json::to_value(&others).expect("the system serialises");
+    assert_eq!(
+        saved["streams"][0]["sequence"]["events"],
+        json!([{"timestamp": 1, "value": "NaN"}, {"timestamp": 2, "value": "NaN"}])
+    );
+    let loaded: StreamSystem = load(&saved).expect("the document loads");
+    assert_eq!(
+        bits(&loaded),
+        [(1, f64::NAN.to_bits()), (2, f64::NAN.to_bits())]
+    );
+
+    // A number written without a fraction still reads as a float.
+    let integral = system_of(vec![stream(
+        "temperature",
+        points("float", json!([{"timestamp": 1, "value": 3}])),
+    )]);
+    let loaded: StreamSystem = load(&integral).expect("the document loads");
+    assert_eq!(
+        loaded
+            .points::<f64>("temperature")
+            .map(|points| points.as_slice().to_vec()),
+        Some(vec![TimePointEvent::new(1, 3.0)])
+    );
+}
+
+#[test]
+fn a_float_written_as_unknown_text_or_null_is_refused() {
+    for value in ["nan", "inf", "+Infinity", ""] {
+        let message = refusal::<StreamSystem>(&system_of(vec![stream(
+            "temperature",
+            points("float", json!([{"timestamp": 1, "value": value}])),
+        )]));
+        assert!(
+            message.contains(&format!("unknown float `{value}`"))
+                && message.contains("`temperature`"),
+            "{value}: {message}"
+        );
+    }
+
+    let message = refusal::<StreamSystem>(&system_of(vec![stream(
+        "temperature",
+        points("float", json!([{"timestamp": 1, "value": null}])),
+    )]));
+    assert!(message.contains("`temperature`"), "{message}");
+
+    // Only a float reads the text of a float that is not finite.
+    let message = refusal::<StreamSystem>(&system_of(vec![stream(
+        "count",
+        points("integer", json!([{"timestamp": 1, "value": "NaN"}])),
+    )]));
+    assert!(message.contains("`count`"), "{message}");
+
+    let pattern = |value: Json| {
+        processor_of(
+            "hot",
+            json!({"state": {"occurs": {
+                "stream": "temperature", "type": "float", "condition": {"equals": value}
+            }}}),
+        )
+    };
+    let message = refusal::<Processor>(&pattern(json!("Inf")));
+    assert!(message.contains("unknown float `Inf`"), "{message}");
+    refusal::<Processor>(&pattern(json!(null)));
+
+    // An integer constant reads as a float.
+    let loaded: Processor = load(&pattern(json!(3))).expect("the document loads");
+    let expected = Processor::new(
+        "hot",
+        "hot",
+        Formula::occurs(Pattern::new("temperature", Condition::Equals(3.0_f64))),
+    );
+    assert_eq!(loaded, expected);
+}
+
+#[test]
+fn the_constants_of_a_float_pattern_that_are_not_finite_are_written_as_text() {
+    let condition = Condition::Or(vec![
+        Condition::Equals(f64::NAN),
+        Condition::Within {
+            low: f64::NEG_INFINITY,
+            high: f64::INFINITY,
+        },
+        Condition::In(vec![-0.0, f64::INFINITY]),
+        Condition::Not(Box::new(Condition::Less(f64::NEG_INFINITY))),
+    ]);
+    let processor = Processor::new(
+        "hot",
+        "hot",
+        Formula::occurs(Pattern::new("temperature", condition)),
+    );
+
+    let saved = serde_json::to_value(&processor).expect("the processor serialises");
+    assert_eq!(
+        saved["formula"]["state"]["occurs"]["condition"],
+        json!({"or": [
+            {"equals": "NaN"},
+            {"within": {"low": "-Infinity", "high": "Infinity"}},
+            {"in": [-0.0, "Infinity"]},
+            {"not": {"less": "-Infinity"}}
+        ]}),
+        "{saved}"
+    );
+
+    let loaded: Processor = round_trip(&processor);
+    let text = |processor: &Processor| serde_json::to_string(processor).expect("it serialises");
+    assert_eq!(text(&loaded), text(&processor));
+    assert!(text(&loaded).contains(r#"{"in":[-0.0,"Infinity"]}"#));
+    #[cfg(feature = "json-schema")]
+    assert_matches_schema(&processor);
+}
+
+#[test]
 fn a_stream_or_pattern_without_a_text_tag_is_refused() {
     let untagged = |tag: Option<Json>| {
         let mut sequence = points("integer", json!([]));

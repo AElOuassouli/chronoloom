@@ -12,6 +12,8 @@ use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
 use crate::sequences::Kind;
+
+use super::DocumentValue;
 use crate::stream_system::StreamId;
 
 impl JsonSchema for Pattern {
@@ -33,7 +35,7 @@ impl JsonSchema for Pattern {
         };
         macro_rules! variants_with {
             ([] $($variant:ident($type:ty),)*) => {
-                [$(typed(Kind::$variant, generator.subschema_for::<Condition<$type>>()),)*]
+                [$(typed(Kind::$variant, generator.subschema_for::<Condition<DocumentValue<$type>>>()),)*]
             };
         }
         let variants = crate::sequences::point_kinds!(variants_with,);

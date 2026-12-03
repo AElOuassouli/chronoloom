@@ -794,15 +794,16 @@ though they had been built in code: spans that overlap, touch or come unsorted
 are normalized, and one that ends before it starts is refused; point events are
 sorted, ties keeping their stored order; data outside the extent a sequence was
 observed over is refused (a point stamped `i64::MAX` excepted, as documented);
-and a processor must pass
-`Processor::check`, so a stored processor that loads is a valid one. A refusal
-says what was wrong and names the stream's id.
+and a processor must pass `Processor::check`, so a stored processor that loads
+is a valid one. A refusal says what was wrong and names the stream's id.
 
 The point streams of a system and the patterns of a processor are tagged with
 the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
 `i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
 value types a system accepts, so loading a document with another tag is an
-error naming the tag and the stream id.
+error naming the tag and the stream id. A tag is read as text only: a number
+(which `serde` would otherwise read as the index of a kind), or any other value
+that is not text, is an error naming the `type` field.
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and

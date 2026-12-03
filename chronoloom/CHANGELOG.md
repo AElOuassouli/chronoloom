@@ -155,9 +155,8 @@
     (`bool`, `integer`, `float` or `text`), the same names a declared input
     uses; any other tag is an error naming the tag and the stream id, and a
     tag that is not text, a number included, an error naming the `type` field.
-    A system
-    is saved without processors, and a `processors` field in a system document
-    is ignored on load. A float is a JSON number when finite, and a NaN,
+    A system is saved without processors, and a `processors` field in a system
+    document is ignored on load. A float is a JSON number when finite, and a NaN,
     `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
     points of a system and the constants of a float pattern alike, so such a
     stream saves and loads unchanged; any other text where a float is read is

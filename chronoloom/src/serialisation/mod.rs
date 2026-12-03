@@ -5,10 +5,10 @@
 //! `Deserialize`, so any self-describing format works; JSON is the one the
 //! tests and the examples use. Four types are documents on their own and
 //! start with a format version, `{ "format": 2, .. }`: [`TimePointSequence`],
-//! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and [`Processor`]. Everything
-//! nested inside them (extents, events, attributes, formulas) carries
-//! no version of its own, so the version belongs to the document and a nested
-//! value is the same in every document.
+//! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and
+//! [`Processor`]. Everything nested inside them (extents, events, attributes,
+//! formulas) carries no version of its own, so the version belongs to the
+//! document and a nested value is the same in every document.
 //!
 //! ```
 //! use chronoloom::{
@@ -104,21 +104,23 @@
 //! A finite float is written with the shortest digits that read back as it,
 //! and loads back bit for bit with a correctly rounded parser. The parser is
 //! the caller's: a caller reading documents with `serde_json` needs its
-//! `float_roundtrip` feature, which the `serde` feature of this crate cannot
-//! turn on for the caller's dependency (the `serde_json` that the
-//! `json-schema` feature adds, and this crate's tests, have it on). Without
-//! it, some seventeen-digit values load one unit in the last place off.
+//! `float_roundtrip` feature. The `serde` feature of this crate does not turn
+//! it on, so that `serde` users of other formats do not get `serde_json` (the
+//! `serde_json` that the `json-schema` feature adds, and this crate's tests,
+//! have it on). Without it, some values load one unit in the last place off,
+//! for example `3e-300` and `0.9856906946328695`.
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
-//! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the tag, the kinds the format reads, and the stream.
-//! A timeline stream is tagged `"intervals"`. A sequence that is a document on
-//! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
-//! `T` that borrows nothing (`T: 'static`), and carries no tag. Its values are
-//! written as `serde` writes `T`, but for an `f64`, written and read as in a
-//! system, a NaN or an infinity as text. A float nested in another `T`, such as
-//! an `Option<f64>`, is written as `serde` writes it, which `serde_json` writes
-//! as `null` when it is not finite.
+//! every pattern of a processor has one of them. A document with another tag
+//! is an error naming the tag, the kinds the format reads, and the stream; a
+//! tag that is not text, a number included, is an error naming the `type`
+//! field. A timeline stream is tagged `"intervals"`. A sequence that is a
+//! document on its own is typed by the caller, `TimePointSequence<T>` for any
+//! serialisable `T` that borrows nothing (`T: 'static`), and carries no tag.
+//! Its values are written as `serde` writes `T`, but for an `f64`, written and
+//! read as in a system, a NaN or an infinity as text. A float nested in another
+//! `T`, such as an `Option<f64>`, is written as `serde` writes it, which
+//! `serde_json` writes as `null` when it is not finite.
 //!
 //! # Shapes
 //!
@@ -127,12 +129,12 @@
 //!   from the instant it was (re-)opened, and read back as open, as a start
 //!   reads it: covering the first run of the extent past that instant, the
 //!   later runs left out of the extent, and over the extent of everything
-//!   known at that instant only; the closed spans are cut there,
-//!   and a closed span holding that instant is recorded across it, kept when
-//!   the open span ends earlier. Every other end is a number, an end of `i64::MAX`
-//!   included, which is a closed span to the end of time. Names are
-//!   lower case with underscores, and an enum is a string when it holds
-//!   nothing and a one-key object when it does: `"any"`, `{"equals": 5}`.
+//!   known at that instant only; the closed spans are cut there, and a closed
+//!   span holding that instant is recorded across it, kept when the open span
+//!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
+//!   which is a closed span to the end of time. Names are lower case with
+//!   underscores, and an enum is a string when it holds nothing and a one-key
+//!   object when it does: `"any"`, `{"equals": 5}`.
 //! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
 //!   `streams` in id order: `{ "format": 2, "mode", "streams" }`. A stream is
@@ -225,7 +227,7 @@ mod type_tag;
 pub(crate) use point_values::{DocumentValue, DocumentValueRef};
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
-pub(crate) use type_tag::{supported_value_types, TypeTag};
+pub(crate) use type_tag::{supported_value_types, TextTagged, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.

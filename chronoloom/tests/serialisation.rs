@@ -897,9 +897,14 @@ fn a_stream_or_pattern_without_a_text_tag_is_refused() {
         message.contains("`p`") && message.contains("missing field `type`"),
         "{message}"
     );
-    for tag in [json!(5), json!(null), json!({"kind": "integer"})] {
+    // A variant index, which `serde` reads as a tag, is refused as any other
+    // tag that is not text, naming the field.
+    for tag in not_text_tags() {
         let message = refusal::<StreamSystem>(&untagged(Some(tag.clone())));
-        assert!(message.contains("`p`"), "{tag}: {message}");
+        assert!(
+            message.contains("`p`") && message.contains("`type`") && message.contains("text"),
+            "{tag}: {message}"
+        );
     }
 
     let pattern = |tag: Option<Json>| {
@@ -911,9 +916,44 @@ fn a_stream_or_pattern_without_a_text_tag_is_refused() {
     };
     let message = refusal::<Processor>(&pattern(None));
     assert!(message.contains("missing field `type`"), "{message}");
-    for tag in [json!(5), json!(null), json!({"kind": "integer"})] {
-        assert!(load::<Processor>(&pattern(Some(tag))).is_err());
+    for tag in not_text_tags() {
+        let message = refusal::<Processor>(&pattern(Some(tag.clone())));
+        assert!(
+            message.contains("`type`") && message.contains("text"),
+            "{tag}: {message}"
+        );
+        let message = refusal::<Pattern>(&json!({"stream": "k", "type": tag, "condition": "any"}));
+        assert!(message.contains("`type`"), "{tag}: {message}");
     }
+}
+
+/// Tags that are not text: every variant index of the tagged enums, and
+/// values of the other types.
+fn not_text_tags() -> Vec<Json> {
+    let mut tags: Vec<Json> = (0..=5).map(|index| json!(index)).collect();
+    tags.extend([
+        json!(-1),
+        json!(0.0),
+        json!(true),
+        json!(null),
+        json!(["integer"]),
+        json!({"kind": "integer"}),
+    ]);
+    tags
+}
+
+#[test]
+fn a_text_tag_next_to_other_fields_in_any_order_loads() {
+    let text = r#"{"format": 2, "mode": "batch", "streams": [{"stream": "p", "sequence":
+        {"events": [{"timestamp": 1, "value": 4}], "attribute": {"name": "x"}, "type": "integer"}}]}"#;
+    let system = serde_json::from_str::<StreamSystem>(text).unwrap();
+    assert_eq!(system.get("p").unwrap().kind(), Some(Kind::Integer));
+
+    let text = r#"{"condition": {"less": 3}, "type": "integer", "stream": "k"}"#;
+    assert_eq!(
+        serde_json::from_str::<Pattern>(text).unwrap(),
+        Pattern::new("k", Condition::Less(3_i64))
+    );
 }
 
 #[test]

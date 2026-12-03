@@ -8,7 +8,9 @@ use core::any::Any;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::serialisation::{supported_value_types, DocumentValue, DocumentValueRef, TypeTag};
+use crate::serialisation::{
+    supported_value_types, DocumentValue, DocumentValueRef, TextTagged, TypeTag,
+};
 use crate::stream_system::StreamId;
 
 use super::condition::{Condition, Pattern};
@@ -101,9 +103,10 @@ impl Serialize for Pattern {
 #[derive(Deserialize)]
 struct PatternBody {
     stream: StreamId,
-    // The condition reads the tag without taking it, so it comes first.
+    // The condition reads the tag without taking it, so it comes first; it
+    // refuses a tag that is not text, naming the field.
     #[serde(flatten)]
-    condition: ConditionBody,
+    condition: TextTagged<ConditionBody>,
     #[serde(flatten)]
     tag: TypeTag,
 }
@@ -115,7 +118,7 @@ impl<'de> Deserialize<'de> for Pattern {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let PatternBody {
             stream,
-            condition,
+            condition: TextTagged(condition),
             tag,
         } = PatternBody::deserialize(deserializer)?;
 

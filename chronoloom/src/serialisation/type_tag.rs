@@ -1,10 +1,113 @@
-//! The `"type"` tag of a pattern, the name of a [`Kind`], read for the error
-//! that names it.
+//! The `"type"` tag of a stream or a pattern, the name of a [`Kind`]: read as
+//! text only, and read for the error that names it.
 
-use serde::de::{value, IntoDeserializer};
-use serde::Deserialize;
+use core::fmt;
+use core::marker::PhantomData;
+
+use serde::de::{self, value, DeserializeSeed, IntoDeserializer, MapAccess};
+use serde::{Deserialize, Deserializer};
 
 use crate::sequences::Kind;
+
+/// The name of the field that tags a stream's sequence or a pattern.
+const TAG: &str = "type";
+
+/// A body tagged by its `"type"` field, read by `T`'s own tagged reading,
+/// with the tag accepted as text only.
+///
+/// `serde`'s derived reading of a tag also accepts the index of a variant, so
+/// a `"type"` of `0` would read as the first kind. Here each entry goes to `T`
+/// as `T` reads it, with the value of the `type` field checked to be text,
+/// refused naming the field otherwise, and passed on as text: the names `T`
+/// reads stay the only names, and an unknown name keeps `T`'s error, which
+/// names it. Nothing is read ahead or buffered beyond what `T` buffers.
+pub(crate) struct TextTagged<T>(pub(crate) T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for TextTagged<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(TextTaggedVisitor(PhantomData))
+    }
+}
+
+struct TextTaggedVisitor<T>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>> de::Visitor<'de> for TextTaggedVisitor<T> {
+    type Value = TextTagged<T>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a map tagged by its `type` field")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        T::deserialize(de::value::MapAccessDeserializer::new(TextTagMap {
+            map,
+            tag_next: false,
+        }))
+        .map(TextTagged)
+    }
+}
+
+/// The entries of a map, its `"type"` value checked to be text.
+struct TextTagMap<A> {
+    map: A,
+    /// Whether the key just read is the tag.
+    tag_next: bool,
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for TextTagMap<A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, A::Error> {
+        let Some(key) = self.map.next_key::<String>()? else {
+            return Ok(None);
+        };
+        self.tag_next = key == TAG;
+        seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(key))
+            .map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, A::Error> {
+        if !core::mem::take(&mut self.tag_next) {
+            return self.map.next_value_seed(seed);
+        }
+        let TextTag(name) = self.map.next_value()?;
+        seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(name))
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        self.map.size_hint()
+    }
+}
+
+/// The value of a `"type"` field, refused unless it is text.
+struct TextTag(String);
+
+impl<'de> Deserialize<'de> for TextTag {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(TextTagVisitor)
+    }
+}
+
+struct TextTagVisitor;
+
+impl de::Visitor<'_> for TextTagVisitor {
+    type Value = TextTag;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "the field `{TAG}` to be text")
+    }
+
+    fn visit_str<E: de::Error>(self, name: &str) -> Result<TextTag, E> {
+        Ok(TextTag(name.to_owned()))
+    }
+
+    fn visit_string<E: de::Error>(self, name: String) -> Result<TextTag, E> {
+        Ok(TextTag(name))
+    }
+}
 
 /// The `"type"` field of a body, read as text next to the tagged body it also
 /// selects, so a body whose tag names no reader is refused naming the tag.

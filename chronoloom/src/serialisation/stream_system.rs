@@ -13,7 +13,7 @@ use super::point_values::DocumentValue;
 use super::sequences::{
     DocumentEvents, IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef,
 };
-use super::{stream_error, Document, Format};
+use super::{stream_error, Document, Format, TextTagged};
 
 /// Declare `SequenceRef`, a sequence tagged with the kind of its points, one
 /// variant per listed kind, or `intervals` for a timeline.
@@ -116,8 +116,9 @@ macro_rules! sequence_body_with {
     ([] $($variant:ident($type:ty),)*) => {
         /// A sequence read by its tag, its variants named as the [`Kind`]
         /// variants and renamed as `Kind` is, so the tags read are the tags
-        /// [`SequenceRef`] writes. Any other tag is refused by `serde`, naming
-        /// the tag and the tags it reads.
+        /// [`SequenceRef`] writes. It is read through [`TextTagged`], so a tag
+        /// that is not text is refused naming the field; any other text is
+        /// refused by `serde`, naming the tag and the tags it reads.
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         pub(super) enum SequenceBody {
@@ -187,7 +188,10 @@ impl<'de> de::Visitor<'de> for StreamVisitor {
                     StreamField::Sequence if sequence.is_some() => {
                         return Err(de::Error::duplicate_field("sequence"));
                     }
-                    StreamField::Sequence => sequence = Some(map.next_value()),
+                    StreamField::Sequence => {
+                        let read = map.next_value::<TextTagged<SequenceBody>>();
+                        sequence = Some(read.map(|TextTagged(body)| body));
+                    }
                     StreamField::Other => {
                         map.next_value::<de::IgnoredAny>()?;
                     }

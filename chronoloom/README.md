@@ -805,15 +805,16 @@ though they had been built in code: spans that overlap, touch or come unsorted
 are normalized, and one that ends before it starts is refused; point events are
 sorted, ties keeping their stored order; data outside the extent a sequence was
 observed over is refused (a point stamped `i64::MAX` excepted, as documented);
-and a processor must pass
-`Processor::check`, so a stored processor that loads is a valid one. A refusal
-says what was wrong and names the stream's id.
+and a processor must pass `Processor::check`, so a stored processor that loads
+is a valid one. A refusal says what was wrong and names the stream's id.
 
 The point streams of a system and the patterns of a processor are tagged with
 the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
 `i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
 value types a system accepts, so loading a document with another tag is an
-error naming the tag and the stream id.
+error naming the tag and the stream id. A tag is read as text only: a number
+(which `serde` would otherwise read as the index of a tag), or any other value
+that is not text, is an error naming the `type` field.
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
@@ -825,10 +826,11 @@ sequence, such as an `Option<f64>`, is written as `serde` writes it, which
 float is written with the shortest digits that read back as it, and loads back
 bit for bit when the parser rounds correctly. The parser is yours: with
 `serde_json`, turn on its `float_roundtrip` feature
-(`cargo add serde_json --features float_roundtrip`), which the `serde` feature
-of this crate cannot turn on for your dependency (the `json-schema` feature
-does, through the `serde_json` it adds). Without it, some seventeen-digit
-values load one unit in the last place off.
+(`cargo add serde_json --features float_roundtrip`). The `serde` feature of
+this crate does not turn it on, so that `serde` users of other formats do not
+get `serde_json` (the `json-schema` feature does, through the `serde_json` it
+adds). Without it, some values load one unit in the last place off, for
+example `3e-300` and `0.9856906946328695`.
 
 The version history and the shapes are in the `serialisation` module
 documentation.

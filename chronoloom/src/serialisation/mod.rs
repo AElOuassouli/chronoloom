@@ -107,8 +107,8 @@
 //! `float_roundtrip` feature. The `serde` feature of this crate does not turn
 //! it on, so that `serde` users of other formats do not get `serde_json` (the
 //! `serde_json` that the `json-schema` feature adds, and this crate's tests,
-//! have it on). Without it, some values with sixteen or seventeen significant
-//! digits load one unit in the last place off.
+//! have it on). Without it, some values load one unit in the last place off,
+//! for example `3e-300` and `0.9856906946328695`.
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another tag

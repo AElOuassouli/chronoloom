@@ -814,8 +814,8 @@ bit for bit when the parser rounds correctly. The parser is yours: with
 (`cargo add serde_json --features float_roundtrip`). The `serde` feature of
 this crate does not turn it on, so that `serde` users of other formats do not
 get `serde_json` (the `json-schema` feature does, through the `serde_json` it
-adds). Without it, some values with sixteen or seventeen significant digits
-load one unit in the last place off.
+adds). Without it, some values load one unit in the last place off, for
+example `3e-300` and `0.9856906946328695`.
 
 The version history and the shapes are in the `serialisation` module
 documentation.

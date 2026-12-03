@@ -683,6 +683,118 @@ fn random_finite_floats_save_and_load_bit_for_bit() {
 }
 
 #[test]
+fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_does() {
+    let points = TimePointSequence::from_events(
+        "temperature",
+        vec![
+            TimePointEvent::new(1, f64::NAN),
+            TimePointEvent::new(2, f64::INFINITY),
+            TimePointEvent::new(3, f64::NEG_INFINITY),
+            TimePointEvent::new(4, -0.0),
+            TimePointEvent::new(5, 1.5),
+            TimePointEvent::new(6, -f64::NAN),
+            TimePointEvent::new(7, f64::from_bits(0x7ff8_0000_0000_0001)),
+        ],
+    )
+    .with_observed(Extent::from_spans(vec![span(0, 10)]));
+
+    let text = serde_json::to_string(&points).expect("the sequence serialises");
+    assert_eq!(
+        text,
+        r#"{"format":2,"attribute":{"name":"temperature"},"observed":[[0,10]],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
+    );
+
+    let loaded: TimePointSequence<f64> = serde_json::from_str(&text).expect("the document loads");
+    let bits: Vec<(i64, u64)> = loaded
+        .iter()
+        .map(|event| (event.timestamp(), event.value().to_bits()))
+        .collect();
+    assert_eq!(
+        bits,
+        [
+            (1, f64::NAN.to_bits()),
+            (2, f64::INFINITY.to_bits()),
+            (3, f64::NEG_INFINITY.to_bits()),
+            (4, (-0.0_f64).to_bits()),
+            (5, 1.5_f64.to_bits()),
+            (6, f64::NAN.to_bits()),
+            (7, f64::NAN.to_bits()),
+        ]
+    );
+    assert_eq!(loaded.attribute(), points.attribute());
+    assert_eq!(loaded.observed(), points.observed());
+}
+
+#[test]
+fn random_finite_floats_of_a_standalone_sequence_save_and_load_bit_for_bit() {
+    for_each_seed(property_cases(), |random, _| {
+        let values: Vec<f64> = (0..64).map(|_| finite_float(random)).collect();
+        let points = TimePointSequence::from_events(
+            "reading",
+            (1..)
+                .zip(&values)
+                .map(|(at, value)| TimePointEvent::new(at, *value))
+                .collect(),
+        );
+
+        let loaded: Vec<u64> = round_trip(&points)
+            .iter()
+            .map(|event| event.value().to_bits())
+            .collect();
+        let saved: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
+        assert_eq!(loaded, saved, "values {values:?}");
+    });
+}
+
+#[test]
+fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
+    let document = |value: Json| {
+        json!({
+            "format": 2,
+            "attribute": {"name": "reading"},
+            "events": [{"timestamp": 1, "value": value}]
+        })
+    };
+
+    // A float written as a number without a fraction still reads as a float.
+    let loaded: TimePointSequence<f64> = load(&document(json!(3))).expect("the document loads");
+    assert_eq!(loaded.as_slice(), [TimePointEvent::new(1, 3.0)]);
+
+    for value in ["nan", "inf", "+Infinity", ""] {
+        let message = refusal::<TimePointSequence<f64>>(&document(json!(value)));
+        assert!(
+            message.contains(&format!("unknown float `{value}`")),
+            "{value}: {message}"
+        );
+    }
+    refusal::<TimePointSequence<f64>>(&document(json!(null)));
+
+    // Other types are written and read as `serde` writes and reads them.
+    refusal::<TimePointSequence<i64>>(&document(json!("NaN")));
+    let text: TimePointSequence<String> =
+        load(&document(json!("NaN"))).expect("the document loads");
+    assert_eq!(text.as_slice(), [TimePointEvent::new(1, "NaN".to_owned())]);
+
+    let optional = TimePointSequence::from_events(
+        "reading",
+        vec![
+            TimePointEvent::new(1, Some(f64::NAN)),
+            TimePointEvent::new(2, None),
+            TimePointEvent::new(3, Some(2.5)),
+        ],
+    );
+    let saved = serde_json::to_value(&optional).expect("the sequence serialises");
+    assert_eq!(
+        saved["events"],
+        json!([
+            {"timestamp": 1, "value": null},
+            {"timestamp": 2, "value": null},
+            {"timestamp": 3, "value": 2.5}
+        ])
+    );
+}
+
+#[test]
 fn a_float_written_as_unknown_text_or_null_is_refused() {
     for value in ["nan", "inf", "+Infinity", ""] {
         let message = refusal::<StreamSystem>(&system_of(vec![stream(
@@ -1123,6 +1235,7 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
 
 // ------------------------------------------------------------ processors
 
+#[cfg(feature = "json-schema")]
 fn condition(random: &mut Random) -> Condition<i64> {
     let bound = random.between(0, 4);
     match random.below(7) {
@@ -1142,11 +1255,13 @@ fn condition(random: &mut Random) -> Condition<i64> {
     }
 }
 
+#[cfg(feature = "json-schema")]
 fn pattern(random: &mut Random) -> Pattern {
     let id = if random.chance(1, 2) { "p" } else { "q" };
     Pattern::new(id, condition(random))
 }
 
+#[cfg(feature = "json-schema")]
 fn leaf(random: &mut Random) -> Formula {
     match random.below(6) {
         0 => Formula::state(if random.chance(1, 2) { "s" } else { "t" }),
@@ -1158,6 +1273,7 @@ fn leaf(random: &mut Random) -> Formula {
     }
 }
 
+#[cfg(feature = "json-schema")]
 fn formula(random: &mut Random, depth: u32) -> Formula {
     if depth == 0 || random.chance(1, 3) {
         return leaf(random);

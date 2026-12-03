@@ -185,10 +185,7 @@ impl Orchestration {
                 if derived.contains(id) {
                     continue;
                 }
-                match stream {
-                    Sequence::TimePoint(points) => points.observe(extent),
-                    Sequence::TimeInterval(timeline) => timeline.observe(extent),
-                }
+                stream.observe(extent);
             }
             Ok(())
         })

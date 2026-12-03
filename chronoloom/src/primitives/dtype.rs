@@ -10,7 +10,8 @@ use core::fmt;
 /// value type can be compared, printed and stored without naming a type
 /// parameter. Each [`PointValue`] type has its dtype as
 /// [`PointValue::DTYPE`], [`Value::dtype`] reads the dtype of a value,
-/// [`Sequence::dtype`] and [`AnyPointSequence::dtype`] that of a sequence,
+/// [`Sequence::dtype`] that of a sequence, each point variant of
+/// [`Sequence`] is named after one,
 /// [`Input::Points`] declares the dtype a processor expects, and
 /// [`RecordError::ValueTypeMismatch`] names the dtype a stream holds and the
 /// one it was brought.
@@ -35,7 +36,7 @@ use core::fmt;
 /// More dtypes may be added in a later version, so a `match` on a `DType`
 /// outside the crate needs a wildcard arm.
 ///
-/// [`AnyPointSequence::dtype`]: crate::AnyPointSequence::dtype
+/// [`Sequence`]: crate::Sequence
 /// [`Sequence::dtype`]: crate::Sequence::dtype
 /// [`PointValue`]: crate::PointValue
 /// [`PointValue::DTYPE`]: crate::PointValue::DTYPE

@@ -684,7 +684,7 @@ fn a_saved_system_and_processor_reproduce_a_derived_result() {
     let again = derive(&round_trip(&processor), &world).unwrap();
 
     assert_eq!(again, derived);
-    assert!(matches!(derived, Sequence::TimeInterval(_)));
+    assert!(matches!(derived, Sequence::Interval(_)));
 }
 
 // ------------------------------------------------------------- the README

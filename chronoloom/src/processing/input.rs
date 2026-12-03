@@ -46,28 +46,23 @@ impl Input {
     /// Whether `sequence`, the stream `stream`, is what the input
     /// declares.
     pub(crate) fn check(&self, stream: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
-        let Self::Points(dtype) = self else {
-            return match sequence {
-                Sequence::TimeInterval(_) => Ok(()),
-                Sequence::TimePoint(_) => Err(ProcessError::NotATimeline {
+        match (self, sequence.dtype()) {
+            (Self::Timeline, None) => Ok(()),
+            (Self::Timeline, Some(_)) => Err(ProcessError::NotATimeline {
+                stream: stream.clone(),
+            }),
+            (Self::Points(_), None) => Err(ProcessError::NotPoints {
+                stream: stream.clone(),
+            }),
+            (Self::Points(dtype), Some(held)) if held != *dtype => {
+                Err(ProcessError::ValueTypeMismatch {
                     stream: stream.clone(),
-                }),
-            };
-        };
-        let Sequence::TimePoint(points) = sequence else {
-            return Err(ProcessError::NotPoints {
-                stream: stream.clone(),
-            });
-        };
-        if points.dtype() != *dtype {
-            return Err(ProcessError::ValueTypeMismatch {
-                stream: stream.clone(),
-                expected: value_type_name(points.dtype()),
-                found: value_type_name(*dtype),
-            });
+                    expected: value_type_name(held),
+                    found: value_type_name(*dtype),
+                })
+            }
+            (Self::Points(_), Some(_)) => Ok(()),
         }
-
-        Ok(())
     }
 }
 

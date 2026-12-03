@@ -5,7 +5,7 @@ use core::fmt;
 
 use crate::primitives::Timestamp;
 use crate::sequences::TimePointSequence;
-use crate::sequences::{AnyPointSequence, PointValue};
+use crate::sequences::{PointValue, Sequence};
 use crate::stream_system::StreamId;
 
 /// What a point's value must satisfy, as data over the value type `T`.
@@ -233,11 +233,12 @@ pub(crate) trait ErasedCondition: fmt::Debug + Send + Sync {
     fn write(&self, subject: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result;
     fn value_type_name(&self) -> &'static str;
     /// The timestamp of each point of `points` in order, with whether its value
-    /// matches; `None` when the points carry another value type.
-    fn marks(&self, points: &AnyPointSequence) -> Option<Vec<(Timestamp, bool)>>;
+    /// matches; `None` when `points` is a timeline or its points carry another
+    /// value type.
+    fn marks(&self, points: &Sequence) -> Option<Vec<(Timestamp, bool)>>;
     /// The matching points of `points`, values kept; `None` when the points
     /// carry another value type.
-    fn matching(&self, points: &AnyPointSequence) -> Option<AnyPointSequence>;
+    fn matching(&self, points: &Sequence) -> Option<Sequence>;
 }
 
 impl<T: PointValue + PartialOrd> ErasedCondition for Condition<T> {
@@ -264,11 +265,11 @@ impl<T: PointValue + PartialOrd> ErasedCondition for Condition<T> {
         any::type_name::<T>()
     }
 
-    fn marks(&self, points: &AnyPointSequence) -> Option<Vec<(Timestamp, bool)>> {
+    fn marks(&self, points: &Sequence) -> Option<Vec<(Timestamp, bool)>> {
         marks_with(points, |value| self.matches(value))
     }
 
-    fn matching(&self, points: &AnyPointSequence) -> Option<AnyPointSequence> {
+    fn matching(&self, points: &Sequence) -> Option<Sequence> {
         matching_with(points, |value| self.matches(value))
     }
 }
@@ -276,10 +277,10 @@ impl<T: PointValue + PartialOrd> ErasedCondition for Condition<T> {
 /// The timestamp of each point of `points`, with whether `accepts` holds for
 /// its value; `None` when the points carry another value type than `T`.
 fn marks_with<T: PointValue>(
-    points: &AnyPointSequence,
+    points: &Sequence,
     accepts: impl Fn(&T) -> bool,
 ) -> Option<Vec<(Timestamp, bool)>> {
-    let typed = points.downcast_ref::<T>()?;
+    let typed = points.as_time_point::<T>()?;
 
     Some(
         typed
@@ -292,10 +293,10 @@ fn marks_with<T: PointValue>(
 /// The points of `points` whose value `accepts`, values and extent kept;
 /// `None` when the points carry another value type than `T`.
 fn matching_with<T: PointValue>(
-    points: &AnyPointSequence,
+    points: &Sequence,
     accepts: impl Fn(&T) -> bool,
-) -> Option<AnyPointSequence> {
-    let typed = points.downcast_ref::<T>()?;
+) -> Option<Sequence> {
+    let typed = points.as_time_point::<T>()?;
     let events = typed
         .iter()
         .filter(|event| accepts(event.value()))
@@ -314,8 +315,8 @@ fn matching_with<T: PointValue>(
 /// The condition is over the value type of the stream it reads, and each
 /// pattern is typed by its own stream: a formula may read `f64` samples
 /// through one pattern and `String` events through another. The value type is
-/// erased inside the pattern, the way [`AnyPointSequence`] erases a point
-/// sequence's, and checked against the stream when the formula is evaluated,
+/// erased inside the pattern, as the dtype of a [`Sequence`] is known only
+/// at run time, and checked against the stream when the formula is evaluated,
 /// where a mismatch is [`ProcessError::ValueTypeMismatch`], never a silent
 /// "no match". A pattern keeps `Debug`, `Clone` and `PartialEq` (patterns over
 /// different value types are never equal), and [`Display`] writes the

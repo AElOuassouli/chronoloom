@@ -22,8 +22,8 @@ impl State {
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         match inputs.get(self.stream.as_str()) {
-            Some(Sequence::TimeInterval(timeline)) => Ok(timeline.clone()),
-            Some(Sequence::TimePoint(_)) => Err(ProcessError::NotATimeline {
+            Some(Sequence::Interval(timeline)) => Ok(timeline.clone()),
+            Some(_) => Err(ProcessError::NotATimeline {
                 stream: self.stream.clone(),
             }),
             None => Err(ProcessError::UnknownStream {

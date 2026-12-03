@@ -108,8 +108,8 @@
 - `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`),
   in module `primitives`, in `sequences`, in `processing` and at the crate
   root, the same type: what `Input::Points` declares, `PointValue::DTYPE` for
-  a value type, `Value::dtype()` for a value, and `AnyPointSequence::dtype()`
-  and `Sequence::dtype()` (`None` for a timeline) for a sequence. `DType` is
+  a value type, `Value::dtype()` for a value, and `Sequence::dtype()` (`None`
+  for a timeline) for a sequence. `DType` is
   `#[non_exhaustive]`, so more dtypes can be added without a breaking change.
   `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
   types as `DType`s rather than type names, and its message prints them
@@ -127,7 +127,7 @@
   `TimePointEvent` (its instant for both), `TimeIntervalEvent` and `Event`.
 - `Value`, `ValueTypeError`, `Event` and `Temporal` are in `primitives` and at
   the crate root.
-- `Sequence` and `AnyPointSequence` live in module `sequences`, and
+- `Sequence` lives in module `sequences`, and
   `PointValue` in `primitives` and `sequences`; they are still at the crate
   root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
@@ -191,6 +191,11 @@
 
 ## Removed
 
+- `AnyPointSequence`: `Sequence` is one flat enum, with a variant per dtype
+  (`Bool`, `Integer`, `Float`, `Text`, each holding a `TimePointSequence` of
+  its value type) and `Interval` for a timeline, in place of `TimePoint` and
+  `TimeInterval`. `Sequence::into_time_point::<T>()` replaces
+  `AnyPointSequence::downcast`. Saved documents are unchanged.
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
   a `StreamSystem` holds, records into and reads the streams. `RecordError`
   stays at the crate root and is also in `stream_system`.
@@ -204,11 +209,9 @@
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.
 - Reading points back as a type that is not a `PointValue`:
-  `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
-  `downcast` of `AnyPointSequence` are bounded by `PointValue`,
+  `StreamSystem::points`, `Sequence::as_time_point` and
+  `Sequence::into_time_point` are bounded by `PointValue`,
   so a wrong type is a compile error rather than `None`.
-- `AnyPointSequence::value_type_name()`: `dtype()` names the value type as
-  data.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

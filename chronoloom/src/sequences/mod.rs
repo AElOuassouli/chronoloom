@@ -63,17 +63,16 @@
 //!
 //! # In a stream system
 //!
-//! A [`StreamSystem`] holds each stream as a [`Sequence`] of either shape.
-//! Point sequences of different value types sit side by side because their
-//! value type is hidden behind [`AnyPointSequence`], and it is limited to the
-//! [`PointValue`] types: `bool`, `i64`, `f64` and `String`. [`DType`], from
+//! A [`StreamSystem`] holds each stream as a [`Sequence`]: a timeline, or a
+//! point sequence of one of the [`PointValue`] types, `bool`, `i64`, `f64` and
+//! `String`, each its own variant, so point sequences of different value
+//! types sit side by side. [`DType`], from
 //! [`primitives`], is the data form of those types, for declaring,
 //! comparing and storing one without a type parameter.
 //!
 //! [`primitives`]: crate::primitives
 //! [`StreamSystem`]: crate::StreamSystem
 
-mod any_point_sequence;
 pub mod attribute;
 mod dtypes;
 pub mod extent;
@@ -84,13 +83,11 @@ mod sequence_slice;
 pub mod time_point;
 
 pub use crate::primitives::{DType, PointValue};
-pub use any_point_sequence::AnyPointSequence;
 pub use attribute::{Attribute, SetOperation};
-pub(crate) use dtypes::{
-    dtyped_enum, dtyped_enum_with, dtypes, match_dtype, match_dtype_with, Holds,
-};
+pub(crate) use dtypes::{dtyped_enum_with, dtypes, match_dtype_with, Holds};
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
 pub(crate) use pending_points::PendingPoints;
+pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

@@ -1,9 +1,9 @@
 //! The dtypes a point may carry, listed once, and the moves of typed points
 //! in and out of the enums that hold points of any dtype.
 //!
-//! Every type that holds points of any dtype (a point sequence of a system,
-//! the points an update waits to record) is an enum with one variant per
-//! dtype, named after its [`DType`](super::DType) variant. The enums, their
+//! Every type that holds points of any dtype (a sequence of a system, the
+//! points an update waits to record) is an enum with one variant per dtype,
+//! named after its [`DType`](super::DType) variant. The enums, their
 //! `dtype`, [`Holds`] and every match over a dtype are written from the list
 //! in [`dtypes`], so a new dtype is a `DType` variant, a
 //! [`PointValue`](super::PointValue) impl and one line there, and every
@@ -12,8 +12,7 @@
 use core::any::Any;
 
 use crate::primitives::{PointValue, TimePointEvent};
-use crate::sequences::any_point_sequence::Points;
-use crate::sequences::{PendingPoints, TimePointSequence};
+use crate::sequences::{PendingPoints, Sequence, TimePointSequence};
 
 /// Call `$callback! { [arguments] Variant(type), … }` with every dtype:
 /// its [`DType`](super::DType) variant and its value type. The one list of dtypes.
@@ -56,7 +55,7 @@ macro_rules! dtyped_enum_with {
 }
 
 /// Declare an enum with one variant per dtype, each holding `$holder<type>`:
-/// `dtyped_enum!(#[derive(Clone)] Points, TimePointSequence)`.
+/// `dtyped_enum!(#[derive(Debug)] PendingPoints, Events)`.
 macro_rules! dtyped_enum {
     ($(#[$meta:meta])* $name:ident, $holder:ident) => {
         $crate::sequences::dtypes!(
@@ -77,7 +76,7 @@ macro_rules! match_dtype_with {
 
 /// Run `$body` on the typed content of `$value`, an enum declared with
 /// [`dtyped_enum`], whatever its dtype:
-/// `match_dtype!(Points, &self.0, typed => typed.len())`. `$body` is
+/// `match_dtype!(PendingPoints, self, events => events.len())`. `$body` is
 /// compiled once per dtype, so it may call generic code over
 /// [`PointValue`](super::PointValue).
 macro_rules! match_dtype {
@@ -91,21 +90,27 @@ macro_rules! match_dtype {
 
 pub(crate) use {dtyped_enum, dtyped_enum_with, dtypes, match_dtype, match_dtype_with};
 
-/// Moves typed points in and out of the enums that hold points of any dtype.
+/// Moves typed points in and out of [`Sequence`] and [`PendingPoints`].
 ///
 /// Implemented for every [`PointValue`], so generic code over `PointValue`
 /// calls it without naming it in a bound. `PointValue` is sealed to the
 /// listed dtypes, so a value type always finds its variant: the variant is
 /// recognised by its type, through [`Any`].
 pub(crate) trait Holds: PointValue {
-    /// The sequence, as points of its dtype.
-    fn into_points(sequence: TimePointSequence<Self>) -> Points;
-    /// The sequence, if `points` are of this dtype.
-    fn points_ref(points: &Points) -> Option<&TimePointSequence<Self>>;
-    /// The sequence to record into, if `points` are of this dtype.
-    fn points_mut(points: &mut Points) -> Option<&mut TimePointSequence<Self>>;
-    /// The sequence, or `points` back when they are of another dtype.
-    fn from_points(points: Points) -> Result<TimePointSequence<Self>, Points>;
+    /// The point sequence, as the variant of its dtype.
+    fn into_sequence(sequence: TimePointSequence<Self>) -> Sequence;
+    /// The point sequence, if `sequence` holds points of this dtype.
+    fn sequence_ref(sequence: &Sequence) -> Option<&TimePointSequence<Self>>;
+    /// The point sequence to record into, if `sequence` holds points of this
+    /// dtype.
+    fn sequence_mut(sequence: &mut Sequence) -> Option<&mut TimePointSequence<Self>>;
+    /// The point sequence, or `sequence` back when it holds no points of this
+    /// dtype.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the error is the sequence given back unchanged, as `Sequence::into_time_point` gives it"
+    )]
+    fn from_sequence(sequence: Sequence) -> Result<TimePointSequence<Self>, Sequence>;
     /// The events, as pending points of their dtype.
     fn into_pending(events: Vec<TimePointEvent<Self>>) -> PendingPoints;
 }
@@ -136,10 +141,10 @@ fn cast_mut<A: 'static, B: 'static>(value: &mut A) -> Option<&mut B> {
 macro_rules! holds_with {
     ([] $($variant:ident($value:ty),)*) => {
         impl<T: PointValue> Holds for T {
-            fn into_points(sequence: TimePointSequence<T>) -> Points {
+            fn into_sequence(sequence: TimePointSequence<T>) -> Sequence {
                 $(
                     let sequence = match cast::<_, TimePointSequence<$value>>(sequence) {
-                        Ok(typed) => return Points::$variant(typed),
+                        Ok(typed) => return Sequence::$variant(typed),
                         Err(other) => other,
                     };
                 )*
@@ -147,21 +152,24 @@ macro_rules! holds_with {
                 unreachable!("every `PointValue` is a listed dtype")
             }
 
-            fn points_ref(points: &Points) -> Option<&TimePointSequence<T>> {
-                match points {
-                    $(Points::$variant(typed) => cast_ref(typed),)*
+            fn sequence_ref(sequence: &Sequence) -> Option<&TimePointSequence<T>> {
+                match sequence {
+                    $(Sequence::$variant(typed) => cast_ref(typed),)*
+                    Sequence::Interval(_) => None,
                 }
             }
 
-            fn points_mut(points: &mut Points) -> Option<&mut TimePointSequence<T>> {
-                match points {
-                    $(Points::$variant(typed) => cast_mut(typed),)*
+            fn sequence_mut(sequence: &mut Sequence) -> Option<&mut TimePointSequence<T>> {
+                match sequence {
+                    $(Sequence::$variant(typed) => cast_mut(typed),)*
+                    Sequence::Interval(_) => None,
                 }
             }
 
-            fn from_points(points: Points) -> Result<TimePointSequence<T>, Points> {
-                match points {
-                    $(Points::$variant(typed) => cast(typed).map_err(Points::$variant),)*
+            fn from_sequence(sequence: Sequence) -> Result<TimePointSequence<T>, Sequence> {
+                match sequence {
+                    $(Sequence::$variant(typed) => cast(typed).map_err(Sequence::$variant),)*
+                    Sequence::Interval(timeline) => Err(Sequence::Interval(timeline)),
                 }
             }
 

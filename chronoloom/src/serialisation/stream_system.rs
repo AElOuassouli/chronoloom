@@ -3,9 +3,9 @@
 use core::fmt;
 use std::collections::BTreeSet;
 
-use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::sequences::{AnyPointSequence, DType, PointValue, Sequence};
+use crate::sequences::Sequence;
 use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
@@ -30,10 +30,16 @@ macro_rules! sequence_ref_with {
         }
 
         impl<'a> SequenceRef<'a> {
-            /// The points, tagged with their dtype.
-            fn points(points: &'a AnyPointSequence) -> Self {
-                match points.dtype() {
-                    $(DType::$variant => Self::$variant(typed_body(points)),)*
+            /// The sequence, tagged with the dtype of its points or as a
+            /// timeline.
+            pub(super) fn of(sequence: &'a Sequence) -> Self {
+                match sequence {
+                    $(Sequence::$variant(points) => {
+                        Self::$variant(PointsBodyRef::in_document_form(points))
+                    })*
+                    Sequence::Interval(timeline) => {
+                        Self::Intervals(IntervalsBodyRef::new(timeline))
+                    }
                 }
             }
         }
@@ -41,30 +47,6 @@ macro_rules! sequence_ref_with {
 }
 
 crate::sequences::dtypes!(sequence_ref_with,);
-
-impl<'a> SequenceRef<'a> {
-    pub(super) fn of(id: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
-        let Sequence::TimePoint(points) = sequence else {
-            return sequence
-                .as_time_interval()
-                .map(|timeline| Self::Intervals(IntervalsBodyRef::new(timeline)))
-                .ok_or_else(|| stream_error(id, "holds neither shape of sequence"));
-        };
-
-        Ok(Self::points(points))
-    }
-}
-
-/// The body of `points`, whose dtype is the dtype of `T`.
-fn typed_body<T: PointValue>(
-    points: &AnyPointSequence,
-) -> PointsBodyRef<'_, DocumentEvents<'_, T>> {
-    PointsBodyRef::in_document_form(
-        points
-            .downcast_ref()
-            .expect("the dtype of the points names their value type"),
-    )
-}
 
 #[derive(Serialize)]
 #[serde(rename = "Stream")]
@@ -90,14 +72,11 @@ impl Serialize for StreamSystem {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let streams = self
             .streams()
-            .map(|id| {
-                let recorded = self.get(id.as_str()).expect("every stream is held");
-                Ok(StreamRef {
-                    stream: id,
-                    sequence: SequenceRef::of(id, recorded).map_err(ser::Error::custom)?,
-                })
+            .map(|id| StreamRef {
+                stream: id,
+                sequence: SequenceRef::of(self.get(id.as_str()).expect("every stream is held")),
             })
-            .collect::<Result<_, S::Error>>()?;
+            .collect();
 
         Document {
             format: Format,

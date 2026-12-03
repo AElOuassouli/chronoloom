@@ -167,6 +167,5 @@ pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, R
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
-    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem,
-    Update, UpdateError,
+    DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem, Update, UpdateError,
 };

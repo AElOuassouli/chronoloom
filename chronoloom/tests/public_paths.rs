@@ -17,19 +17,17 @@ use chronoloom::sequences::attribute::{Attribute, SetOperation};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::{
-    AnyPointSequence as SequencesAnyPointSequence, DType as SequencesDType,
-    PointValue as SequencesPointValue, Sequence as SequencesSequence,
+    DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
 };
 use chronoloom::stream_system::{
-    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
+    DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
 };
 use chronoloom::{
-    AnyPointSequence as RootAnyPointSequence, Attribute as RootAttribute,
-    IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
-    Sequence as RootSequence, SetOperation as RootSetOperation, StreamId as RootStreamId,
-    TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
-    TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
-    Timestamp as RootTimestamp,
+    Attribute as RootAttribute, IntervalError as RootError, PointValue as RootPointValue,
+    RecordError as RootRecordError, Sequence as RootSequence, SetOperation as RootSetOperation,
+    StreamId as RootStreamId, TimeIntervalEvent as RootIntervalEvent,
+    TimeIntervalSequence as RootIntervalSequence, TimePointEvent as RootPointEvent,
+    TimePointSequence as RootPointSequence, Timestamp as RootTimestamp,
 };
 use chronoloom::{
     Condition as RootCondition, DType as RootDType, DatasetMode as RootDatasetMode,
@@ -74,14 +72,6 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
         back_to_sequences::<T>();
     }
 
-    same(
-        core::marker::PhantomData::<SequencesAnyPointSequence>,
-        core::marker::PhantomData::<AnyPointSequence>,
-    );
-    same(
-        core::marker::PhantomData::<SequencesAnyPointSequence>,
-        core::marker::PhantomData::<RootAnyPointSequence>,
-    );
     same(
         core::marker::PhantomData::<SequencesSequence>,
         core::marker::PhantomData::<Sequence>,

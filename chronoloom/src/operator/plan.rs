@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::processing::{Events, Formula, ProcessError, Recipe};
+use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::sequences::{AnyPointSequence, Sequence};
 use crate::stream_system::StreamId;
 
 use super::and::And;
@@ -66,7 +66,7 @@ impl RecipePlan {
     ) -> Result<Sequence, ProcessError> {
         match self {
             Self::Timeline(plan) => plan.batch(inputs).map(Sequence::from),
-            Self::Points(plan) => plan.batch(inputs).map(Sequence::from),
+            Self::Points(plan) => plan.batch(inputs),
         }
     }
 }
@@ -117,16 +117,13 @@ impl PointsPlan {
     pub(crate) fn batch(
         &self,
         inputs: &BTreeMap<StreamId, Sequence>,
-    ) -> Result<AnyPointSequence, ProcessError> {
+    ) -> Result<Sequence, ProcessError> {
         self.root.batch(inputs)
     }
 }
 
 impl PointsNode {
-    fn batch(
-        &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
-    ) -> Result<AnyPointSequence, ProcessError> {
+    fn batch(&self, inputs: &BTreeMap<StreamId, Sequence>) -> Result<Sequence, ProcessError> {
         match self {
             Self::Matching(operator) => operator.batch(inputs),
             Self::Changes(operator) => operator.batch(inputs),

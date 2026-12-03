@@ -4,8 +4,8 @@ use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
 use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence};
-use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
+use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamId};
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -356,7 +356,7 @@ fn recording_the_wrong_value_type_is_refused() {
 }
 
 /// An empty stream of each dtype, with the dtype, by name.
-fn one_stream_of_each_dtype() -> [(DType, AnyPointSequence); 4] {
+fn one_stream_of_each_dtype() -> [(DType, Sequence); 4] {
     [
         (
             DType::Bool,
@@ -603,10 +603,25 @@ fn a_clone_is_equal_and_independent() -> Result<(), UpdateError> {
 }
 
 #[test]
-fn an_erased_sequence_knows_its_dtype() {
+fn each_dtype_gets_the_variant_named_after_it() {
     for (dtype, stream) in one_stream_of_each_dtype() {
-        assert_eq!(stream.dtype(), dtype);
+        let variant = match &stream {
+            Sequence::Bool(_) => DType::Bool,
+            Sequence::Integer(_) => DType::Integer,
+            Sequence::Float(_) => DType::Float,
+            Sequence::Text(_) => DType::Text,
+            other => unreachable!("{other:?} is no point sequence"),
+        };
+        assert_eq!(variant, dtype);
     }
+    assert!(matches!(
+        Sequence::from(TimeIntervalSequence::new("up")),
+        Sequence::Interval(_)
+    ));
+}
+
+#[test]
+fn a_point_value_type_names_its_dtype() {
     assert_eq!(<bool as PointValue>::DTYPE, DType::Bool);
     assert_eq!(<i64 as PointValue>::DTYPE, DType::Integer);
     assert_eq!(<f64 as PointValue>::DTYPE, DType::Float);
@@ -616,7 +631,7 @@ fn an_erased_sequence_knows_its_dtype() {
 #[test]
 fn a_sequence_knows_the_dtype_of_its_points_and_a_timeline_has_none() {
     for (dtype, stream) in one_stream_of_each_dtype() {
-        assert_eq!(Sequence::from(stream).dtype(), Some(dtype));
+        assert_eq!(stream.dtype(), Some(dtype));
     }
     assert_eq!(
         Sequence::from(TimeIntervalSequence::new("up")).dtype(),
@@ -629,42 +644,61 @@ fn a_sequence_knows_the_dtype_of_its_points_and_a_timeline_has_none() {
 }
 
 #[test]
-fn erased_sequences_of_different_dtypes_are_never_equal_even_empty() {
+fn sequences_of_different_variants_are_never_equal_even_empty() {
+    let timeline = || Sequence::from(TimeIntervalSequence::new("reading"));
     for (left_dtype, left) in one_stream_of_each_dtype() {
         for (right_dtype, right) in one_stream_of_each_dtype() {
             assert_eq!(left == right, left_dtype == right_dtype);
         }
+        assert!(left.is_empty());
+        assert_ne!(left, timeline());
+        assert_ne!(timeline(), left);
     }
+    assert_eq!(timeline(), timeline());
 }
 
 #[test]
-fn an_erased_sequence_prints_as_the_typed_sequence() {
-    let typed = points("reading", [(10, 1.0_f64), (20, 2.0)]);
-    let text = points("log", [(10, String::from("boot"))]);
+fn reading_points_of_the_wrong_type_gives_nothing() {
+    let readings = Sequence::from(points("reading", [(10, 1.0_f64)]));
+    assert!(readings.as_time_point::<bool>().is_none());
+    assert!(readings.as_time_point::<i64>().is_none());
+    assert!(readings.as_time_point::<String>().is_none());
+    assert_eq!(
+        readings.as_time_point::<f64>(),
+        Some(&points("reading", [(10, 1.0_f64)]))
+    );
 
-    assert_eq!(
-        format!("{:?}", AnyPointSequence::from(typed.clone())),
-        format!("{typed:?}")
-    );
-    assert_eq!(
-        format!("{:#?}", AnyPointSequence::from(text.clone())),
-        format!("{text:#?}")
-    );
+    let timeline = Sequence::from(TimeIntervalSequence::new("up"));
+    assert!(timeline.as_time_point::<bool>().is_none());
+    assert!(timeline.as_time_point::<i64>().is_none());
+    assert!(timeline.as_time_point::<f64>().is_none());
+    assert!(timeline.as_time_point::<String>().is_none());
 }
 
 #[test]
-fn an_erased_sequence_downcasts_back_or_returns_itself() {
-    let erased = AnyPointSequence::from(points("reading", [(10, 1.0_f64)]));
-    assert_eq!(erased.label(), "reading");
-    assert_eq!(erased.len(), 1);
-    assert!(!erased.is_empty());
+fn a_sequence_moves_back_into_its_points_or_returns_itself() {
+    let sequence = Sequence::from(points("reading", [(10, 1.0_f64)]));
+    assert_eq!(sequence.label(), "reading");
+    assert_eq!(sequence.len(), 1);
+    assert!(!sequence.is_empty());
 
-    let erased = erased
-        .downcast::<i64>()
+    let sequence = sequence
+        .into_time_point::<i64>()
         .expect_err("the values are f64, not i64");
-    let typed = erased.downcast::<f64>().expect("the values are f64");
-
+    let sequence = sequence
+        .into_time_point::<String>()
+        .expect_err("the values are f64, not String");
+    assert_eq!(sequence, Sequence::from(points("reading", [(10, 1.0_f64)])));
+    let typed = sequence
+        .into_time_point::<f64>()
+        .expect("the values are f64");
     assert_eq!(typed, points("reading", [(10, 1.0_f64)]));
+
+    let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+    let timeline = Sequence::from(up.clone())
+        .into_time_point::<bool>()
+        .expect_err("a timeline holds no points");
+    assert_eq!(timeline, Sequence::from(up));
 }
 
 #[test]

@@ -10,7 +10,7 @@ pub(crate) mod streams;
 mod system;
 pub(crate) mod update;
 
-pub use crate::sequences::{AnyPointSequence, PointValue, Sequence};
+pub use crate::sequences::{PointValue, Sequence};
 pub use errors::UpdateError;
 pub use mode::DatasetMode;
 pub use record_error::RecordError;

@@ -640,7 +640,7 @@ one subject over a stretch of time. Each piece answers one question.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
-  `Sequence::dtype` and `AnyPointSequence::dtype` name it as a `DType` (a
+  `Sequence` has one variant per `DType`, and `Sequence::dtype` names it (a
   timeline has none), and `PointValue::DTYPE` does for a type.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.

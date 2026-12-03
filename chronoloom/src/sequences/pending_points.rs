@@ -2,8 +2,8 @@
 
 use crate::primitives::TimePointEvent;
 
-use super::any_point_sequence::AnyPointSequence;
 use super::dtypes::{dtyped_enum, match_dtype};
+use super::sequence::Sequence;
 use crate::primitives::PointValue;
 
 /// The events of one dtype, in push order.
@@ -23,8 +23,8 @@ impl PendingPoints {
     }
 
     /// Whether `target` is a point sequence these events can be recorded into.
-    pub(crate) fn fits(&self, target: &AnyPointSequence) -> bool {
-        self.dtype() == target.dtype()
+    pub(crate) fn fits(&self, target: &Sequence) -> bool {
+        target.dtype() == Some(self.dtype())
     }
 
     /// Move the events into `target`.
@@ -32,14 +32,14 @@ impl PendingPoints {
     /// # Panics
     ///
     /// If `target` does not [fit](PendingPoints::fits). Callers check first.
-    pub(crate) fn record_into(self, target: &mut AnyPointSequence) {
+    pub(crate) fn record_into(self, target: &mut Sequence) {
         match_dtype!(PendingPoints, self, events => record(events, target));
     }
 }
 
-fn record<T: PointValue>(events: Vec<TimePointEvent<T>>, target: &mut AnyPointSequence) {
+fn record<T: PointValue>(events: Vec<TimePointEvent<T>>, target: &mut Sequence) {
     target
-        .downcast_mut::<T>()
+        .as_time_point_mut::<T>()
         .expect("the value type is checked before anything is recorded")
         .extend(events);
 }

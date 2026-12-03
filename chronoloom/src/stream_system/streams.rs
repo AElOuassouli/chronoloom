@@ -65,13 +65,13 @@ pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
     }
 
     for (id, events) in points {
-        let Some(Sequence::TimePoint(sequence)) = streams.get_mut(id.as_str()) else {
+        let Some(sequence) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
         events.record_into(sequence);
     }
     for (id, inputs) in timelines {
-        let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(id.as_str()) else {
+        let Some(Sequence::Interval(timeline)) = streams.get_mut(id.as_str()) else {
             unreachable!("every push was checked against its sequence above");
         };
         timeline.add_inputs(inputs);
@@ -101,10 +101,7 @@ pub(crate) fn relabel(
 /// the data outside it.
 pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
     for stream in streams.values_mut() {
-        match stream {
-            Sequence::TimePoint(points) => points.observe(extent),
-            Sequence::TimeInterval(timeline) => timeline.observe(extent),
-        }
+        stream.observe(extent);
     }
 }
 
@@ -120,19 +117,19 @@ pub(super) fn slice(streams: &Streams, bounds: (Bound<Timestamp>, Bound<Timestam
 fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordError> {
     let stream = streams.get(id).ok_or_else(|| unknown(id))?;
 
-    match (stream, pending) {
-        (Sequence::TimePoint(points), Pending::Points(events)) => {
-            if events.fits(points) {
+    match (stream.dtype(), pending) {
+        (Some(expected), Pending::Points(events)) => {
+            if events.fits(stream) {
                 Ok(())
             } else {
                 Err(RecordError::ValueTypeMismatch {
                     stream: id.to_owned(),
-                    expected: points.dtype(),
+                    expected,
                     found: events.dtype(),
                 })
             }
         }
-        (Sequence::TimeInterval(_), Pending::Timeline(_)) => Ok(()),
+        (None, Pending::Timeline(_)) => Ok(()),
         _ => Err(RecordError::ShapeMismatch {
             stream: id.to_owned(),
         }),

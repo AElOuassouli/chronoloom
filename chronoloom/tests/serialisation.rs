@@ -830,7 +830,10 @@ fn a_float_written_as_unknown_text_or_null_is_refused() {
         )
     };
     let message = refusal::<Processor>(&pattern(json!("Inf")));
-    assert!(message.contains("unknown float `Inf`"), "{message}");
+    assert!(
+        message.contains("unknown float `Inf`") && message.contains("`temperature`"),
+        "{message}"
+    );
     refusal::<Processor>(&pattern(json!(null)));
 
     // An integer constant reads as a float.
@@ -915,15 +918,22 @@ fn a_stream_or_pattern_without_a_text_tag_is_refused() {
         processor_of("a", json!({"state": {"occurs": base}}))
     };
     let message = refusal::<Processor>(&pattern(None));
-    assert!(message.contains("missing field `type`"), "{message}");
+    assert!(
+        message.contains("`k`") && message.contains("missing field `type`"),
+        "{message}"
+    );
     for tag in not_text_tags() {
         let message = refusal::<Processor>(&pattern(Some(tag.clone())));
         assert!(
-            message.contains("`type`") && message.contains("text"),
+            message.contains("`k`") && message.contains("`type`") && message.contains("text"),
             "{tag}: {message}"
         );
-        let message = refusal::<Pattern>(&json!({"stream": "k", "type": tag, "condition": "any"}));
-        assert!(message.contains("`type`"), "{tag}: {message}");
+        // The stream is named wherever it comes in the pattern.
+        let message = refusal::<Pattern>(&json!({"type": tag, "condition": "any", "stream": "k"}));
+        assert!(
+            message.contains("`k`") && message.contains("`type`") && message.contains("text"),
+            "{tag}: {message}"
+        );
     }
 }
 
@@ -1424,10 +1434,28 @@ fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
     let unknown = refusal::<Processor>(&pattern(json!({"type": "decimal"})));
     assert!(
         unknown.contains("`k`")
+            && unknown.contains("`type`")
             && unknown.contains("unsupported")
             && unknown.contains("`decimal`")
             && unknown.contains("`float`"),
         "{unknown}"
+    );
+    // Of several patterns, the refused one is named, wherever its stream
+    // comes in it.
+    let between = processor_of(
+        "a",
+        json!({"state": {"between": {
+            "start": {"stream": "k", "type": "integer", "condition": "any"},
+            "end": {"type": "decimal", "condition": "any", "stream": "late"}
+        }}}),
+    );
+    let message = refusal::<Processor>(&between);
+    assert!(
+        message.contains("`late`")
+            && !message.contains("`k`")
+            && message.contains("`type`")
+            && message.contains("`decimal`"),
+        "{message}"
     );
     // The Rust names of the value types are not tags: the kinds are.
     for old in ["f64", "i64", "String"] {

@@ -144,8 +144,9 @@
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
   - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
-    `"live"`, with its streams in id order. A stream is its id, under `stream`, and its tagged `sequence`; a pattern
-    and a declared input name the stream they read under `stream` too.
+    `"live"`, with its streams in id order. A stream is its id, under
+    `stream`, and its tagged `sequence`; a pattern and a declared input name
+    the stream they read under `stream` too.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans and extents are normalized, a span that ends

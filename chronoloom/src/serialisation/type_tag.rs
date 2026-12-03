@@ -1,5 +1,5 @@
 //! The `"type"` tag of a stream or a pattern, the name of a [`Kind`]: read as
-//! text only, and read for the error that names it.
+//! text only (UTF-8 bytes included), and read for the error that names it.
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -14,6 +14,10 @@ const TAG: &str = "type";
 
 /// A body tagged by its `"type"` field, read by `T`'s own tagged reading,
 /// with the tag accepted as text only.
+///
+/// Text includes bytes that are valid UTF-8, as `serde`'s derived reading
+/// accepts them, for formats that write strings as bytes: a key or a tag given
+/// so reads as the same text.
 ///
 /// `serde`'s derived reading of a tag also accepts the index of a variant, so
 /// a `"type"` of `0` would read as the first kind. Here each entry goes to `T`
@@ -61,12 +65,22 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for TextTagMap<A> {
         &mut self,
         seed: K,
     ) -> Result<Option<K::Value>, A::Error> {
-        let Some(key) = self.map.next_key::<String>()? else {
+        let Some(key) = self.map.next_key::<Key>()? else {
             return Ok(None);
         };
-        self.tag_next = key == TAG;
-        seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(key))
-            .map(Some)
+        match key {
+            Key::Text(key) => {
+                self.tag_next = key == TAG;
+                seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(key))
+            }
+            // Bytes that are not UTF-8 are not the tag: `T` reads them as it
+            // would.
+            Key::Bytes(key) => {
+                self.tag_next = false;
+                seed.deserialize(value::BytesDeserializer::<A::Error>::new(&key))
+            }
+        }
+        .map(Some)
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, A::Error> {
@@ -82,7 +96,49 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for TextTagMap<A> {
     }
 }
 
-/// The value of a `"type"` field, refused unless it is text.
+/// A key of a tagged body: text, or bytes that are not UTF-8.
+enum Key {
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_identifier(KeyVisitor)
+    }
+}
+
+struct KeyVisitor;
+
+impl de::Visitor<'_> for KeyVisitor {
+    type Value = Key;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a field name")
+    }
+
+    fn visit_str<E: de::Error>(self, key: &str) -> Result<Key, E> {
+        Ok(Key::Text(key.to_owned()))
+    }
+
+    fn visit_string<E: de::Error>(self, key: String) -> Result<Key, E> {
+        Ok(Key::Text(key))
+    }
+
+    fn visit_bytes<E: de::Error>(self, key: &[u8]) -> Result<Key, E> {
+        self.visit_byte_buf(key.to_owned())
+    }
+
+    fn visit_byte_buf<E: de::Error>(self, key: Vec<u8>) -> Result<Key, E> {
+        Ok(match String::from_utf8(key) {
+            Ok(key) => Key::Text(key),
+            Err(error) => Key::Bytes(error.into_bytes()),
+        })
+    }
+}
+
+/// The value of a `"type"` field, refused unless it is text: a string, or
+/// bytes that are valid UTF-8.
 struct TextTag(String);
 
 impl<'de> Deserialize<'de> for TextTag {
@@ -106,6 +162,20 @@ impl de::Visitor<'_> for TextTagVisitor {
 
     fn visit_string<E: de::Error>(self, name: String) -> Result<TextTag, E> {
         Ok(TextTag(name))
+    }
+
+    fn visit_bytes<E: de::Error>(self, name: &[u8]) -> Result<TextTag, E> {
+        match core::str::from_utf8(name) {
+            Ok(name) => self.visit_str(name),
+            Err(_) => Err(de::Error::invalid_type(de::Unexpected::Bytes(name), &self)),
+        }
+    }
+
+    fn visit_byte_buf<E: de::Error>(self, name: Vec<u8>) -> Result<TextTag, E> {
+        match String::from_utf8(name) {
+            Ok(name) => self.visit_string(name),
+            Err(error) => self.visit_bytes(error.as_bytes()),
+        }
     }
 }
 

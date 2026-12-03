@@ -814,7 +814,9 @@ the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
 value types a system accepts, so loading a document with another tag is an
 error naming the tag and the stream id. A tag is read as text only: a number
 (which `serde` would otherwise read as the index of a tag), or any other value
-that is not text, is an error naming the `type` field.
+that is not text, is an error naming the `type` field and the stream id. A tag
+or a key given as bytes that are valid UTF-8, as some formats write strings,
+reads as the same text.
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and

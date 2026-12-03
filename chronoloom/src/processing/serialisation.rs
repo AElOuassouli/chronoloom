@@ -106,25 +106,44 @@ struct PatternBody {
     // The condition reads the tag without taking it, so it comes first; it
     // refuses a tag that is not text, naming the field.
     #[serde(flatten)]
-    condition: TextTagged<ConditionBody>,
+    condition: Captured<TextTagged<ConditionBody>>,
     #[serde(flatten)]
-    tag: TypeTag,
+    tag: Captured<TypeTag>,
+}
+
+/// A value read, or the message of the error that refused it, so that the
+/// error can name the pattern's stream, which the document may give after the
+/// value.
+struct Captured<T>(Result<T, String>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Captured<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self(
+            T::deserialize(deserializer).map_err(|error| error.to_string()),
+        ))
+    }
 }
 
 impl<'de> Deserialize<'de> for Pattern {
     /// # Errors
     ///
-    /// Refuses a value type outside the closed set, naming its tag.
+    /// Refuses a value type outside the closed set, naming its tag, and a
+    /// condition or a tag that is refused, naming the stream.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let PatternBody {
             stream,
-            condition: TextTagged(condition),
-            tag,
+            condition: Captured(condition),
+            tag: Captured(tag),
         } = PatternBody::deserialize(deserializer)?;
 
+        let named = |stream: &StreamId, problem: String| {
+            de::Error::custom(format_args!("the pattern on `{stream}`: {problem}"))
+        };
+        let TextTagged(condition) = condition.map_err(|error| named(&stream, error))?;
+        let tag = tag.map_err(|error| named(&stream, error))?;
         condition.into_pattern(stream).map_err(|stream| {
             de::Error::custom(format_args!(
-                "the pattern on `{stream}` reads an unsupported value type: {}",
+                "the pattern on `{stream}` reads an unsupported value type, its field `type`: {}",
                 tag.unknown_kind()
             ))
         })

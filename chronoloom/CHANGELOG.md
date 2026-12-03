@@ -144,8 +144,9 @@
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
   - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
-    `"live"`, with its streams in id order. A stream is its id, under `stream`, and its tagged `sequence`; a pattern
-    and a declared input name the stream they read under `stream` too.
+    `"live"`, with its streams in id order. A stream is its id, under
+    `stream`, and its tagged `sequence`; a pattern and a declared input name
+    the stream they read under `stream` too.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans and extents are normalized, a span that ends
@@ -155,7 +156,9 @@
     processor are tagged with the `Kind` of their values, as a `Kind` is saved
     (`bool`, `integer`, `float` or `text`), the same names a declared input
     uses; any other tag is an error naming the tag and the stream id, and a
-    tag that is not text, a number included, an error naming the `type` field.
+    tag that is not text, a number included, an error naming the `type` field
+    and the stream id. A tag or a key given as UTF-8 bytes, as some formats
+    write strings, reads as the same text.
     A system is saved without processors, and a `processors` field in a system
     document is ignored on load. A float is a JSON number when finite, and a NaN,
     `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the

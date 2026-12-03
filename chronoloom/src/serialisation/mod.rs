@@ -114,9 +114,11 @@
 //! every pattern of a processor has one of them. A document with another tag
 //! is an error naming the tag, the kinds the format reads, and the stream; a
 //! tag that is not text, a number included, is an error naming the `type`
-//! field. A timeline stream is tagged `"intervals"`. A sequence that is a
-//! document on its own is typed by the caller, `TimePointSequence<T>` for any
-//! serialisable `T` that borrows nothing (`T: 'static`), and carries no tag.
+//! field and the stream. A tag or a key given as bytes that are valid UTF-8, as
+//! some formats write strings, reads as the same text. A timeline stream is
+//! tagged `"intervals"`. A sequence that is a document on its own is typed by
+//! the caller, `TimePointSequence<T>` for any serialisable `T` that borrows
+//! nothing (`T: 'static`), and carries no tag.
 //! Its values are written as `serde` writes `T`, but for an `f64`, written and
 //! read as in a system, a NaN or an infinity as text. A float nested in another
 //! `T`, such as an `Option<f64>`, is written as `serde` writes it, which

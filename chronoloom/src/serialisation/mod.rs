@@ -111,7 +111,9 @@
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another
-//! tag is an error naming the tag, the kinds the format reads, and the stream.
+//! tag is an error naming the tag, the kinds the format reads, and the stream;
+//! a tag that is not text, a number included, is an error naming the `type`
+//! field.
 //! A timeline stream is tagged `"intervals"`. A sequence that is a document on
 //! its own is typed by the caller, `TimePointSequence<T>` for any serialisable
 //! `T`, and carries no tag: its values are written as `serde` writes `T`, so
@@ -222,7 +224,7 @@ mod type_tag;
 pub(crate) use point_values::{DocumentValue, DocumentValueRef};
 #[cfg(feature = "json-schema")]
 pub use schema::processor_json_schema;
-pub(crate) use type_tag::{supported_value_types, TypeTag};
+pub(crate) use type_tag::{supported_value_types, TextTagged, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.

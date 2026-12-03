@@ -10,7 +10,7 @@ mod validator;
 use serde_json::{json, Value as Json};
 
 use chronoloom::serialisation::processor_json_schema;
-use chronoloom::{Condition, Formula, Input, Kind, Pattern, Processor};
+use chronoloom::{Condition, DType, Formula, Input, Pattern, Processor};
 
 const FIXTURE: &str = "tests/fixtures/processor.schema.json";
 
@@ -71,13 +71,13 @@ fn written(processor: &Processor) -> Json {
 fn the_schema_accepts_a_document_with_declared_inputs() {
     let presence = Processor::new("presence", "presence", Formula::state("timeline"))
         .with_input("timeline", Input::Timeline)
-        .with_input("log", Input::Points(Kind::Text));
+        .with_input("log", Input::Points(DType::Text));
     let busy = Processor::new(
         "busy",
         "busy",
         Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
     )
-    .with_input("floats", Input::Points(Kind::Float));
+    .with_input("floats", Input::Points(DType::Float));
 
     for processor in [presence, busy] {
         let document = written(&processor);

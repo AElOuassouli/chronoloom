@@ -82,16 +82,16 @@
 //!
 //! Point sequences of a system and the patterns of a processor are generic over
 //! a value type that the document cannot name by itself, so it is tagged with a
-//! `"type"`: the [`Kind`] of the values, written as a `Kind` is saved, so a
+//! `"type"`: the [`DType`] of the values, written as a `DType` is saved, so a
 //! declared input `{"points": "float"}` and a stream tagged `"float"` name the
-//! same kind. The set of kinds is closed:
+//! same dtype. The set of dtypes is closed:
 //!
-//! | tag | kind | Rust type |
+//! | tag | dtype | Rust type |
 //! |---|---|---|
-//! | `"bool"` | [`Kind::Bool`] | `bool` |
-//! | `"integer"` | [`Kind::Integer`] | `i64` |
-//! | `"float"` | [`Kind::Float`] | `f64` |
-//! | `"text"` | [`Kind::Text`] | `String` |
+//! | `"bool"` | [`DType::Bool`] | `bool` |
+//! | `"integer"` | [`DType::Integer`] | `i64` |
+//! | `"float"` | [`DType::Float`] | `f64` |
+//! | `"text"` | [`DType::Text`] | `String` |
 //!
 //! A float is a JSON number when it is finite, `-0.0` included. JSON has no
 //! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
@@ -112,7 +112,7 @@
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another tag
-//! is an error naming the tag, the kinds the format reads, and the stream; a
+//! is an error naming the tag, the dtypes the format reads, and the stream; a
 //! tag that is not text, a number included, is an error naming the `type`
 //! field and the stream. A tag or a key given as bytes that are valid UTF-8, as
 //! some formats write strings, reads as the same text. A timeline stream is
@@ -161,11 +161,11 @@
 //! # #[cfg(feature = "json-schema")]
 //! # {
 //! use chronoloom::serialisation::processor_json_schema;
-//! use chronoloom::{Formula, Input, Kind, Processor};
+//! use chronoloom::{DType, Formula, Input, Processor};
 //!
 //! let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
 //!     .with_input("door", Input::Timeline)
-//!     .with_input("temperature", Input::Points(Kind::Float));
+//!     .with_input("temperature", Input::Points(DType::Float));
 //!
 //! // Once inputs are declared, `shut` must be one of them.
 //! assert_eq!(processor.validate().unwrap_err().len(), 1);
@@ -192,16 +192,16 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
 //!
 //! A format 1 document is refused, as any number this version does not know.
 //!
 //! [`Extent`]: crate::Extent
-//! [`Kind`]: crate::Kind
-//! [`Kind::Bool`]: crate::Kind::Bool
-//! [`Kind::Integer`]: crate::Kind::Integer
-//! [`Kind::Float`]: crate::Kind::Float
-//! [`Kind::Text`]: crate::Kind::Text
+//! [`DType`]: crate::DType
+//! [`DType::Bool`]: crate::DType::Bool
+//! [`DType::Integer`]: crate::DType::Integer
+//! [`DType::Float`]: crate::DType::Float
+//! [`DType::Text`]: crate::DType::Text
 //! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue
 //! [`Processor`]: crate::Processor

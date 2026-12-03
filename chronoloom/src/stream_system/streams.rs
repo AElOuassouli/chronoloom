@@ -127,8 +127,8 @@ fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordErr
             } else {
                 Err(RecordError::ValueTypeMismatch {
                     stream: id.to_owned(),
-                    expected: points.kind(),
-                    found: events.kind(),
+                    expected: points.dtype(),
+                    found: events.dtype(),
                 })
             }
         }

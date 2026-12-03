@@ -9,7 +9,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 /// The text a float that is not finite is written as, NaN first.
 const NOT_FINITE: [&str; 3] = ["NaN", "Infinity", "-Infinity"];
 
-/// How a value of a [`Kind`](crate::Kind) is written in a document.
+/// How a value of a [`DType`](crate::DType) is written in a document.
 ///
 /// Every value is written as `serde` writes it, but for an `f64` that is not
 /// finite: JSON has no number for it (RFC 8259, section 6), and `serde_json`

@@ -1,16 +1,16 @@
-//! Every point kind through a stream system without processors: inserted, read
-//! back, recorded into, refused when the kind is wrong, sliced, observed, and
+//! Every point dtype through a stream system without processors: inserted, read
+//! back, recorded into, refused when the dtype is wrong, sliced, observed, and
 //! saved and loaded.
 //!
-//! The tests run over a table with one row per [`Kind`], each with typed sample
-//! values, so adding a kind means adding one row to [`rows`]. Values are
+//! The tests run over a table with one row per [`DType`], each with typed sample
+//! values, so adding a dtype means adding one row to [`rows`]. Values are
 //! compared with [`Same`], floats bit for bit, so `f64::NAN` equals itself and
 //! `-0.0` differs from `0.0`.
 
 use std::collections::BTreeSet;
 
 use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use chronoloom::sequences::{Extent, Kind, TimeIntervalSequence, TimePointSequence};
+use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence};
 use chronoloom::stream_system::{
     PointValue, RecordError, Sequence, StreamSystem, Update, UpdateError,
 };
@@ -27,17 +27,17 @@ const KEPT: [Timestamp; 2] = [20, 30];
 /// The range the systems are sliced to.
 const SLICE: std::ops::Range<Timestamp> = 15..35;
 
-/// One kind of point, with typed sample values: a row of the table.
+/// Points of one dtype, with typed sample values: a row of the table.
 trait Row {
-    /// The kind of the row.
-    fn kind(&self) -> Kind;
-    /// Insert an empty stream of this kind under `id`.
+    /// The dtype of the row.
+    fn dtype(&self) -> DType;
+    /// Insert an empty stream of this dtype under `id`.
     fn insert(&self, system: &mut StreamSystem, id: &str);
     /// Push one point at each of `instants` for `id`, carrying [`Row::value`].
     fn push(&self, update: &mut Update, id: &str, instants: &[Timestamp]);
     /// The instants of the stream under `id`, read with `points::<T>()`, after
     /// checking that each point carries the sample of its instant; `None` when
-    /// the stream holds no point sequence of this kind.
+    /// the stream holds no point sequence of this dtype.
     fn read(&self, system: &StreamSystem, id: &str) -> Option<Vec<Timestamp>>;
     /// Check that the points of the stream under `id` carry every sample, and
     /// that no two neighbouring points carry the same one.
@@ -79,7 +79,7 @@ impl Same for String {
     }
 }
 
-/// The sample values of one kind: the point at an instant carries the sample
+/// The sample values of one dtype: the point at an instant carries the sample
 /// numbered by the instant divided by [`STEP`], modulo the number of samples,
 /// so a point read back can be checked wherever it lands after slicing, and
 /// the points at [`INSTANTS`] carry every sample, neighbours different ones.
@@ -95,8 +95,8 @@ impl<T: Same> Samples<T> {
 }
 
 impl<T: Same> Row for Samples<T> {
-    fn kind(&self) -> Kind {
-        T::KIND
+    fn dtype(&self) -> DType {
+        T::DTYPE
     }
 
     fn insert(&self, system: &mut StreamSystem, id: &str) {
@@ -120,7 +120,7 @@ impl<T: Same> Row for Samples<T> {
             assert!(
                 event.value().same(&self.value(event.timestamp())),
                 "the {} point at {} of `{id}` carries {:?}",
-                T::KIND,
+                T::DTYPE,
                 event.timestamp(),
                 event.value()
             );
@@ -129,19 +129,19 @@ impl<T: Same> Row for Samples<T> {
     }
 
     fn assert_carries_every_sample(&self, system: &StreamSystem, id: &str) {
-        let points = system.points::<T>(id).expect("a stream of this kind");
+        let points = system.points::<T>(id).expect("a stream of this dtype");
         for sample in &self.0 {
             assert!(
                 points.iter().any(|event| event.value().same(sample)),
                 "no {} point of `{id}` carries {sample:?}",
-                T::KIND
+                T::DTYPE
             );
         }
         for pair in points.as_slice().windows(2) {
             assert!(
                 !pair[0].value().same(pair[1].value()),
                 "the {} points of `{id}` at {} and {}",
-                T::KIND,
+                T::DTYPE,
                 pair[0].timestamp(),
                 pair[1].timestamp()
             );
@@ -151,7 +151,7 @@ impl<T: Same> Row for Samples<T> {
     fn assert_same_points(&self, left: &StreamSystem, right: &StreamSystem, id: &str) {
         let (left, right) = (left.points::<T>(id), right.points::<T>(id));
         let (Some(left), Some(right)) = (left, right) else {
-            panic!("`{id}` holds {} points on one side only", T::KIND);
+            panic!("`{id}` holds {} points on one side only", T::DTYPE);
         };
         assert_eq!(
             left.attribute(),
@@ -169,7 +169,7 @@ impl<T: Same> Row for Samples<T> {
     }
 }
 
-/// The table: one row per kind. A new kind is one more row here.
+/// The table: one row per dtype. A new dtype is one more row here.
 fn rows() -> Vec<Box<dyn Row>> {
     vec![
         Box::new(Samples(vec![false, true])),
@@ -206,14 +206,14 @@ fn observed_extent() -> Extent {
     Extent::from_spans(vec![span(18, 32)])
 }
 
-/// A system holding one stream of `row`'s kind under `id`, with a point at
+/// A system holding one stream of `row`'s dtype under `id`, with a point at
 /// each of [`INSTANTS`].
 fn recorded(row: &dyn Row, id: &str) -> StreamSystem {
     let mut system = StreamSystem::batch();
     row.insert(&mut system, id);
     let mut update = Update::new();
     row.push(&mut update, id, &INSTANTS);
-    system.update(update).expect("points of the stream's kind");
+    system.update(update).expect("points of the stream's dtype");
     system
 }
 
@@ -225,67 +225,67 @@ fn assert_same_system(left: &StreamSystem, right: &StreamSystem) {
     assert_eq!(ids(left), ids(right), "the streams");
     for id in left.streams() {
         let id = id.as_str();
-        let kind = left.get(id).and_then(Sequence::kind);
+        let dtype = left.get(id).and_then(Sequence::dtype);
         assert_eq!(
-            kind,
-            right.get(id).and_then(Sequence::kind),
-            "the kind of `{id}`"
+            dtype,
+            right.get(id).and_then(Sequence::dtype),
+            "the dtype of `{id}`"
         );
-        match kind {
+        match dtype {
             None => assert_eq!(left.get(id), right.get(id), "the timeline `{id}`"),
-            Some(kind) => rows()
+            Some(dtype) => rows()
                 .iter()
-                .find(|row| row.kind() == kind)
-                .expect("every kind has a row")
+                .find(|row| row.dtype() == dtype)
+                .expect("every dtype has a row")
                 .assert_same_points(left, right, id),
         }
     }
 }
 
-/// Check that the stream under `id` holds `row`'s kind and the points at
-/// `instants`, and is read as no other kind.
+/// Check that the stream under `id` holds `row`'s dtype and the points at
+/// `instants`, and is read as no other dtype.
 fn assert_holds(system: &StreamSystem, row: &dyn Row, id: &str, instants: &[Timestamp]) {
     assert_eq!(
-        system.get(id).map(Sequence::kind),
-        Some(Some(row.kind())),
-        "the kind of `{id}`"
+        system.get(id).map(Sequence::dtype),
+        Some(Some(row.dtype())),
+        "the dtype of `{id}`"
     );
     assert_eq!(
         row.read(system, id).as_deref(),
         Some(instants),
         "the {} points of `{id}`",
-        row.kind()
+        row.dtype()
     );
     assert!(system.intervals(id).is_none(), "`{id}` is no timeline");
-    for other in rows().iter().filter(|other| other.kind() != row.kind()) {
+    for other in rows().iter().filter(|other| other.dtype() != row.dtype()) {
         assert!(
             other.read(system, id).is_none(),
-            "`{id}` of kind {} read as {}",
-            row.kind(),
-            other.kind()
+            "`{id}` of dtype {} read as {}",
+            row.dtype(),
+            other.dtype()
         );
     }
 }
 
 #[test]
-fn the_table_has_one_row_per_kind() {
-    let kinds: Vec<Kind> = rows().iter().map(|row| row.kind()).collect();
-    let distinct: BTreeSet<String> = kinds.iter().map(ToString::to_string).collect();
+fn the_table_has_one_row_per_dtype() {
+    let dtypes: Vec<DType> = rows().iter().map(|row| row.dtype()).collect();
+    let distinct: BTreeSet<String> = dtypes.iter().map(ToString::to_string).collect();
 
     assert_eq!(
         distinct.len(),
-        kinds.len(),
-        "a kind has two rows: {kinds:?}"
+        dtypes.len(),
+        "a dtype has two rows: {dtypes:?}"
     );
     assert_eq!(
-        kinds,
-        [Kind::Bool, Kind::Integer, Kind::Float, Kind::Text],
-        "every kind has a row"
+        dtypes,
+        [DType::Bool, DType::Integer, DType::Float, DType::Text],
+        "every dtype has a row"
     );
 }
 
 #[test]
-fn a_stream_of_every_kind_is_inserted_and_read_back_as_its_kind() {
+fn a_stream_of_every_dtype_is_inserted_and_read_back_as_its_dtype() {
     for row in rows() {
         let mut system = StreamSystem::batch();
         row.insert(&mut system, "stream");
@@ -296,7 +296,7 @@ fn a_stream_of_every_kind_is_inserted_and_read_back_as_its_kind() {
 }
 
 #[test]
-fn points_of_every_kind_are_recorded_into_a_stream_of_their_kind() {
+fn points_of_every_dtype_are_recorded_into_a_stream_of_their_dtype() {
     for row in rows() {
         let system = recorded(row.as_ref(), "stream");
 
@@ -307,7 +307,7 @@ fn points_of_every_kind_are_recorded_into_a_stream_of_their_kind() {
         let mut system = system;
         let mut update = Update::new();
         row.push(&mut update, "stream", &[5, 25]);
-        system.update(update).expect("points of the stream's kind");
+        system.update(update).expect("points of the stream's dtype");
         assert_holds(
             &system,
             row.as_ref(),
@@ -318,11 +318,11 @@ fn points_of_every_kind_are_recorded_into_a_stream_of_their_kind() {
 }
 
 #[test]
-fn points_of_every_other_kind_are_refused_naming_both_kinds_and_nothing_is_recorded() {
+fn points_of_every_other_dtype_are_refused_naming_both_dtypes_and_nothing_is_recorded() {
     for expected in rows() {
         for found in rows()
             .into_iter()
-            .filter(|found| found.kind() != expected.kind())
+            .filter(|found| found.dtype() != expected.dtype())
         {
             let mut system = recorded(expected.as_ref(), "target");
             found.insert(&mut system, "companion");
@@ -339,20 +339,20 @@ fn points_of_every_other_kind_are_refused_naming_both_kinds_and_nothing_is_recor
             found.push(&mut update, "target", &[50]);
             expected.push(&mut update, "target", &[100]);
 
-            let error = system.update(update).expect_err("a point of another kind");
+            let error = system.update(update).expect_err("a point of another dtype");
 
             assert_eq!(
                 error,
                 UpdateError::Record(RecordError::ValueTypeMismatch {
                     stream: "target".to_owned(),
-                    expected: expected.kind(),
-                    found: found.kind(),
+                    expected: expected.dtype(),
+                    found: found.dtype(),
                 }),
             );
             let message = error.to_string();
             assert!(
-                message.contains(&expected.kind().to_string())
-                    && message.contains(&found.kind().to_string()),
+                message.contains(&expected.dtype().to_string())
+                    && message.contains(&found.dtype().to_string()),
                 "{message}"
             );
             assert_same_system(&system, &before);
@@ -361,7 +361,7 @@ fn points_of_every_other_kind_are_refused_naming_both_kinds_and_nothing_is_recor
 }
 
 #[test]
-fn slicing_a_stream_of_every_kind_keeps_its_kind() {
+fn slicing_a_stream_of_every_dtype_keeps_its_dtype() {
     for row in rows() {
         let system = recorded(row.as_ref(), "stream");
 
@@ -374,7 +374,7 @@ fn slicing_a_stream_of_every_kind_keeps_its_kind() {
 }
 
 #[test]
-fn observing_a_stream_of_every_kind_keeps_its_kind() {
+fn observing_a_stream_of_every_dtype_keeps_its_dtype() {
     for row in rows() {
         let mut system = recorded(row.as_ref(), "stream");
 
@@ -408,7 +408,7 @@ fn round_trip(system: &StreamSystem) -> StreamSystem {
 
 #[cfg(feature = "serde")]
 #[test]
-fn a_system_of_every_kind_saves_and_loads_unchanged() {
+fn a_system_of_every_dtype_saves_and_loads_unchanged() {
     for row in rows() {
         let system = recorded(row.as_ref(), "stream");
 
@@ -428,100 +428,103 @@ fn a_system_of_every_kind_saves_and_loads_unchanged() {
 
 #[cfg(feature = "serde")]
 #[test]
-fn a_point_stream_of_every_kind_is_tagged_with_the_saved_name_of_its_kind() {
+fn a_point_stream_of_every_dtype_is_tagged_with_the_saved_name_of_its_dtype() {
     for row in rows() {
-        let kind = row.kind();
+        let dtype = row.dtype();
         let system = recorded(row.as_ref(), "stream");
 
         let saved = serde_json::to_value(&system).expect("the system serialises");
         let tag = saved["streams"][0]["sequence"]["type"].clone();
-        assert_eq!(tag, serde_json::to_value(kind).expect("a kind serialises"));
-        assert_eq!(tag, kind.to_string());
-        assert_eq!(serde_json::from_value::<Kind>(tag).ok(), Some(kind));
+        assert_eq!(
+            tag,
+            serde_json::to_value(dtype).expect("a dtype serialises")
+        );
+        assert_eq!(tag, dtype.to_string());
+        assert_eq!(serde_json::from_value::<DType>(tag).ok(), Some(dtype));
 
         let loaded: StreamSystem = serde_json::from_value(saved).expect("the document loads");
         assert_eq!(
-            loaded.get("stream").and_then(|sequence| sequence.kind()),
-            Some(kind)
+            loaded.get("stream").and_then(|sequence| sequence.dtype()),
+            Some(dtype)
         );
         assert_same_system(&loaded, &system);
     }
 }
 
-/// The id of the stream of `kind` in the system holding every kind.
-fn id_of(kind: Kind) -> String {
-    kind.to_string()
+/// The id of the stream of `dtype` in the system holding every dtype.
+fn id_of(dtype: DType) -> String {
+    dtype.to_string()
 }
 
-/// Check that `system` holds every kind under [`id_of`] with the points at
+/// Check that `system` holds every dtype under [`id_of`] with the points at
 /// `instants`, and the timeline `up`.
-fn assert_holds_every_kind(
+fn assert_holds_every_dtype(
     system: &StreamSystem,
     instants: &[Timestamp],
     timeline: &TimeIntervalSequence,
 ) {
     for row in rows() {
-        assert_holds(system, row.as_ref(), &id_of(row.kind()), instants);
+        assert_holds(system, row.as_ref(), &id_of(row.dtype()), instants);
         if instants == INSTANTS {
-            row.assert_carries_every_sample(system, &id_of(row.kind()));
+            row.assert_carries_every_sample(system, &id_of(row.dtype()));
         }
     }
     assert_eq!(system.intervals("up"), Some(timeline));
-    assert_eq!(system.get("up").map(Sequence::kind), Some(None));
+    assert_eq!(system.get("up").map(Sequence::dtype), Some(None));
     assert_eq!(system.len(), rows().len() + 1);
 }
 
 #[test]
-fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
+fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
     let mut system = StreamSystem::live();
     for row in rows() {
-        row.insert(&mut system, &id_of(row.kind()));
+        row.insert(&mut system, &id_of(row.dtype()));
     }
     system
         .insert_stream("up", TimeIntervalSequence::new("up"))
         .expect("every stream is accepted");
 
-    // Record: one update carries every kind and the spans.
+    // Record: one update carries every dtype and the spans.
     let mut update = Update::new();
     for row in rows() {
-        row.push(&mut update, &id_of(row.kind()), &INSTANTS);
+        row.push(&mut update, &id_of(row.dtype()), &INSTANTS);
     }
     update.spans("up", [span(10, 30)]);
     system
         .update(update)
         .expect("every push matches its stream");
     let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)]);
-    assert_holds_every_kind(&system, &INSTANTS, &timeline);
+    assert_holds_every_dtype(&system, &INSTANTS, &timeline);
 
-    // Refuse: every kind pushed into the stream of the next kind, after
+    // Refuse: every dtype pushed into the stream of the next dtype, after
     // valid pushes to every stream.
     let before = system.clone();
     let table = rows();
     let mut update = Update::new();
     for row in &table {
-        row.push(&mut update, &id_of(row.kind()), &[100]);
+        row.push(&mut update, &id_of(row.dtype()), &[100]);
     }
     update.spans("up", [span(60, 70)]);
     for (index, found) in table.iter().enumerate() {
         let expected = &table[(index + 1) % table.len()];
-        found.push(&mut update, &id_of(expected.kind()), &[110]);
+        found.push(&mut update, &id_of(expected.dtype()), &[110]);
     }
-    let error = system.update(update).expect_err("points of another kind");
+    let error = system.update(update).expect_err("points of another dtype");
     // Pushes are checked in the order they were made: the first mismatch is
     // the bool points pushed into the integer stream.
     assert_eq!(
         error,
         UpdateError::Record(RecordError::ValueTypeMismatch {
             stream: "integer".to_owned(),
-            expected: Kind::Integer,
-            found: Kind::Bool,
+            expected: DType::Integer,
+            found: DType::Bool,
         }),
     );
     assert_same_system(&system, &before);
 
     // Slice.
     let sliced = system.slice(SLICE);
-    assert_holds_every_kind(&sliced, &KEPT, &timeline.slice(SLICE));
+    assert_holds_every_dtype(&sliced, &KEPT, &timeline.slice(SLICE));
     assert_eq!(sliced.mode(), system.mode());
 
     // Observe.
@@ -531,7 +534,7 @@ fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
         .expect("observing is accepted");
     let mut observed_timeline = timeline.clone();
     observed_timeline.observe(&observed_extent());
-    assert_holds_every_kind(&observed, &KEPT, &observed_timeline);
+    assert_holds_every_dtype(&observed, &KEPT, &observed_timeline);
 
     // Save and load.
     #[cfg(feature = "serde")]
@@ -539,7 +542,7 @@ fn a_system_holding_every_kind_and_a_timeline_goes_through_every_step() {
         let loaded = round_trip(&system);
         assert_same_system(&loaded, &system);
         assert_eq!(loaded.mode(), chronoloom::stream_system::DatasetMode::Live);
-        assert_holds_every_kind(&loaded, &INSTANTS, &timeline);
+        assert_holds_every_dtype(&loaded, &INSTANTS, &timeline);
         assert_same_system(&round_trip(&observed), &observed);
     }
 }

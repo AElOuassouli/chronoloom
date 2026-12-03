@@ -16,7 +16,7 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
-    Condition, Extent, Formula, Input, IntervalError, Kind, Pattern, Processor, TimeIntervalEvent,
+    Condition, DType, Extent, Formula, Input, IntervalError, Pattern, Processor, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -476,8 +476,8 @@ fn stream(id: &str, sequence: Json) -> Json {
     json!({"stream": id, "sequence": sequence})
 }
 
-fn points(kind: &str, events: Json) -> Json {
-    json!({"type": kind, "attribute": {"name": "x"}, "events": events})
+fn points(dtype: &str, events: Json) -> Json {
+    json!({"type": dtype, "attribute": {"name": "x"}, "events": events})
 }
 
 fn system_of(streams: Vec<Json>) -> Json {
@@ -1093,7 +1093,7 @@ fn tags_and_keys_given_as_utf_8_bytes_load_as_text() {
     ]);
     let from_bytes: StreamSystem = load_from_bytes(&document).unwrap();
     assert_eq!(from_bytes, load::<StreamSystem>(&document).unwrap());
-    assert_eq!(from_bytes.get("p").unwrap().kind(), Some(Kind::Integer));
+    assert_eq!(from_bytes.get("p").unwrap().dtype(), Some(DType::Integer));
     // A key that is not UTF-8 is not the tag: the body reads it as any key it
     // does not know.
     let mut sequence = points("integer", json!([{"timestamp": 1, "value": 4}]));
@@ -1139,7 +1139,7 @@ fn a_tag_given_as_bytes_that_are_not_utf_8_is_refused_as_not_text() {
 #[test]
 fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
     // Refused as an unknown name, as any other text, not as a tag that is not
-    // text: the error names the tag and the kinds it expects.
+    // text: the error names the tag and the dtypes it expects.
     let named = |message: &str, stream: &str| {
         message.contains(&format!("`{stream}`"))
             && message.contains("unknown variant `0`")
@@ -1167,7 +1167,7 @@ fn a_text_tag_next_to_other_fields_in_any_order_loads() {
     let text = r#"{"format": 2, "mode": "batch", "streams": [{"stream": "p", "sequence":
         {"events": [{"timestamp": 1, "value": 4}], "attribute": {"name": "x"}, "type": "integer"}}]}"#;
     let system = serde_json::from_str::<StreamSystem>(text).unwrap();
-    assert_eq!(system.get("p").unwrap().kind(), Some(Kind::Integer));
+    assert_eq!(system.get("p").unwrap().dtype(), Some(DType::Integer));
 
     let text = r#"{"condition": {"less": 3}, "type": "integer", "stream": "k"}"#;
     assert_eq!(
@@ -1189,19 +1189,19 @@ fn a_stream_tagged_with_a_rust_type_name_is_refused() {
 }
 
 #[test]
-fn a_point_stream_of_every_kind_loads_from_its_tag() {
+fn a_point_stream_of_every_dtype_loads_from_its_tag() {
     let documents = [
-        (Kind::Bool, json!([{"timestamp": 1, "value": true}])),
-        (Kind::Integer, json!([{"timestamp": 1, "value": 4}])),
-        (Kind::Float, json!([{"timestamp": 1, "value": 0.5}])),
-        (Kind::Text, json!([{"timestamp": 1, "value": "on"}])),
+        (DType::Bool, json!([{"timestamp": 1, "value": true}])),
+        (DType::Integer, json!([{"timestamp": 1, "value": 4}])),
+        (DType::Float, json!([{"timestamp": 1, "value": 0.5}])),
+        (DType::Text, json!([{"timestamp": 1, "value": "on"}])),
     ];
 
-    for (kind, events) in documents {
-        let tag = serde_json::to_value(kind).unwrap();
+    for (dtype, events) in documents {
+        let tag = serde_json::to_value(dtype).unwrap();
         let document = system_of(vec![stream("p", points(tag.as_str().unwrap(), events))]);
         let system = load::<StreamSystem>(&document).unwrap();
-        assert_eq!(system.get("p").unwrap().kind(), Some(kind));
+        assert_eq!(system.get("p").unwrap().dtype(), Some(dtype));
         let saved = serde_json::to_value(&system).unwrap();
         assert_eq!(saved["streams"][0]["sequence"]["type"], tag);
     }
@@ -1561,23 +1561,23 @@ fn every_pattern_type_and_output_kind_round_trips() {
 }
 
 #[test]
-fn a_pattern_is_tagged_with_the_saved_name_of_its_kind() {
-    let kind_of = |value_type: &str| match value_type {
-        "bool" => Kind::Bool,
-        "i64" => Kind::Integer,
-        "f64" => Kind::Float,
-        "alloc::string::String" => Kind::Text,
-        other => panic!("no kind reads `{other}` values"),
+fn a_pattern_is_tagged_with_the_saved_name_of_its_dtype() {
+    let dtype_of = |value_type: &str| match value_type {
+        "bool" => DType::Bool,
+        "i64" => DType::Integer,
+        "f64" => DType::Float,
+        "alloc::string::String" => DType::Text,
+        other => panic!("no dtype reads `{other}` values"),
     };
 
     for pattern in every_pattern() {
-        let kind = kind_of(pattern.value_type_name());
+        let dtype = dtype_of(pattern.value_type_name());
         let saved = serde_json::to_value(&pattern).unwrap();
-        assert_eq!(saved["type"], serde_json::to_value(kind).unwrap());
-        assert_eq!(saved["type"], kind.to_string());
+        assert_eq!(saved["type"], serde_json::to_value(dtype).unwrap());
+        assert_eq!(saved["type"], dtype.to_string());
         assert_eq!(
-            serde_json::from_value::<Kind>(saved["type"].clone()).unwrap(),
-            kind
+            serde_json::from_value::<DType>(saved["type"].clone()).unwrap(),
+            dtype
         );
         assert_eq!(serde_json::from_value::<Pattern>(saved).unwrap(), pattern);
     }
@@ -1667,7 +1667,7 @@ fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
             && message.contains("`decimal`"),
         "{message}"
     );
-    // The Rust names of the value types are not tags: the kinds are.
+    // The Rust names of the value types are not tags: the dtypes are.
     for old in ["f64", "i64", "String"] {
         let message = refusal::<Processor>(&pattern(json!({"type": old})));
         assert!(message.contains(&format!("`{old}`")), "{message}");
@@ -1706,8 +1706,8 @@ fn a_timeout_that_holds_nothing_is_refused() {
 fn with_inputs(processor: Processor) -> Processor {
     processor
         .with_input("timeline", Input::Timeline)
-        .with_input("floats", Input::Points(Kind::Float))
-        .with_input("log", Input::Points(Kind::Text))
+        .with_input("floats", Input::Points(DType::Float))
+        .with_input("log", Input::Points(DType::Text))
 }
 
 #[test]

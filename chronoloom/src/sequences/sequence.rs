@@ -5,8 +5,7 @@ use crate::sequences::extent::Extent;
 use crate::sequences::{TimeIntervalSequence, TimePointSequence};
 
 use super::any_point_sequence::AnyPointSequence;
-use super::kind::Kind;
-use super::point_value::PointValue;
+use crate::primitives::{DType, PointValue};
 
 /// A sequence of either shape, as a [`StreamSystem`] holds it.
 ///
@@ -97,12 +96,12 @@ impl Sequence {
         self.len() == 0
     }
 
-    /// The [`Kind`] of the values a point sequence's events carry, `None` for a
+    /// The [`DType`] of the values a point sequence's events carry, `None` for a
     /// timeline, whose spans carry no value.
     ///
     /// ```
     /// use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent};
-    /// use chronoloom::sequences::{Kind, TimeIntervalSequence, TimePointSequence};
+    /// use chronoloom::sequences::{DType, TimeIntervalSequence, TimePointSequence};
     /// use chronoloom::Sequence;
     ///
     /// let log = TimePointSequence::from_events("log", vec![
@@ -110,14 +109,14 @@ impl Sequence {
     /// ]);
     /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 10)?]);
     ///
-    /// assert_eq!(Sequence::from(log).kind(), Some(Kind::Text));
-    /// assert_eq!(Sequence::from(up).kind(), None);
+    /// assert_eq!(Sequence::from(log).dtype(), Some(DType::Text));
+    /// assert_eq!(Sequence::from(up).dtype(), None);
     /// # Ok::<(), chronoloom::primitives::IntervalError>(())
     /// ```
     #[must_use]
-    pub const fn kind(&self) -> Option<Kind> {
+    pub const fn dtype(&self) -> Option<DType> {
         match self {
-            Self::TimePoint(points) => Some(points.kind()),
+            Self::TimePoint(points) => Some(points.dtype()),
             Self::TimeInterval(_) => None,
         }
     }

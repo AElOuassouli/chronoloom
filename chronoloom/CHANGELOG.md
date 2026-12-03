@@ -105,17 +105,31 @@
   description): two streams may share an attribute under different ids, and
   `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
   data.
-- `Kind`, the value type of a point sequence as data (`Bool`, `Integer`,
-  `Float`, `Text`), in module `sequences` and at the crate root (also
-  `processing::Kind`, the same type): what `Input::Points` declares,
-  `PointValue::KIND` for a value type, and `AnyPointSequence::kind()` and
-  `Sequence::kind()` (`None` for a timeline) for a sequence. `Kind` is
-  `#[non_exhaustive]`, so more kinds can be added without a breaking change.
+- `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`),
+  in module `primitives`, in `sequences`, in `processing` and at the crate
+  root, the same type: what `Input::Points` declares, `PointValue::DTYPE` for
+  a value type, `Value::dtype()` for a value, and `AnyPointSequence::dtype()`
+  and `Sequence::dtype()` (`None` for a timeline) for a sequence. `DType` is
+  `#[non_exhaustive]`, so more dtypes can be added without a breaking change.
   `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
-  types as `Kind`s rather than type names, and its message prints them
-  (`holds float values, not text`).
-- `Sequence`, `AnyPointSequence` and `PointValue` live in module `sequences`;
-  they are still at the crate root, and also in `stream_system`.
+  types as `DType`s rather than type names, and its message prints them
+  (`holds float values, not text`). The JSON Schema of a processor names its
+  definition `DType`.
+- `Value`, a value of any dtype (`Bool(bool)`, `Integer(i64)`, `Float(f64)`,
+  `Text(String)`), with `dtype()`, `From` a `bool`, `i64`, `f64`, `String` or
+  `&str`, and `TryFrom` back to those types, failing with `ValueTypeError`
+  (`expected` and `found` dtypes). With `serde`, a value is saved as its
+  dtype name holding the value (`{"float": 21.5}`).
+- `Event`, an event of either shape: `Point(TimePointEvent<Value>)`, or
+  `Interval { start, end }` whose `end` is `None` while the interval is not
+  closed. Plain data, not validated.
+- `Temporal`, the `start()` and `end()` of any event, implemented by
+  `TimePointEvent` (its instant for both), `TimeIntervalEvent` and `Event`.
+- `Value`, `ValueTypeError`, `Event` and `Temporal` are in `primitives` and at
+  the crate root.
+- `Sequence` and `AnyPointSequence` live in module `sequences`, and
+  `PointValue` in `primitives` and `sequences`; they are still at the crate
+  root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -153,7 +167,7 @@
     before it starts is refused, events are sorted, data outside the extent is
     refused (a point at `i64::MAX` excepted), and a processor must pass
     `Processor::check`. Point streams of a system and the patterns of a
-    processor are tagged with the `Kind` of their values, as a `Kind` is saved
+    processor are tagged with the `DType` of their values, as a `DType` is saved
     (`bool`, `integer`, `float` or `text`), the same names a declared input
     uses; any other tag is an error naming the tag and the stream id, and a
     tag that is not text, a number included, an error naming the `type` field
@@ -193,7 +207,7 @@
   `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
   `downcast` of `AnyPointSequence` are bounded by `PointValue`,
   so a wrong type is a compile error rather than `None`.
-- `AnyPointSequence::value_type_name()`: `kind()` names the value type as
+- `AnyPointSequence::value_type_name()`: `dtype()` names the value type as
   data.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.

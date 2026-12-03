@@ -7,9 +7,10 @@ use core::ops::Bound;
 use crate::primitives::Timestamp;
 use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
-use crate::sequences::{kinded_enum, match_points, Kind, TimePointSequence};
+use crate::sequences::{dtyped_enum, match_dtype, DType, TimePointSequence};
 
-use super::point_value::PointValue;
+use crate::primitives::PointValue;
+use crate::sequences::Holds;
 
 /// A [`TimePointSequence`] whose value type is known only at run time.
 ///
@@ -17,7 +18,7 @@ use super::point_value::PointValue;
 /// lines: each sequence keeps its own value type, and the type is checked when
 /// the sequence is read back with [`downcast_ref`] or [`downcast`]. Anything
 /// that does not depend on the value type — the attribute, the number of events —
-/// can be read without knowing it, and [`kind`] names the value type as data.
+/// can be read without knowing it, and [`dtype`] names the value type as data.
 ///
 /// ```
 /// use chronoloom::primitives::TimePointEvent;
@@ -30,7 +31,7 @@ use super::point_value::PointValue;
 /// let erased = AnyPointSequence::from(temperature);
 ///
 /// assert_eq!(erased.label(), "temperature");
-/// assert_eq!(erased.kind(), chronoloom::sequences::Kind::Float);
+/// assert_eq!(erased.dtype(), chronoloom::sequences::DType::Float);
 /// assert!(erased.downcast_ref::<String>().is_none());
 /// assert_eq!(erased.downcast_ref::<f64>().map(|s| s.len()), Some(1));
 /// ```
@@ -47,15 +48,15 @@ use super::point_value::PointValue;
 ///
 /// [`downcast`]: AnyPointSequence::downcast
 /// [`downcast_ref`]: AnyPointSequence::downcast_ref
-/// [`kind`]: AnyPointSequence::kind
+/// [`dtype`]: AnyPointSequence::dtype
 /// [`StreamSystem`]: crate::StreamSystem
 /// [`StreamSystem::relabel`]: crate::StreamSystem::relabel
 /// [`Update`]: crate::Update
 #[derive(Clone, PartialEq)]
 pub struct AnyPointSequence(Points);
 
-kinded_enum!(
-    /// A point sequence of any kind.
+dtyped_enum!(
+    /// A point sequence of any dtype.
     #[derive(Clone, PartialEq)]
     Points,
     TimePointSequence
@@ -65,7 +66,7 @@ impl AnyPointSequence {
     /// What the sequence is a record of.
     #[must_use]
     pub fn attribute(&self) -> &Attribute {
-        match_points!(Points, &self.0, typed => typed.attribute())
+        match_dtype!(Points, &self.0, typed => typed.attribute())
     }
 
     /// The sequence's attribute written out.
@@ -77,13 +78,13 @@ impl AnyPointSequence {
     /// The instants the sequence was observed over.
     #[must_use]
     pub fn observed(&self) -> &Extent {
-        match_points!(Points, &self.0, typed => typed.observed())
+        match_dtype!(Points, &self.0, typed => typed.observed())
     }
 
     /// How many events the sequence holds.
     #[must_use]
     pub fn len(&self) -> usize {
-        match_points!(Points, &self.0, typed => typed.len())
+        match_dtype!(Points, &self.0, typed => typed.len())
     }
 
     /// Whether the sequence holds no events at all.
@@ -92,10 +93,10 @@ impl AnyPointSequence {
         self.len() == 0
     }
 
-    /// The kind of value the events carry.
+    /// The dtype of the values the events carry.
     #[must_use]
-    pub const fn kind(&self) -> Kind {
-        self.0.kind()
+    pub const fn dtype(&self) -> DType {
+        self.0.dtype()
     }
 
     /// The sequence, if its events carry values of type `T`.
@@ -142,23 +143,23 @@ impl AnyPointSequence {
     /// The sequence without the points equal to the sample before them, the
     /// first sample of each run of the extent kept.
     pub(crate) fn changes(&self) -> Self {
-        match_points!(Points, &self.0, typed => Self::from(typed.changes()))
+        match_dtype!(Points, &self.0, typed => Self::from(typed.changes()))
     }
 
     /// The part of the sequence inside `range`.
     pub(crate) fn slice(&self, range: (Bound<Timestamp>, Bound<Timestamp>)) -> Self {
-        match_points!(Points, &self.0, typed => Self::from(typed.slice(range)))
+        match_dtype!(Points, &self.0, typed => Self::from(typed.slice(range)))
     }
 
     /// Narrow the extent to its overlap with `extent`, cutting the data
     /// outside it.
     pub(crate) fn observe(&mut self, extent: &Extent) {
-        match_points!(Points, &mut self.0, typed => typed.observe(extent));
+        match_dtype!(Points, &mut self.0, typed => typed.observe(extent));
     }
 
     /// Replace the attribute, for the system's own relabelling.
     pub(crate) fn set_attribute(&mut self, attribute: String) {
-        match_points!(Points, &mut self.0, typed => typed.set_attribute(attribute));
+        match_dtype!(Points, &mut self.0, typed => typed.set_attribute(attribute));
     }
 }
 
@@ -171,6 +172,6 @@ impl<T: PointValue> From<TimePointSequence<T>> for AnyPointSequence {
 impl fmt::Debug for AnyPointSequence {
     /// The typed sequence's own `Debug`, as though it had never been erased.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match_points!(Points, &self.0, typed => fmt::Debug::fmt(typed, f))
+        match_dtype!(Points, &self.0, typed => fmt::Debug::fmt(typed, f))
     }
 }

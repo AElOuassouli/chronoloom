@@ -1,17 +1,17 @@
-//! Point events of any kind, waiting to be recorded into a point sequence.
+//! Point events of any dtype, waiting to be recorded into a point sequence.
 
 use crate::primitives::TimePointEvent;
 
 use super::any_point_sequence::AnyPointSequence;
-use super::point_kinds::{kinded_enum, match_points};
-use super::point_value::PointValue;
+use super::dtypes::{dtyped_enum, match_dtype};
+use crate::primitives::PointValue;
 
-/// The events of one kind, in push order.
+/// The events of one dtype, in push order.
 type Events<T> = Vec<TimePointEvent<T>>;
 
-kinded_enum!(
-    /// Point events of any kind, waiting to be recorded into a point sequence
-    /// of their kind.
+dtyped_enum!(
+    /// Point events of any dtype, waiting to be recorded into a point sequence
+    /// of their dtype.
     #[derive(Debug)]
     PendingPoints,
     Events
@@ -19,12 +19,12 @@ kinded_enum!(
 
 impl PendingPoints {
     pub(crate) fn len(&self) -> usize {
-        match_points!(PendingPoints, self, events => events.len())
+        match_dtype!(PendingPoints, self, events => events.len())
     }
 
     /// Whether `target` is a point sequence these events can be recorded into.
     pub(crate) fn fits(&self, target: &AnyPointSequence) -> bool {
-        self.kind() == target.kind()
+        self.dtype() == target.dtype()
     }
 
     /// Move the events into `target`.
@@ -33,7 +33,7 @@ impl PendingPoints {
     ///
     /// If `target` does not [fit](PendingPoints::fits). Callers check first.
     pub(crate) fn record_into(self, target: &mut AnyPointSequence) {
-        match_points!(PendingPoints, self, events => record(events, target));
+        match_dtype!(PendingPoints, self, events => record(events, target));
     }
 }
 

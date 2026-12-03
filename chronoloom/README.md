@@ -601,9 +601,9 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 
 A processor may say what it expects of the streams it reads, with
 `Processor::with_input(id, Input)`: a timeline, or points of a value type named
-by its `Kind`. `Kind` is the value type as data: `Bool`, `Integer`, `Float` or
+by its `DType`. `DType` is the value type as data: `Bool`, `Integer`, `Float` or
 `Text`, for `bool`, `i64`, `f64` and `String`. It is one type, at the crate
-root and in `sequences` (and `processing`), and it is `#[non_exhaustive]`, so a
+root and in `primitives`, `sequences` and `processing`, and it is `#[non_exhaustive]`, so a
 `match` on it needs a wildcard arm.
 `Processor::validate` then lists every problem without a system, in a stable
 order (the cycle first, then the reads of the formula), and evaluating it over a
@@ -612,11 +612,11 @@ processor reads each stream as its formula reads it.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Formula, Input, Kind, TimePointSequence};
+use chronoloom::{DType, Formula, Input, TimePointSequence};
 
 let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
     .with_input("door", Input::Timeline)
-    .with_input("temperature", Input::Points(Kind::Float));
+    .with_input("temperature", Input::Points(DType::Float));
 
 // `shut` is neither the output nor a declared input.
 assert_eq!(processor.validate().unwrap_err().len(), 1);
@@ -640,8 +640,8 @@ one subject over a stretch of time. Each piece answers one question.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
-  `Sequence::kind` and `AnyPointSequence::kind` name it as a `Kind` (a
-  timeline has none), and `PointValue::KIND` does for a type.
+  `Sequence::dtype` and `AnyPointSequence::dtype` name it as a `DType` (a
+  timeline has none), and `PointValue::DTYPE` does for a type.
 - **A `Processor`** turns raw readings into timelines, so one dataset (a
   `StreamSystem`) holds the readings and the states derived from them.
 - **`slice`** cuts every stream to a window of time, keeping ids and labels,
@@ -720,10 +720,10 @@ In either mode, an `Update`, points, spans, starts and ends by stream id, is
 recorded all or nothing: if any stream refuses what the update brings it (an
 unknown id, another shape or value type), no stream changes. The `RecordError`
 inside the `UpdateError` says which stream refused and why; for another value
-type, it names the `Kind` the stream holds and the one it was brought.
+type, it names the `DType` the stream holds and the one it was brought.
 
 ```rust
-use chronoloom::{Kind, RecordError, StreamSystem, Update, UpdateError};
+use chronoloom::{DType, RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::live();
@@ -749,8 +749,8 @@ numbers.points("motion", [TimePointEvent::new(30, 1.5)]);
 assert!(matches!(
     room.update(numbers),
     Err(UpdateError::Record(RecordError::ValueTypeMismatch {
-        expected: Kind::Text,
-        found: Kind::Float,
+        expected: DType::Text,
+        found: DType::Float,
         ..
     }))
 ));
@@ -809,7 +809,7 @@ and a processor must pass `Processor::check`, so a stored processor that loads
 is a valid one. A refusal says what was wrong and names the stream's id.
 
 The point streams of a system and the patterns of a processor are tagged with
-the `Kind` of their values, as a `Kind` is saved: `"bool"`, `"integer"` (for
+the `DType` of their values, as a `DType` is saved: `"bool"`, `"integer"` (for
 `i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
 value types a system accepts, so loading a document with another tag is an
 error naming the tag and the stream id. A tag is read as text only: a number
@@ -847,11 +847,11 @@ the processor document for editors and servers.
 
 ```rust,ignore
 use chronoloom::serialisation::processor_json_schema;
-use chronoloom::{Formula, Input, Kind, Processor};
+use chronoloom::{DType, Formula, Input, Processor};
 
 let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
     .with_input("door", Input::Timeline)
-    .with_input("temperature", Input::Points(Kind::Float));
+    .with_input("temperature", Input::Points(DType::Float));
 
 // Once inputs are declared, `shut` must be one of them.
 assert_eq!(processor.validate().unwrap_err().len(), 1);

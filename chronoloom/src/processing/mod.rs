@@ -22,7 +22,7 @@ mod processor;
 mod serialisation;
 mod validate;
 
-pub use crate::sequences::Kind;
+pub use crate::primitives::DType;
 pub use condition::{Condition, Pattern};
 pub use errors::ProcessError;
 pub use events::Events;

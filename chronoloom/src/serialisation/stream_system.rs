@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::sequences::{AnyPointSequence, Kind, PointValue, Sequence};
+use crate::sequences::{AnyPointSequence, DType, PointValue, Sequence};
 use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
@@ -15,12 +15,12 @@ use super::sequences::{
 };
 use super::{stream_error, Document, Format, TextTagged};
 
-/// Declare `SequenceRef`, a sequence tagged with the kind of its points, one
-/// variant per listed kind, or `intervals` for a timeline.
+/// Declare `SequenceRef`, a sequence tagged with the dtype of its points, one
+/// variant per listed dtype, or `intervals` for a timeline.
 macro_rules! sequence_ref_with {
     ([] $($variant:ident($type:ty),)*) => {
-        /// A sequence tagged with the kind of its points, its variants named
-        /// as the [`Kind`] variants and renamed as `Kind` is, or `intervals`
+        /// A sequence tagged with the dtype of its points, its variants named
+        /// as the [`DType`] variants and renamed as `DType` is, or `intervals`
         /// for a timeline.
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case", rename = "Sequence")]
@@ -30,17 +30,17 @@ macro_rules! sequence_ref_with {
         }
 
         impl<'a> SequenceRef<'a> {
-            /// The points, tagged with their kind.
+            /// The points, tagged with their dtype.
             fn points(points: &'a AnyPointSequence) -> Self {
-                match points.kind() {
-                    $(Kind::$variant => Self::$variant(typed_body(points)),)*
+                match points.dtype() {
+                    $(DType::$variant => Self::$variant(typed_body(points)),)*
                 }
             }
         }
     };
 }
 
-crate::sequences::point_kinds!(sequence_ref_with,);
+crate::sequences::dtypes!(sequence_ref_with,);
 
 impl<'a> SequenceRef<'a> {
     pub(super) fn of(id: &StreamId, sequence: &'a Sequence) -> Result<Self, String> {
@@ -55,14 +55,14 @@ impl<'a> SequenceRef<'a> {
     }
 }
 
-/// The body of `points`, whose kind is the kind of `T`.
+/// The body of `points`, whose dtype is the dtype of `T`.
 fn typed_body<T: PointValue>(
     points: &AnyPointSequence,
 ) -> PointsBodyRef<'_, DocumentEvents<'_, T>> {
     PointsBodyRef::in_document_form(
         points
             .downcast_ref()
-            .expect("the kind of the points names their value type"),
+            .expect("the dtype of the points names their value type"),
     )
 }
 
@@ -81,7 +81,7 @@ struct SystemBodyRef<'a> {
 
 impl Serialize for StreamSystem {
     /// Saves the mode and the streams, each point stream tagged with its
-    /// [`Kind`] (`bool`, `integer`, `float` or `text`).
+    /// [`DType`] (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
     ///
@@ -111,11 +111,11 @@ impl Serialize for StreamSystem {
 }
 
 /// Declare `SequenceBody`, a sequence read by its tag, one variant per listed
-/// kind and `intervals` for a timeline.
+/// dtype and `intervals` for a timeline.
 macro_rules! sequence_body_with {
     ([] $($variant:ident($type:ty),)*) => {
-        /// A sequence read by its tag, its variants named as the [`Kind`]
-        /// variants and renamed as `Kind` is, so the tags read are the tags
+        /// A sequence read by its tag, its variants named as the [`DType`]
+        /// variants and renamed as `DType` is, so the tags read are the tags
         /// [`SequenceRef`] writes. It is read through [`TextTagged`], so a tag
         /// that is not text is refused naming the field; any other text is
         /// refused by `serde`, naming the tag and the tags it reads.
@@ -138,7 +138,7 @@ macro_rules! sequence_body_with {
     };
 }
 
-crate::sequences::point_kinds!(sequence_body_with,);
+crate::sequences::dtypes!(sequence_body_with,);
 
 /// A stream of a system document: its id and its sequence.
 struct StreamBody {

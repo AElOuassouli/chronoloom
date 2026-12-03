@@ -3,7 +3,7 @@
 use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
-use chronoloom::sequences::{Extent, Kind, TimeIntervalSequence, TimePointSequence};
+use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence};
 use chronoloom::stream_system::{AnyPointSequence, PointValue, RecordError, Sequence, StreamId};
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 
@@ -348,44 +348,50 @@ fn recording_the_wrong_value_type_is_refused() {
         refused,
         Err(UpdateError::Record(RecordError::ValueTypeMismatch {
             stream: String::from("temperature"),
-            expected: Kind::Float,
-            found: Kind::Integer,
+            expected: DType::Float,
+            found: DType::Integer,
         }))
     );
     assert_eq!(system, before);
 }
 
-/// An empty stream of each kind, with the kind, by name.
-fn one_stream_of_each_kind() -> [(Kind, AnyPointSequence); 4] {
+/// An empty stream of each dtype, with the dtype, by name.
+fn one_stream_of_each_dtype() -> [(DType, AnyPointSequence); 4] {
     [
-        (Kind::Bool, TimePointSequence::<bool>::new("reading").into()),
         (
-            Kind::Integer,
+            DType::Bool,
+            TimePointSequence::<bool>::new("reading").into(),
+        ),
+        (
+            DType::Integer,
             TimePointSequence::<i64>::new("reading").into(),
         ),
-        (Kind::Float, TimePointSequence::<f64>::new("reading").into()),
         (
-            Kind::Text,
+            DType::Float,
+            TimePointSequence::<f64>::new("reading").into(),
+        ),
+        (
+            DType::Text,
             TimePointSequence::<String>::new("reading").into(),
         ),
     ]
 }
 
-/// An update of one point of `kind` for the stream `reading`.
-fn one_point_of(kind: Kind) -> Update {
-    match kind {
-        Kind::Bool => points_update("reading", [TimePointEvent::new(10, true)]),
-        Kind::Integer => points_update("reading", [TimePointEvent::new(10, 1_i64)]),
-        Kind::Float => points_update("reading", [TimePointEvent::new(10, 1.0_f64)]),
-        Kind::Text => points_update("reading", [TimePointEvent::new(10, String::from("one"))]),
-        _ => unreachable!("the tests cover the four kinds"),
+/// An update of one point of `dtype` for the stream `reading`.
+fn one_point_of(dtype: DType) -> Update {
+    match dtype {
+        DType::Bool => points_update("reading", [TimePointEvent::new(10, true)]),
+        DType::Integer => points_update("reading", [TimePointEvent::new(10, 1_i64)]),
+        DType::Float => points_update("reading", [TimePointEvent::new(10, 1.0_f64)]),
+        DType::Text => points_update("reading", [TimePointEvent::new(10, String::from("one"))]),
+        _ => unreachable!("the tests cover the four dtypes"),
     }
 }
 
 #[test]
-fn an_update_of_another_kind_is_refused_for_every_pair_of_kinds() {
-    for (expected, stream) in one_stream_of_each_kind() {
-        for (found, _) in one_stream_of_each_kind() {
+fn an_update_of_another_dtype_is_refused_for_every_pair_of_dtypes() {
+    for (expected, stream) in one_stream_of_each_dtype() {
+        for (found, _) in one_stream_of_each_dtype() {
             let mut system = StreamSystem::batch();
             insert(&mut system, "reading", stream.clone());
             let before = system.clone();
@@ -411,11 +417,11 @@ fn an_update_of_another_kind_is_refused_for_every_pair_of_kinds() {
 }
 
 #[test]
-fn a_value_type_mismatch_names_the_kinds() {
+fn a_value_type_mismatch_names_the_dtypes() {
     let mismatch = RecordError::ValueTypeMismatch {
         stream: String::from("temperature"),
-        expected: Kind::Float,
-        found: Kind::Text,
+        expected: DType::Float,
+        found: DType::Text,
     };
 
     assert_eq!(
@@ -512,8 +518,8 @@ fn one_bad_push_rejects_the_whole_batch() {
             },
             UpdateError::Record(RecordError::ValueTypeMismatch {
                 stream: String::from("log"),
-                expected: Kind::Text,
-                found: Kind::Integer,
+                expected: DType::Text,
+                found: DType::Integer,
             }),
         ),
     ];
@@ -597,33 +603,36 @@ fn a_clone_is_equal_and_independent() -> Result<(), UpdateError> {
 }
 
 #[test]
-fn an_erased_sequence_knows_its_kind() {
-    for (kind, stream) in one_stream_of_each_kind() {
-        assert_eq!(stream.kind(), kind);
+fn an_erased_sequence_knows_its_dtype() {
+    for (dtype, stream) in one_stream_of_each_dtype() {
+        assert_eq!(stream.dtype(), dtype);
     }
-    assert_eq!(<bool as PointValue>::KIND, Kind::Bool);
-    assert_eq!(<i64 as PointValue>::KIND, Kind::Integer);
-    assert_eq!(<f64 as PointValue>::KIND, Kind::Float);
-    assert_eq!(<String as PointValue>::KIND, Kind::Text);
+    assert_eq!(<bool as PointValue>::DTYPE, DType::Bool);
+    assert_eq!(<i64 as PointValue>::DTYPE, DType::Integer);
+    assert_eq!(<f64 as PointValue>::DTYPE, DType::Float);
+    assert_eq!(<String as PointValue>::DTYPE, DType::Text);
 }
 
 #[test]
-fn a_sequence_knows_the_kind_of_its_points_and_a_timeline_has_none() {
-    for (kind, stream) in one_stream_of_each_kind() {
-        assert_eq!(Sequence::from(stream).kind(), Some(kind));
+fn a_sequence_knows_the_dtype_of_its_points_and_a_timeline_has_none() {
+    for (dtype, stream) in one_stream_of_each_dtype() {
+        assert_eq!(Sequence::from(stream).dtype(), Some(dtype));
     }
-    assert_eq!(Sequence::from(TimeIntervalSequence::new("up")).kind(), None);
     assert_eq!(
-        Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 10)])).kind(),
+        Sequence::from(TimeIntervalSequence::new("up")).dtype(),
+        None
+    );
+    assert_eq!(
+        Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 10)])).dtype(),
         None
     );
 }
 
 #[test]
-fn erased_sequences_of_different_kinds_are_never_equal_even_empty() {
-    for (left_kind, left) in one_stream_of_each_kind() {
-        for (right_kind, right) in one_stream_of_each_kind() {
-            assert_eq!(left == right, left_kind == right_kind);
+fn erased_sequences_of_different_dtypes_are_never_equal_even_empty() {
+    for (left_dtype, left) in one_stream_of_each_dtype() {
+        for (right_dtype, right) in one_stream_of_each_dtype() {
+            assert_eq!(left == right, left_dtype == right_dtype);
         }
     }
 }

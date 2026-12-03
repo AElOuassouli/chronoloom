@@ -4,7 +4,7 @@ use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
 use crate::sequences::interval::TimelineInput;
 use crate::sequences::PendingPoints;
 
-use crate::sequences::PointValue;
+use crate::sequences::{Holds, PointValue};
 use crate::stream_system::StreamId;
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a

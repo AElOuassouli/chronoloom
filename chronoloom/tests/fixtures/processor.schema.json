@@ -959,7 +959,7 @@
           "additionalProperties": false,
           "properties": {
             "points": {
-              "$ref": "#/$defs/Kind"
+              "$ref": "#/$defs/DType"
             }
           },
           "required": [
@@ -969,7 +969,7 @@
         }
       ]
     },
-    "Kind": {
+    "DType": {
       "oneOf": [
         {
           "const": "bool",

@@ -2,8 +2,8 @@
 
 use core::fmt;
 
+use crate::primitives::DType;
 use crate::primitives::IntervalError;
-use crate::sequences::Kind;
 
 /// Why events could not be recorded into a [`StreamSystem`].
 ///
@@ -34,10 +34,10 @@ pub enum RecordError {
     ValueTypeMismatch {
         /// The sequence the points were meant for.
         stream: String,
-        /// The kind of value the sequence holds.
-        expected: Kind,
-        /// The kind of value the recorded points carried.
-        found: Kind,
+        /// The dtype of the values the sequence holds.
+        expected: DType,
+        /// The dtype of the values the recorded points carried.
+        found: DType,
     },
 
     /// A timeline refused the spans, starts or ends recorded into it, as

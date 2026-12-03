@@ -141,7 +141,8 @@
   `chronoloom::serialisation` module documenting the format. A
   `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
   `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
-  and a reader refuses any other number.
+  and a reader refuses any other number. A `TimePointSequence<T>` is one for
+  any serialisable `T: 'static`.
   - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
     `"live"`, with its streams in id order. A stream is its id, under `stream`, and its tagged `sequence`; a pattern
     and a declared input name the stream they read under `stream` too.
@@ -157,7 +158,8 @@
     is saved without processors, and a `processors` field in a system document
     is ignored on load. A float is a JSON number when finite, and a NaN,
     `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
-    points of a system and the constants of a float pattern alike, so such a
+    points of a system, the constants of a float pattern and the values of a
+    `TimePointSequence<f64>` saved as a document of its own alike, so such a
     stream saves and loads unchanged; any other text where a float is read is
     refused, naming it. A finite float is written with the shortest digits that
     read back as it and loads back bit for bit with a correctly rounded parser:

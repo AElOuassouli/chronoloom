@@ -31,6 +31,10 @@ Two event shapes make up the vocabulary, both generic over the value they carry
   validated, so `end` is always strictly after `start` and a span is never
   empty.
 
+Instants are `Timestamp`s, an `i64` count of ticks in a unit `chronoloom` never
+interprets: it only compares and subtracts them, and negative values are
+ordinary.
+
 ```rust
 use chronoloom::{TimeIntervalEvent, TimePointEvent};
 
@@ -164,6 +168,12 @@ assert!(up.union(&maintenance).covers_same(&up));
 
 `symmetric_difference` is the XOR: the instants covered by exactly one of the
 two timelines.
+
+What a sequence describes is its `Attribute`: one given outright, like `up`, or
+the expression a set operation, a `transform` or a `complement` built from its
+operands' attributes, each combination of two timelines naming its
+`SetOperation`. A derived timeline so carries the expression it came from, and
+`label` writes it out, as in `up ∩ maintenance` above.
 
 ## Moving a timeline in time
 
@@ -354,9 +364,10 @@ Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline does not happen on the sequence types, which hold
 data, extent and the set algebra and nothing else. It happens in a
 `StreamSystem`, which holds streams under their `StreamId`s, and a `Processor`
-evaluated over it. A `Processor` is one recipe: an id of its own, a formula,
-and the stream id of the one output it produces;
-`Processor::new(id, output, formula)` builds one. A `Formula` is data: it can be
+evaluated over it. A `Processor` is one recipe: an id of its own (a
+`ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
+`Events` formula, which gives points), and the stream id of the one output it
+produces; `Processor::new(id, output, recipe)` builds one from either. A `Formula` is data: it can be
 compared, printed, evaluated against any stream system and saved.
 `Processor::evaluate` gives the output over a system, without changing the
 system; `insert_stream` then files it under the output id, as a stream like any
@@ -806,7 +817,11 @@ error naming the tag and the stream id.
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
-`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). A finite
+`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). This
+holds in a system, in a processor's patterns, and in a `TimePointSequence<f64>`
+saved as a document of its own; a float nested in another value type of such a
+sequence, such as an `Option<f64>`, is written as `serde` writes it, which
+`serde_json` writes as `null` when it is not finite. A finite
 float is written with the shortest digits that read back as it, and loads back
 bit for bit when the parser rounds correctly. The parser is yours: with
 `serde_json`, turn on its `float_roundtrip` feature
@@ -853,9 +868,6 @@ What is open:
   live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
-- A `TimePointSequence<f64>` saved as a document of its own, outside a
-  system, writes its values as `serde` writes an `f64`, so `serde_json` writes
-  a NaN or an infinity as `null`, which does not load.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

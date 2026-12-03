@@ -8,7 +8,9 @@ use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 
-use super::point_values::{DocumentForm, DocumentValue, DocumentValueRef};
+use super::point_values::{
+    DocumentForm, DocumentValue, DocumentValueRef, StandaloneValue, StandaloneValueRef,
+};
 use super::{Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
@@ -28,13 +30,14 @@ pub(super) struct PointsBodyRef<'a, E> {
     events: E,
 }
 
-impl<'a, T> PointsBodyRef<'a, &'a [TimePointEvent<T>]> {
-    /// The sequence, its values written as `serde` writes them.
-    pub(super) fn new(sequence: &'a TimePointSequence<T>) -> Self {
+impl<'a, T> PointsBodyRef<'a, StandaloneEvents<'a, T>> {
+    /// The sequence as a document of its own, its values written as
+    /// [`StandaloneValue`] writes them.
+    pub(super) fn standalone(sequence: &'a TimePointSequence<T>) -> Self {
         Self {
             attribute: sequence.attribute(),
             observed: sequence.observed(),
-            events: sequence.as_slice(),
+            events: StandaloneEvents(sequence.as_slice()),
         }
     }
 }
@@ -60,6 +63,35 @@ impl<T: DocumentForm> Serialize for DocumentEvents<'_, T> {
                 TimePointEvent::new(event.timestamp(), DocumentValueRef(event.value()))
             }),
         )
+    }
+}
+
+/// Events of a sequence that is a document of its own, borrowed for writing,
+/// their values as [`StandaloneValue`] writes them.
+pub(super) struct StandaloneEvents<'a, T>(&'a [TimePointEvent<T>]);
+
+impl<T: Serialize + 'static> Serialize for StandaloneEvents<'_, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.0.iter().map(|event| {
+                TimePointEvent::new(event.timestamp(), StandaloneValueRef(event.value()))
+            }),
+        )
+    }
+}
+
+impl<T> PointsBody<StandaloneValue<T>> {
+    /// The body with the values read as [`StandaloneValue`] unwrapped.
+    fn into_standalone_values(self) -> PointsBody<T> {
+        PointsBody {
+            attribute: self.attribute,
+            observed: self.observed,
+            events: self
+                .events
+                .into_iter()
+                .map(|event| event.map(|StandaloneValue(value)| value))
+                .collect(),
+        }
     }
 }
 
@@ -207,26 +239,30 @@ impl IntervalsBody {
     }
 }
 
-impl<T: Serialize> Serialize for TimePointSequence<T> {
+impl<T: Serialize + 'static> Serialize for TimePointSequence<T> {
+    /// Writes an `f64` value as a system writes one: a NaN or an infinity as
+    /// the text `"NaN"`, `"Infinity"` or `"-Infinity"`.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         Document {
             format: Format,
-            body: PointsBodyRef::new(self),
+            body: PointsBodyRef::standalone(self),
         }
         .serialize(serializer)
     }
 }
 
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for TimePointSequence<T> {
+impl<'de, T: Deserialize<'de> + 'static> Deserialize<'de> for TimePointSequence<T> {
     /// Sorts the events, keeping the order of those at one instant, and refuses
-    /// one outside the extent.
+    /// one outside the extent. An `f64` value is read as a system reads one.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,
             body,
-        } = Document::<PointsBody<T>>::deserialize(deserializer)?;
+        } = Document::<PointsBody<StandaloneValue<T>>>::deserialize(deserializer)?;
 
-        body.build().map_err(de::Error::custom)
+        body.into_standalone_values()
+            .build()
+            .map_err(de::Error::custom)
     }
 }
 

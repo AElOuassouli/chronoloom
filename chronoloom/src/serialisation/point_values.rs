@@ -1,6 +1,7 @@
 //! The values of the points and patterns of a document, written as `serde`
 //! writes them but for the floats that are not finite.
 
+use core::any::Any;
 use core::fmt;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
@@ -150,5 +151,36 @@ impl<T: DocumentForm + schemars::JsonSchema> schemars::JsonSchema for DocumentVa
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         T::schema(generator)
+    }
+}
+
+/// A value of a point sequence that is a document of its own, of any type:
+/// an `f64` is written and read in its [`DocumentForm`], as in a system, and
+/// any other type as `serde` writes it.
+pub(crate) struct StandaloneValue<T>(pub(crate) T);
+
+/// A value of a point sequence that is a document of its own, borrowed for
+/// writing as [`StandaloneValue`] writes it.
+pub(crate) struct StandaloneValueRef<'a, T>(pub(crate) &'a T);
+
+impl<T: Serialize + 'static> Serialize for StandaloneValueRef<'_, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match (self.0 as &dyn Any).downcast_ref::<f64>() {
+            Some(float) => float.write(serializer),
+            None => self.0.serialize(serializer),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de> + 'static> Deserialize<'de> for StandaloneValue<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut value: Option<T> = None;
+        match (&mut value as &mut dyn Any).downcast_mut::<Option<f64>>() {
+            Some(float) => *float = Some(f64::read(deserializer)?),
+            None => return T::deserialize(deserializer).map(Self),
+        }
+        value
+            .map(Self)
+            .ok_or_else(|| de::Error::custom("a float was read and not kept"))
     }
 }

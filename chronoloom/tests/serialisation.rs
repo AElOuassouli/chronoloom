@@ -621,8 +621,9 @@ fn floats_that_are_not_finite_are_written_as_text_and_load_bit_for_bit() {
 
 /// A finite float drawn three ways: any finite bit pattern, a value in [0, 1),
 /// or a value in [1e-12, 1e-9), the last two negated half the time.
-/// Seventeen-digit values like these are the ones a parser that is not
-/// correctly rounded loads one unit in the last place off.
+/// These are values a parser that is not correctly rounded can load one unit
+/// in the last place off: in the any-bit-pattern family mostly through large
+/// exponents, whatever the digit count.
 fn finite_float(random: &mut Random) -> f64 {
     // A uniform fraction in [0, 1) from the top 53 bits.
     let fraction = |random: &mut Random| (random.next_u64() >> 11) as f64 / (1_u64 << 53) as f64;
@@ -680,6 +681,38 @@ fn random_finite_floats_save_and_load_bit_for_bit() {
         let saved: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
         assert_eq!(loaded, saved, "values {values:?}");
     });
+}
+
+/// Values `serde_json` loads one unit in the last place off without its
+/// `float_roundtrip` feature: pinned so that dropping it fails on every run,
+/// not only for some seeds.
+#[test]
+fn floats_a_parser_that_is_not_correctly_rounded_loads_off_save_and_load_bit_for_bit() {
+    let values = [3e-300, 2.908215050505e-36, 0.9856906946328695];
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(
+            "reading",
+            TimePointSequence::from_events(
+                "reading",
+                (1..)
+                    .zip(&values)
+                    .map(|(at, value)| TimePointEvent::new(at, *value))
+                    .collect(),
+            ),
+        )
+        .expect("every stream is accepted");
+
+    let loaded = round_trip(&system);
+
+    let loaded: Vec<u64> = loaded
+        .points::<f64>("reading")
+        .expect("a float stream")
+        .iter()
+        .map(|event| event.value().to_bits())
+        .collect();
+    let saved: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
+    assert_eq!(loaded, saved, "values {values:?}");
 }
 
 #[test]

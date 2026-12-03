@@ -985,6 +985,183 @@ fn not_text_tags() -> Vec<Json> {
     tags
 }
 
+/// A JSON value read as a format that writes strings as bytes would give it:
+/// every key, and every value of a `type` field, as bytes; the key or tag
+/// `NOT_UTF_8` as bytes that are not UTF-8. Other values read as JSON gives them, since a
+/// derived enumeration buffered by `serde` reads no bytes.
+struct AsBytes<'a> {
+    value: &'a Json,
+    tag: bool,
+}
+
+impl<'a> AsBytes<'a> {
+    fn new(value: &'a Json) -> Self {
+        Self { value, tag: false }
+    }
+}
+
+const NOT_UTF_8: &str = "not UTF-8";
+
+impl<'de> serde::Deserializer<'de> for AsBytes<'_> {
+    type Error = serde_json::Error;
+
+    fn deserialize_any<V: serde::de::Visitor<'de>>(
+        self,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        use serde::de::value::{MapDeserializer, SeqDeserializer};
+        match self.value {
+            Json::String(tag) if self.tag && tag == NOT_UTF_8 => visitor.visit_bytes(&[0xff, 0xfe]),
+            Json::String(tag) if self.tag => visitor.visit_bytes(tag.as_bytes()),
+            Json::Array(values) => {
+                visitor.visit_seq(SeqDeserializer::new(values.iter().map(AsBytes::new)))
+            }
+            Json::Object(entries) => {
+                visitor.visit_map(MapDeserializer::new(entries.iter().map(|(key, value)| {
+                    let value = AsBytes {
+                        value,
+                        tag: key == "type",
+                    };
+                    let key: &[u8] = if key == NOT_UTF_8 {
+                        &[0xff, 0xfe]
+                    } else {
+                        key.as_bytes()
+                    };
+                    (key, value)
+                })))
+            }
+            other => other.clone().deserialize_any(visitor),
+        }
+    }
+
+    fn deserialize_option<V: serde::de::Visitor<'de>>(
+        self,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        match self.value {
+            Json::Null => visitor.visit_none(),
+            _ => visitor.visit_some(self),
+        }
+    }
+
+    fn deserialize_newtype_struct<V: serde::de::Visitor<'de>>(
+        self,
+        _name: &'static str,
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        visitor.visit_newtype_struct(self)
+    }
+
+    fn deserialize_enum<V: serde::de::Visitor<'de>>(
+        self,
+        name: &'static str,
+        variants: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.value.clone().deserialize_enum(name, variants, visitor)
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        unit unit_struct seq tuple tuple_struct map struct identifier ignored_any
+    }
+}
+
+impl<'de, 'a> serde::de::IntoDeserializer<'de, serde_json::Error> for AsBytes<'a> {
+    type Deserializer = Self;
+
+    fn into_deserializer(self) -> Self {
+        self
+    }
+}
+
+fn load_from_bytes<T: serde::de::DeserializeOwned>(document: &Json) -> Result<T, String> {
+    T::deserialize(AsBytes::new(document)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn tags_and_keys_given_as_utf_8_bytes_load_as_text() {
+    let document = system_of(vec![
+        stream(
+            "p",
+            points("integer", json!([{"timestamp": 1, "value": 4}])),
+        ),
+        stream(
+            "t",
+            points("text", json!([{"timestamp": 2, "value": "open"}])),
+        ),
+    ]);
+    let from_bytes: StreamSystem = load_from_bytes(&document).unwrap();
+    assert_eq!(from_bytes, load::<StreamSystem>(&document).unwrap());
+    assert_eq!(from_bytes.get("p").unwrap().kind(), Some(Kind::Integer));
+    // A key that is not UTF-8 is not the tag: the body reads it as any key it
+    // does not know.
+    let mut sequence = points("integer", json!([{"timestamp": 1, "value": 4}]));
+    sequence[NOT_UTF_8] = json!(1);
+    let document = system_of(vec![stream("p", sequence)]);
+    assert_eq!(
+        load_from_bytes::<StreamSystem>(&document).unwrap(),
+        load::<StreamSystem>(&document).unwrap()
+    );
+
+    let pattern = json!({"condition": {"less": 3}, "type": "integer", "stream": "k"});
+    assert_eq!(
+        load_from_bytes::<Pattern>(&pattern).unwrap(),
+        Pattern::new("k", Condition::Less(3_i64))
+    );
+    let processor = processor_of(
+        "a",
+        json!({"state": {"occurs": {"stream": "k", "type": "integer", "condition": {"less": 3}}}}),
+    );
+    assert_eq!(
+        load_from_bytes::<Processor>(&processor).unwrap(),
+        load::<Processor>(&processor).unwrap()
+    );
+}
+
+#[test]
+fn a_tag_given_as_bytes_that_are_not_utf_8_is_refused_as_not_text() {
+    let document = system_of(vec![stream("p", points(NOT_UTF_8, json!([])))]);
+    let message = load_from_bytes::<StreamSystem>(&document).unwrap_err();
+    assert!(
+        message.contains("`p`") && message.contains("`type`") && message.contains("text"),
+        "{message}"
+    );
+
+    let pattern = json!({"type": NOT_UTF_8, "condition": "any", "stream": "k"});
+    let message = load_from_bytes::<Pattern>(&pattern).unwrap_err();
+    assert!(
+        message.contains("`k`") && message.contains("`type`") && message.contains("text"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
+    // Refused as an unknown name, as any other text, not as a tag that is not
+    // text: the error names the tag and the kinds it expects.
+    let named = |message: &str, stream: &str| {
+        message.contains(&format!("`{stream}`"))
+            && message.contains("unknown variant `0`")
+            && message.contains("`integer`")
+            && !message.contains("to be text")
+    };
+    let message = refusal::<StreamSystem>(&system_of(vec![stream("p", points("0", json!([])))]));
+    assert!(named(&message, "p"), "{message}");
+
+    let pattern = json!({"stream": "k", "type": "0", "condition": "any"});
+    let message = refusal::<Pattern>(&pattern);
+    assert!(
+        named(&message, "k") && message.contains("unsupported"),
+        "{message}"
+    );
+    let message = refusal::<Processor>(&processor_of("a", json!({"state": {"occurs": pattern}})));
+    assert!(
+        named(&message, "k") && message.contains("unsupported"),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_text_tag_next_to_other_fields_in_any_order_loads() {
     let text = r#"{"format": 2, "mode": "batch", "streams": [{"stream": "p", "sequence":

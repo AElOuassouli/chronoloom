@@ -62,10 +62,9 @@ project. `chronoloompy` exposes it through a thin pyo3 binding
 ([`rust/`](rust)): the algebra is implemented once, in `chronoloom`, and the
 binding only converts values and guards the memory NumPy reads.
 
-The [project site](https://aelouassouli.github.io/chronoloom/) defines that
-model in short (time, events, timelines, the observed extent and the
-three-valued algebra); its definitions 1 to 3 and 5 to 7 hold for the Python
-classes too.
+The [project site](https://aelouassouli.github.io/chronoloom/) defines the
+model of the `chronoloom` core; this release of `chronoloompy` exposes part of
+it.
 
 ## Development
 

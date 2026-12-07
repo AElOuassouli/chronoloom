@@ -58,16 +58,11 @@ the new tag (`make site`: the page, the overview example and the rustdoc) and
 deploys it to GitHub Pages. A fix to the page alone does not need a release:
 run `pages` by hand with `ref` set to the branch or commit holding the fix;
 `site/` then comes from that ref, the example and the rustdoc from the newest
-`chronoloom-v*` tag.
+`chronoloom-v*` tag, so the page must not describe API newer than that tag.
 
-Two warnings follow from this:
-
-- A run with `ref` takes the page from that ref, but the example, the version
-  and the rustdoc from the newest `chronoloom-v*` tag: the page must not
-  describe API newer than that tag.
-- The first deploy needs a `chronoloom` release whose tag holds `site/`,
-  `make site` and `examples/overview.rs`. Until then, the README keeps serving
-  as the site.
+The first deploy needs a `chronoloom` release whose tag holds `site/`,
+`make site` and `examples/overview.rs`. Until then, the README keeps serving
+as the site.
 
 The repository must deploy Pages from GitHub Actions, a one-time setting:
 Settings → Pages → Source: GitHub Actions.

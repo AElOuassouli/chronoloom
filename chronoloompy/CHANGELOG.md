@@ -2,8 +2,9 @@
 
 ## Added
 
-- The project site, <https://aelouassouli.github.io/chronoloom/>, as the
-  package's homepage.
+- The project site, <https://aelouassouli.github.io/chronoloom/>, is the
+  package's homepage on PyPI, and the README links to it for the model's
+  definitions.
 
 # 0.2.0 - 2026-10-22
 

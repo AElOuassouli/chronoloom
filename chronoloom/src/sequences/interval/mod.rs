@@ -223,6 +223,13 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// later transform can recover. The label records each call as it was made,
 /// `A[1, 2][3, 4]`, rather than folding them into one.
 ///
+/// The result's [`observed`] extent holds every instant whose answer is
+/// decided. At `t` the result reads the closed window from
+/// `t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where
+/// the window holds an active instant or lies wholly inside the extent, and
+/// narrowing where the window is wholly active or holds an instant known
+/// inactive.
+///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at
 /// [`observe`]: TimeIntervalSequence::observe

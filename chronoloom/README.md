@@ -48,7 +48,7 @@ Two event shapes make up the vocabulary, both generic over the value they carry
   empty.
 
 Instants are `Timestamp`s, an `i64` count of ticks in a unit `chronoloom` never
-interprets: it only compares and subtracts them, and negative values are
+interprets: it compares, shifts and subtracts them, and negative values are
 ordinary.
 
 ```rust
@@ -270,6 +270,12 @@ merge them, never both. It is a single pass, and the one operation that can fail
 a shift that pushes a bound outside the timestamp range returns
 `IntervalError::BoundOverflow`.
 
+The result's observed extent (see What was observed) holds every instant whose
+answer the timeline decides. Its value at `t` reads the closed window from
+`t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where the
+window holds an active instant or lies wholly inside the extent, and narrowing
+where the window is wholly active or holds an instant known inactive.
+
 ## What was observed
 
 A timeline with no span after `t` reads as "inactive after `t`", whether the
@@ -345,10 +351,10 @@ covering only the first run past its start where the narrowing splits it.
 While the span is open, `insert` refuses a span ending after the instant it was
 opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before
 that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot
-fail, skips the spans `insert` refuses. Closing the span with `end_at`, even past the extent,
-covers what inserting the whole span covers and grows the extent to the end:
-over one run of the extent, it gives the timeline inserting the whole span
-gives, extent included.
+fail, skips the spans `insert` refuses. Closing the span with `end_at`, even
+past the extent, covers what inserting the whole span covers and grows the
+extent to the end: over one run of the extent, it gives the timeline inserting
+the whole span gives, extent included.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};

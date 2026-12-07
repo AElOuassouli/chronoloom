@@ -10,7 +10,7 @@ documented and released the same way, by people and by coding agents.
 | Overview | [README.md](../README.md) | What the repository is, its two libraries, how to start |
 | Repository procedure | [docs/](.) | These conventions, [releasing](releasing.md) |
 | Library | `<library>/README.md`, `<library>/CHANGELOG.md`, and for `chronoloom` its guide in `chronoloom/guide/`, published on the site | What the library does, its invariants, its own changes |
-| Site | [site/](../site) | Two tabs: a home page, and the Guide, whose sidebar sections are the user guide (its introduction, Concepts, the model's definitions on sub-pages, then the chapters), links to the API references (docs.rs and PyPI) and to the changelogs; each page lists its sections in an "On this page" sidebar; deployed from the newest `chronoloom` release |
+| Site | [site/](../site) | Two tabs: a home page, and the Guide, whose sidebar sections are the user guide (its introduction, Concepts, a short introduction to the basic concepts on sub-pages, then the chapters), links to the API references (docs.rs and PyPI) and to the changelogs; each page lists its sections in an "On this page" sidebar; deployed from the newest `chronoloom` release |
 | Agent configuration (private) | `CLAUDE.md`, `.claude/`, `<library>/CLAUDE.md` | Workflow rules, per-technology conventions |
 
 A fact lives in one place; the others link to it.
@@ -20,7 +20,7 @@ The library READMEs are also the pages published on
 [PyPI](https://pypi.org/project/chronoloompy/), so they are written for users of
 the library. Repository procedure goes in `docs/`, not in them. The README of
 `chronoloom` is short: what the library is, one example, and absolute links to
-the guide, its Concepts (the model) and the API reference (crates.io resolves
+the guide, its Concepts (an introduction to the basic concepts) and the API reference (crates.io resolves
 no relative link).
 
 Agent configuration is gitignored: it may point to these documents, but nothing

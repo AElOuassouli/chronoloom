@@ -1,14 +1,11 @@
 # Concepts
 
-The model states what the library computes, in eight short definitions: time, events, sequences and timelines,
-the observed extent, the three-valued algebra and the stream system. Each definition is numbered and builds mostly
-on the ones before it, so they read in order; the chapters of the guide show each one at work in code.
+These pages introduce the basic concepts of chronoloom, in plain words with the notation beside them. They are
+short: the chapters of the guide give the details and show each concept at work in code.
 
-- [Time and events](time-and-events.md): definitions 1 to 3, the instants, the point event and the half-open
-  interval.
-- [Sequences and timelines](sequences-and-timelines.md): definitions 4 and 5, the point sequence and the timeline,
-  one state over time.
-- [Observed extent](observed-extent.md): definition 6, the instants a sequence was observed over, and the three
-  states of a timeline.
-- [Algebra](algebra.md): definition 7, the set operations and the transform, in three-valued logic.
-- [Stream systems](stream-systems.md): definition 8, a map from labels to sequences.
+- [Time](time.md): discrete instants, counted in a unit the caller chooses.
+- [Primitives and events](primitives-and-events.md): the time point, the interval, and the event that carries a
+  value.
+- [Sequences](sequences.md): ordered events of one primitive, under a label.
+- [Stream system](stream-system.md): sequences side by side, each under its own label.
+- [Algebra](algebra.md): union, intersection and difference, on time points and on intervals.

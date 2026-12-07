@@ -8,12 +8,12 @@ docs_dir = "docs"
 site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"
 repo_name = "AElOuassouli/chronoloom"
-extra_css = ["assets/palette.css", "assets/home.css"]
+extra_css = ["assets/palette.css", "assets/home.css", "assets/concepts.css"]
 # Two header tabs, Home and Guide; the Guide's sidebar shows its three sections
 # as headings (navigation.sections). A section's index.md is opened by its
 # heading (navigation.indexes) and not listed under it: the User guide heading
-# opens its introduction, the Concepts group's heading opens its index (the
-# definitions of the model, one sub-page per group of them), and each one-page
+# opens its introduction, the Concepts group's heading opens its index (a short
+# introduction to the basic concepts, one sub-page per concept), and each one-page
 # section is its heading alone.
 nav = [
   { "Home" = "index.md" },
@@ -22,11 +22,11 @@ nav = [
       { "Introduction" = "guide/index.md" },
       { "Concepts" = [
         "concepts/index.md",
-        { "Time and events" = "concepts/time-and-events.md" },
-        { "Sequences and timelines" = "concepts/sequences-and-timelines.md" },
-        { "Observed extent" = "concepts/observed-extent.md" },
+        { "Time" = "concepts/time.md" },
+        { "Primitives and events" = "concepts/primitives-and-events.md" },
+        { "Sequences" = "concepts/sequences.md" },
+        { "Stream system" = "concepts/stream-system.md" },
         { "Algebra" = "concepts/algebra.md" },
-        { "Stream systems" = "concepts/stream-systems.md" },
       ] },
       { "Primitives" = "guide/primitives.md" },
       { "Sequences" = "guide/sequences.md" },

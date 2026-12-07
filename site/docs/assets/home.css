@@ -159,9 +159,8 @@ body:has(.home) {
   overflow-wrap: normal;
 }
 
-/* Cards: the features and the documentation. */
+/* Cards: the documentation. */
 
-.home-features,
 .home-documentation-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
@@ -173,17 +172,6 @@ body:has(.home) {
   border: 1px solid var(--home-border);
   border-radius: 0.5rem;
   background-color: var(--home-card);
-}
-
-.home .home-card h2 {
-  margin: 0 0 0.5rem;
-  font-size: 0.9rem;
-}
-
-.home .home-card p {
-  margin: 0;
-  color: var(--home-muted);
-  font-size: 0.8rem;
 }
 
 .home .home-card--link {

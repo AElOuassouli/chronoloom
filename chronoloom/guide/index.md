@@ -35,9 +35,9 @@ is in [not here yet](not-here-yet.md).
 
 This guide is published on the
 [project site](https://aelouassouli.github.io/chronoloom/). There, its
-[Concepts](https://aelouassouli.github.io/chronoloom/concepts/) state the model
-in short definitions (time, events, sequences and timelines, the observed
-extent, the three-valued algebra and the stream system), the home page draws
+[Concepts](https://aelouassouli.github.io/chronoloom/concepts/) introduce the
+basic concepts (time, primitives and events, sequences, the stream system and
+the algebra), the home page draws
 the `overview` example as a figure, and the API reference of the latest
 release is linked on docs.rs. The [example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
 runs with `cargo run --example overview`: a system of two point sequences and

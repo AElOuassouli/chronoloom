@@ -27,29 +27,6 @@
     </div>
   </section>
 
-  <section class="home-features" aria-label="Features">
-    <div class="home-card">
-      <h2>Two kinds of event</h2>
-      <p>Point events carry a typed value at one instant. Intervals are half-open, so <code>[0, 5)</code> and
-      <code>[5, 9)</code> share no instant.</p>
-    </div>
-    <div class="home-card">
-      <h2>Three-valued timelines</h2>
-      <p>At every instant a timeline is active, inactive or unknown, and its set operations follow three-valued
-      (Kleene) logic.</p>
-    </div>
-    <div class="home-card">
-      <h2>One system, many streams</h2>
-      <p>Sequences of any shape, type and unit sit side by side under unique labels, and a batch of events across
-      them is recorded all or nothing.</p>
-    </div>
-    <div class="home-card">
-      <h2>What was observed</h2>
-      <p>A sequence holds the instants it was observed over: all of time unless set, extended by recorded events.
-      Outside them a timeline is unknown, not inactive.</p>
-    </div>
-  </section>
-
   <section class="home-example" aria-labelledby="home-example-title">
     <h2 id="home-example-title">The example, drawn</h2>
     <p>A room: a temperature, a log, and two timelines, <code>running</code> and <code>door_open</code>, the door
@@ -153,8 +130,8 @@
       </a>
       <a class="home-card home-card--link" href="{{ 'concepts/' | url }}">
         <span class="home-card-title">Concepts</span>
-        <span class="home-card-text">The model in short definitions: time, events, sequences and timelines, the observed
-        extent, the three-valued algebra and the stream system.</span>
+        <span class="home-card-text">A short introduction to the basic concepts: time, time points, intervals and
+        events, sequences, the stream system and the algebra.</span>
       </a>
       <div class="home-card home-card--links">
         <a class="home-card-main" href="https://docs.rs/chronoloom/">

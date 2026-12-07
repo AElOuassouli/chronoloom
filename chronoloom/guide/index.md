@@ -33,10 +33,11 @@ and their modes; then the [processors](processors.md) evaluated over a system,
 [saving and loading](saving-and-loading.md). What the library does not do yet
 is in [not here yet](not-here-yet.md).
 
-The [project site](https://aelouassouli.github.io/chronoloom/) states the
-model in short definitions (time, events, timelines, the observed extent and
-the three-valued algebra), draws the `overview` example as a figure, and hosts
-the API reference of the latest release. The
+This guide is published on the
+[project site](https://aelouassouli.github.io/chronoloom/), which also states
+the model in short definitions (time, events, timelines, the observed extent
+and the three-valued algebra), draws the `overview` example as a figure, and
+hosts the API reference of the latest release. The
 [example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
 runs with `cargo run --example overview`: a system of two point sequences and two
 timelines recorded in one batch, then the instants the room ran with its door

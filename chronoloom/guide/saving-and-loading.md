@@ -3,8 +3,8 @@
 Behind the `serde` feature, which is off by default and adds the `serde`
 dependency (`cargo add chronoloom --features serde`), every type that holds data
 implements `Serialize` and `Deserialize`, for any self-describing format. The
-examples use JSON, and need the feature, so they are marked `ignore` here and
-run as doctests of the `serialisation` module. A `TimePointSequence`, a
+examples use JSON, and need the feature, so the guide does not compile them:
+the same examples run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are documents that
 start with a format version, `{ "format": 3, .. }`; what is nested in them
 carries none, and a reader refuses any version it does not know.

@@ -9,6 +9,8 @@ label with it, refusing an unknown `old` or a `new` another stream holds.
 one by label, and `labels` lists them in label order. The system lends no
 sequence out mutably, so a stream's label is always the one it is held under.
 
+## Recording by label
+
 The system records by label and delegates to its sequences:
 `record_stream_event(label, event)` records as `Sequence::record_event` does,
 and `record_batch` takes the events of many streams, a `BTreeMap` from label to

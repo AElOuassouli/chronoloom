@@ -16,6 +16,8 @@ Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
 ordinary span covered until the end of time. Two timelines are equal only when
 both are closed or both are open since the same instant.
 
+## What an open span covers
+
 The open span is known only where the timeline was observed, and only up to a
 gap. It covers the run of the extent holding its start, from the start on, so
 its stored part stops at the end of that run and `active_duration` counts it up
@@ -63,6 +65,8 @@ assert_eq!(uptime, whole);
 // An end with no span open is refused.
 assert!(uptime.end_at(140).is_err());
 ```
+
+## Set operations
 
 The set operations carry openness through: a result is open when it is ongoing
 because an operand is. A union is open when an operand is open and neither is

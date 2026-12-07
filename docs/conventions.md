@@ -10,7 +10,7 @@ documented and released the same way, by people and by coding agents.
 | Overview | [README.md](../README.md) | What the repository is, its two libraries, how to start |
 | Repository procedure | [docs/](.) | These conventions, [releasing](releasing.md) |
 | Library | `<library>/README.md`, `<library>/CHANGELOG.md`, and for `chronoloom` its guide in `chronoloom/guide/`, published on the site | What the library does, its invariants, its own changes |
-| Site | [site/](../site) | Two tabs: a home page, and the Guide, whose sidebar sections are the user guide, the definitions (the model), links to the API references (docs.rs and PyPI) and to the changelogs; deployed from the newest `chronoloom` release |
+| Site | [site/](../site) | Two tabs: a home page, and the Guide, whose sidebar sections are the user guide (its introduction, Concepts, the model's definitions on sub-pages, then the chapters), links to the API references (docs.rs and PyPI) and to the changelogs; each page lists its sections in an "On this page" sidebar; deployed from the newest `chronoloom` release |
 | Agent configuration (private) | `CLAUDE.md`, `.claude/`, `<library>/CLAUDE.md` | Workflow rules, per-technology conventions |
 
 A fact lives in one place; the others link to it.

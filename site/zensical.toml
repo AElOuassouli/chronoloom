@@ -9,15 +9,25 @@ site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"
 repo_name = "AElOuassouli/chronoloom"
 extra_css = ["assets/palette.css", "assets/home.css"]
-# Two header tabs, Home and Guide; the Guide's sidebar shows its four sections
+# Two header tabs, Home and Guide; the Guide's sidebar shows its three sections
 # as headings (navigation.sections). A section's index.md is opened by its
 # heading (navigation.indexes) and not listed under it: the User guide heading
-# opens its introduction, and each one-page section is its heading alone.
+# opens its introduction, the Concepts group's heading opens its index (the
+# definitions of the model, one sub-page per group of them), and each one-page
+# section is its heading alone.
 nav = [
   { "Home" = "index.md" },
   { "Guide" = [
     { "User guide" = [
       { "Introduction" = "guide/index.md" },
+      { "Concepts" = [
+        "concepts/index.md",
+        { "Time and events" = "concepts/time-and-events.md" },
+        { "Sequences and timelines" = "concepts/sequences-and-timelines.md" },
+        { "Observed extent" = "concepts/observed-extent.md" },
+        { "Algebra" = "concepts/algebra.md" },
+        { "Stream systems" = "concepts/stream-systems.md" },
+      ] },
       { "Primitives" = "guide/primitives.md" },
       { "Sequences" = "guide/sequences.md" },
       { "Moving a timeline in time" = "guide/moving-in-time.md" },
@@ -30,7 +40,6 @@ nav = [
       { "Saving and loading" = "guide/saving-and-loading.md" },
       { "Not here yet" = "guide/not-here-yet.md" },
     ] },
-    { "Definitions" = ["model/index.md"] },
     { "API reference" = ["api/index.md"] },
     { "Releases" = ["releases/index.md"] },
   ] },
@@ -80,3 +89,6 @@ pymdownx.snippets.check_paths = true
 pymdownx.snippets.dedent_subsections = true
 pymdownx.superfences = {}
 pymdownx.tabbed.alternate_style = true
+# The table of contents of each page, "On this page" in the right-hand sidebar,
+# lists its ## headings; each heading gets an anchor link.
+toc.permalink = true

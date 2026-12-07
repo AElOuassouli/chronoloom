@@ -45,6 +45,8 @@ assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Loading validates
+
 Loading validates. A document that loads gives values whose invariants hold, as
 though they had been built in code: spans that overlap, touch or come unsorted
 are normalized, and one that ends before it starts is refused; point events are
@@ -53,6 +55,8 @@ observed over is refused (a point stamped `i64::MAX` excepted, as documented);
 and a processor must pass `Processor::check`, so a stored processor that loads
 is a valid one. A refusal says what was wrong and names the stream's label, and
 a label that appears twice in a system is refused.
+
+## Value types
 
 The point streams of a system and the patterns of a processor are tagged with
 the `DType` of their values, as a `DType` is saved: `"bool"`, `"integer"` (for
@@ -63,6 +67,8 @@ error naming the tag and the stream's label. A tag is read as text only: a numbe
 that is not text, is an error naming the `type` field and the stream's label. A tag
 or a key given as bytes that are valid UTF-8, as some formats write strings,
 reads as the same text.
+
+## Floats
 
 A float is a JSON number when it is finite; JSON has no number for the others,
 so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and

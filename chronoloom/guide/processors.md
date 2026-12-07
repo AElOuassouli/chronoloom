@@ -15,6 +15,8 @@ it under that label, as a stream like any other. A formula reads points through
 a `Pattern`, a stream's label and a `Condition` on the values (`Equals`, `NotEquals`, `Greater`, `Within`, `In`,
 `And`, `Not` and so on) over the value type of that stream.
 
+## Between
+
 `Between` is active from a point matching `start` until the next point matching
 `end`. A start while active and an end while inactive do nothing, so a stream
 with orphan ends is no error, and an end at the instant a span opened lasts one
@@ -47,6 +49,8 @@ output.set_label(detector.output());
 room.insert_stream(output).unwrap();
 assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 ```
+
+## While
 
 `While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
 which is half-open like a span. The formula is unknown before the first sample
@@ -81,6 +85,8 @@ assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
 // Nothing is known before the first sample.
 assert!(!room.intervals("hot").unwrap().is_observed(-1));
 ```
+
+## Spans, holds and logical formulas
 
 A span runs from a start to the next end, across a gap in the extent too, and
 is known where the extent was observed. A start that no end follows gives an open
@@ -118,6 +124,8 @@ let spans: Vec<(i64, i64)> = recent.as_time_interval().unwrap()
     .iter().map(|span| span.bounds()).collect();
 assert_eq!(spans, [(10, 15), (30, 33)]);
 ```
+
+## Processors that read each other
 
 A formula may name the output of another processor, once that output is
 inserted as a stream: a processor reads only what the system holds, and the
@@ -161,6 +169,8 @@ let rewriting = Processor::new("loop", "loop", Formula::state("loop"));
 assert!(rewriting.check().is_err());
 assert!(rewriting.evaluate(&StreamSystem::batch()).is_err());
 ```
+
+## Open spans
 
 A processor reads a timeline whose last span is open, as recording an interval
 with no end leaves it (see [Recording events](recording-events.md)), and its output is open where it

@@ -7,6 +7,8 @@ holding a `TimePointSequence` of its type) and `Interval` for a timeline.
 for a timeline), and `as_time_point::<T>`, `as_time_interval` and
 `into_time_point::<T>` give the typed one back.
 
+## Recording and refusals
+
 A `Sequence` records `Event`s: `record_event` one, `record_batch` many, all or
 nothing. Every event is checked before any is recorded, and a refusal is a
 `SequenceError`: `ShapeMismatch` for a point into a timeline or an interval
@@ -14,6 +16,8 @@ into a point sequence, `DTypeMismatch` for a value of another dtype, and
 `Interval` when the timeline refuses an interval, naming the instant. Points go
 in through the sequence's `Extend`, which sorts only when they arrived out of
 order.
+
+## Intervals in a batch
 
 A timeline records the intervals of a batch in time order, whatever order they
 come in: by start, and at one start an interval not closed before one with an

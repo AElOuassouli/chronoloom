@@ -1,5 +1,7 @@
 # Sequences
 
+## Point sequences
+
 `TimePointSequence` collects point events and keeps them in time order however
 they arrive. Events sit contiguously in one `Vec`, sorted by timestamp, so
 lookups and windows binary-search that maintained order rather than scanning,
@@ -32,6 +34,8 @@ assert_eq!(readings.nearest(28).map(|e| e.timestamp()), Some(30));
 `before` and `after` answer the same question one-sidedly, and both bounds are
 inclusive — an event landing exactly on the instant is the answer.
 
+## Labels and units
+
 Every sequence carries a `label`, the first argument of its constructors: a
 plain string that says what it records and is its identity. `set_label`
 replaces it. A sequence may also name a `Unit`, `Seconds` or `Milliseconds`:
@@ -39,6 +43,8 @@ the unit its values are in for a point sequence, a statement the caller
 attaches for a timeline, which holds no values. It has none at first, and
 `unit` and `set_unit` read and replace it. A unit is a statement about the
 data, never the unit of the instants: nothing converts between units.
+
+## Timelines
 
 `TimeIntervalSequence` is the other shape: **one state over time**, as the spans
 during which it was active. Every span means the same thing, so there is no
@@ -68,6 +74,8 @@ the same label and unit, cover the same instants over the same observed extent
 (see [What was observed](what-was-observed.md)) and are open in the same way
 (see [Open spans](open-spans.md)), however they were built. `covers_same` asks about the coverage alone, for timelines
 labelled differently.
+
+## Set algebra
 
 Two timelines combine with the usual set algebra. Both operands are borrowed and
 left untouched; each operation returns a new sequence. Since both are already

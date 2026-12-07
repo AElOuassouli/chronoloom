@@ -229,7 +229,8 @@
   concepts (time, primitives and events, sequences and the stream system),
   and links to the API reference of the latest release on
   docs.rs, to `chronoloompy` on PyPI and to the changelogs. The guide's
-  chapters are in `guide/`, and their examples run as doctests.
+  chapters are in `guide/`, and their examples run as doctests. Its logo is
+  a pixel stopwatch, with the full wordmark across the top of the home page.
 
 ## Changed
 

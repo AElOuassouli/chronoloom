@@ -11,3 +11,8 @@
   --md-accent-fg-color: #e0a85a;
   --md-typeset-a-color: #e0a85a;
 }
+
+/* The logo is black; the dark theme turns it white. */
+[data-md-color-scheme="slate"] .md-logo img {
+  filter: invert(1);
+}

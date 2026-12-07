@@ -46,8 +46,8 @@ nav = [
 
 [project.theme]
 custom_dir = "overrides"
-logo = "assets/chronoloom.svg"
-favicon = "assets/chronoloom.svg"
+logo = "assets/chronoloom-pixel-stopwatch.svg"
+favicon = "assets/chronoloom-pixel-icon.svg"
 language = "en"
 features = [
   "content.code.copy",

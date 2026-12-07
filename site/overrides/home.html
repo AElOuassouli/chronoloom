@@ -8,6 +8,16 @@
 {% block content %}
 <div class="home">
 
+  {#
+    The wordmark: black on the light scheme, white on the dark one, the other
+    hidden by home.css. The box holds the one accessible name, as the hidden
+    image would take it away.
+  #}
+  <div class="home-logo" role="img" aria-label="chronoloom">
+    <img class="home-logo--light" src="{{ 'assets/chronoloom-pixel-black.svg' | url }}" alt="">
+    <img class="home-logo--dark" src="{{ 'assets/chronoloom-pixel-white.svg' | url }}" alt="">
+  </div>
+
   <section class="home-hero" aria-labelledby="home-headline">
     <div class="home-hero-text">
       <p class="home-eyebrow">Rust core · Python API</p>

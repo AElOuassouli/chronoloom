@@ -78,7 +78,7 @@ impl JsonSchema for Processor {
                             expects of the inputs it reads",
             "type": "object",
             "properties": {
-                "format": {"const": 2},
+                "format": {"const": 3},
                 "id": id,
                 "output": stream,
                 "inputs": {

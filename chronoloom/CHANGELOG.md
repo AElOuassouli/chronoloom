@@ -11,7 +11,7 @@
 - The set operations and `transform` of `TimeIntervalSequence` follow
   three-valued logic: a result is known wherever it can be decided from what is
   known, and its extent says where. `TimeIntervalSequence::complement` is the
-  observed instants that are not active, labelled `¬A` (`Attribute::Complement`).
+  observed instants that are not active, labelled `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
   `StreamSystem`: the data and extent inside the range, with labels kept. A
   reversed range gives an empty,
@@ -101,9 +101,9 @@
   stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
   the first, and `Processor::evaluate` holds the streams of a `StreamSystem`
   to the declarations.
-- `StreamId`, the identity of a stream, kept apart from its attribute (its
-  description): two streams may share an attribute under different ids, and
-  `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
+- `StreamId`, the identity of a stream, kept apart from its label (its
+  description): two streams may share a label under different ids, and
+  `StreamSystem::relabel` replaces a stream's label, keeping its id and
   data.
 - `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`),
   in module `primitives`, in `sequences`, in `processing` and at the crate
@@ -136,7 +136,7 @@
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
   - Streams: `insert_stream`, `remove_stream` (which returns the removed
-    stream, `None` for an unknown id), `relabel` (a stream's attribute, kept
+    stream, `None` for an unknown id), `relabel` (a stream's label, kept
     apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
     `is_empty`, `stream_ids` and `streams`.
   - `update(Update)` records points, spans, starts and ends
@@ -154,10 +154,10 @@
   sequences, extents, formulas, processors and systems, with the
   `chronoloom::serialisation` module documenting the format. A
   `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
-  `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
+  `Processor` are documents that start with `"format": 3` (`FORMAT_VERSION`),
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
-  - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
+  - A system is `{ "format": 3, "mode", "streams" }`, its mode `"batch"` or
     `"live"`, with its streams in id order. A stream is its id, under
     `stream`, and its tagged `sequence`; a pattern and a declared input name
     the stream they read under `stream` too.
@@ -188,9 +188,26 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
+- Every sequence stores a `label`, a plain string that is its identity, and the
+  constructors take it first. `set_label(label)` replaces it, on
+  `TimePointSequence`, `TimeIntervalSequence` and, now public, `Sequence`.
+  `label()` on the three types now returns the stored `&str` rather than an
+  owned `String` (a breaking change).
+  Set operations, `complement` and `transform` give their result a default
+  label written out of their operands' labels: `A ∪ B`, `A ∩ B`, `A \ B`,
+  `A △ B`, `¬A` and `A[alpha, beta]` (`A` for `[0, 0]`), an operand whose label
+  holds a space outside brackets written in parentheses, and transforms not
+  folded: `A[1, 2][3, 4]`.
+- Format 3: a sequence document carries `"label": "<text>"` in place of
+  `"attribute"` and `"transformation"`; a format 2 document is refused.
 
 ## Removed
 
+- `Attribute` and `SetOperation`, with `attribute()` and `set_attribute()` on
+  the sequences and `Sequence::attribute()`: a sequence is described by its
+  `label`.
+- `TimeIntervalSequence::transformation()`: a transform is written into the
+  label instead.
 - `AnyPointSequence`: `Sequence` is one flat enum, with a variant per dtype
   (`Bool`, `Integer`, `Float`, `Text`, each holding a `TimePointSequence` of
   its value type) and `Interval` for a timeline, in place of `TimePoint` and

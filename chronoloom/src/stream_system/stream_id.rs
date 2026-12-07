@@ -6,7 +6,7 @@ use core::fmt;
 /// What identifies a stream inside a [`StreamSystem`]: the name it is filed
 /// under in the system's map of streams.
 ///
-/// A stream id is the stream's identity and its attribute is its description.
+/// A stream id is the stream's identity and its label is its description.
 /// The two are kept apart because they behave differently: an identity is
 /// stable and unique within a system (a sensor's uuid, say), while a
 /// description may change over time and be shared by several streams.

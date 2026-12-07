@@ -9,7 +9,7 @@ impl<T: Clone + PartialEq> TimePointSequence<T> {
     /// first sample of each run of the extent kept.
     ///
     /// Of the points sharing an instant, only the last recorded is a sample:
-    /// the others are dropped. The attribute and the extent are kept.
+    /// the others are dropped. The label and the extent are kept.
     pub(crate) fn changes(&self) -> Self {
         let events: Vec<&TimePointEvent<T>> = self.iter().collect();
         let mut kept = Vec::new();
@@ -39,6 +39,6 @@ impl<T: Clone + PartialEq> TimePointSequence<T> {
             }
         }
 
-        Self::from_parts(self.attribute().clone(), kept, self.observed().clone())
+        Self::from_parts(self.label.clone(), kept, self.observed().clone())
     }
 }

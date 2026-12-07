@@ -417,17 +417,19 @@ fn an_empty_sequence_answers_nothing() {
 fn a_sequence_says_what_it_records() {
     let readings: TimePointSequence<char> = TimePointSequence::new("temperature");
 
-    assert_eq!(readings.attribute().to_string(), "temperature");
     assert_eq!(readings.to_string(), "temperature");
     assert_eq!(readings.label(), "temperature");
 }
 
 #[test]
-fn set_attribute_renames_the_sequence() {
+fn set_label_renames_the_sequence() {
     let mut readings = inserted([(10, 'a')]);
-    readings.set_attribute("renamed");
-
+    readings.set_label("renamed");
     assert_eq!(readings.label(), "renamed");
+    assert_eq!(readings.to_string(), "renamed");
+
+    readings.set_label(String::from("with a space ∪ symbols"));
+    assert_eq!(readings.label(), "with a space ∪ symbols");
     assert_eq!(readings.len(), 1);
 }
 

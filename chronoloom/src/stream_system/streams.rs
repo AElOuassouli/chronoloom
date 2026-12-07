@@ -80,7 +80,7 @@ pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
     Ok(())
 }
 
-/// Replace the attribute of the stream `id`, keeping its id and its data.
+/// Replace the label of the stream `id`, keeping its id and its data.
 ///
 /// # Errors
 ///
@@ -88,12 +88,12 @@ pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
 pub(crate) fn relabel(
     streams: &mut Streams,
     id: &str,
-    attribute: impl Into<String>,
+    label: impl Into<String>,
 ) -> Result<(), RecordError> {
     streams
         .get_mut(id)
         .ok_or_else(|| unknown(id))?
-        .set_label(attribute.into());
+        .set_label(label);
     Ok(())
 }
 

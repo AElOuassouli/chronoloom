@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::Sequence;
 use crate::sequences::{Extent, TimeIntervalSequence};
@@ -73,8 +72,7 @@ impl While {
         }
 
         Ok(TimeIntervalSequence::from_parts(
-            Attribute::name(format!("while({})", self.pattern)),
-            (0, 0),
+            format!("while({})", self.pattern),
             normalize(spans),
             Extent::from_normalized(normalize(known)),
         ))

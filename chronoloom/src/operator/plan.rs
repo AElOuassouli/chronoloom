@@ -94,7 +94,7 @@ impl TimelinePlan {
         inputs: &BTreeMap<StreamId, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let mut timeline = self.root.batch(inputs)?;
-        timeline.set_attribute(self.label.clone());
+        timeline.set_label(self.label.clone());
         Ok(timeline)
     }
 }

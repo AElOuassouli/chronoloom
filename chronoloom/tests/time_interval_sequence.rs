@@ -1,5 +1,5 @@
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-use chronoloom::sequences::{Attribute, Extent, TimeIntervalSequence};
+use chronoloom::sequences::{Extent, TimeIntervalSequence};
 
 /// A pair of operands, each as its `(start, end)` bounds.
 type OperandShapes<'a> = (&'a [(i64, i64)], &'a [(i64, i64)]);
@@ -347,18 +347,22 @@ fn a_new_timeline_says_what_it_describes() {
 }
 
 #[test]
-fn attribute_reads_back_the_state_a_timeline_was_named_for() {
+fn label_reads_back_the_state_a_timeline_was_named_for() {
     let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
 
-    assert_eq!(up.attribute(), &Attribute::name("up"));
+    assert_eq!(up.label(), "up");
+    assert_eq!(up.to_string(), "up");
 }
 
 #[test]
-fn transformation_starts_at_zero_and_records_what_transform_applied() {
-    let alerts = TimeIntervalSequence::from_spans("alerts", vec![span(0, 10)]);
+fn set_label_replaces_the_label_and_keeps_the_data() {
+    let mut idle = labelled("up").difference(&labelled("busy"));
+    let spans = bounds(&idle);
+    idle.set_label(String::from("idle"));
 
-    assert_eq!(alerts.transformation(), (0, 0));
-    assert_eq!(transformed(&alerts, -2, 2).transformation(), (-2, 2));
+    assert_eq!(idle.label(), "idle");
+    assert_eq!(idle.to_string(), "idle");
+    assert_eq!(bounds(&idle), spans);
 }
 
 #[test]
@@ -366,7 +370,107 @@ fn a_transformed_timeline_says_so_in_its_label() {
     let alerts = TimeIntervalSequence::from_spans("alerts", vec![span(0, 10)]);
 
     assert_eq!(alerts.to_string(), "alerts");
-    assert_eq!(transformed(&alerts, -2, 2).to_string(), "alerts[-2, 2]");
+    assert_eq!(transformed(&alerts, -2, 2).label(), "alerts[-2, 2]");
+}
+
+/// A timeline labelled `label`, over a span the label tests do not look at.
+fn labelled(label: &str) -> TimeIntervalSequence {
+    TimeIntervalSequence::from_spans(label, vec![span(0, 10)])
+}
+
+#[test]
+fn each_operation_gives_its_own_default_label() {
+    let (a, b) = (labelled("A"), labelled("B"));
+
+    assert_eq!(a.union(&b).label(), "A ∪ B");
+    assert_eq!(a.intersection(&b).label(), "A ∩ B");
+    assert_eq!(a.difference(&b).label(), "A \\ B");
+    assert_eq!(a.symmetric_difference(&b).label(), "A △ B");
+    assert_eq!(a.complement().label(), "¬A");
+    assert_eq!(transformed(&a, 1, 2).label(), "A[1, 2]");
+}
+
+#[test]
+fn a_zero_transform_leaves_the_label_unchanged() {
+    assert_eq!(transformed(&labelled("A"), 0, 0).label(), "A");
+    assert_eq!(transformed(&labelled("A B"), 0, 0).label(), "A B");
+}
+
+#[test]
+fn transforms_do_not_fold() {
+    let a = labelled("A");
+
+    assert_eq!(
+        transformed(&transformed(&a, 1, 2), 3, 4).label(),
+        "A[1, 2][3, 4]"
+    );
+    assert_eq!(
+        transformed(&transformed(&a, 5, 5), -5, -5).label(),
+        "A[5, 5][-5, -5]"
+    );
+}
+
+#[test]
+fn an_operand_with_a_space_is_grouped() {
+    let (a, b, c) = (labelled("A"), labelled("B"), labelled("C"));
+    let union = a.union(&b);
+
+    assert_eq!(union.intersection(&c).label(), "(A ∪ B) ∩ C");
+    assert_eq!(c.difference(&union).label(), "C \\ (A ∪ B)");
+    assert_eq!(union.complement().label(), "¬(A ∪ B)");
+    assert_eq!(transformed(&union, 1, 2).label(), "(A ∪ B)[1, 2]");
+    // A chain of one operation is grouped too: the label is a description.
+    assert_eq!(union.union(&c).label(), "(A ∪ B) ∪ C");
+    // A label given with a space is grouped like a derived one.
+    assert_eq!(
+        labelled("air temperature").union(&a).label(),
+        "(air temperature) ∪ A"
+    );
+}
+
+#[test]
+fn an_operand_whose_spaces_sit_inside_brackets_is_not_grouped() {
+    let (a, b, c) = (labelled("A"), labelled("B"), labelled("C"));
+    let shifted = transformed(&a, 1, 2);
+
+    assert_eq!(shifted.union(&b).label(), "A[1, 2] ∪ B");
+    assert_eq!(
+        transformed(&a.union(&b), 1, 2).intersection(&c).label(),
+        "(A ∪ B)[1, 2] ∩ C"
+    );
+    assert_eq!(a.union(&b).complement().union(&c).label(), "¬(A ∪ B) ∪ C");
+    assert_eq!(shifted.complement().label(), "¬A[1, 2]");
+}
+
+#[test]
+fn an_operand_with_unbalanced_brackets_is_grouped() {
+    let c = labelled("C");
+
+    assert_eq!(labelled("(x y").union(&c).label(), "((x y) ∪ C");
+    assert_eq!(labelled("x)").union(&c).label(), "(x)) ∪ C");
+    assert_eq!(labelled("a]b[").union(&c).label(), "(a]b[) ∪ C");
+    assert_eq!(labelled("[x").complement().label(), "¬([x)");
+    assert_eq!(transformed(&labelled("(x"), 1, 2).label(), "((x)[1, 2]");
+}
+
+#[test]
+fn a_transformed_complement_is_grouped() {
+    // Observed over a window, so the complement has bounds a shift can move.
+    let a = labelled("A").with_observed(Extent::from_spans(vec![span(-100, 100)]));
+
+    assert_eq!(transformed(&a.complement(), 1, 2).label(), "(¬A)[1, 2]");
+    assert_eq!(
+        transformed(&a.union(&labelled("B")).complement(), 1, 2).label(),
+        "(¬(A ∪ B))[1, 2]"
+    );
+}
+
+#[test]
+fn an_empty_label_composes_as_it_is() {
+    let (empty, a) = (labelled(""), labelled("A"));
+
+    assert_eq!(empty.union(&a).label(), " ∪ A");
+    assert_eq!(empty.complement().label(), "¬");
 }
 
 #[test]
@@ -877,8 +981,9 @@ fn transforms_add_up_until_one_of_them_loses_something() {
     let uptime = from_spans([(0, 10), (20, 30)]);
 
     // Nothing merges or vanishes along the way, so the shifts just sum.
+    // The labels differ, since transforms do not fold.
     let stepwise = transformed(&transformed(&uptime, 1, 2), 3, -1);
-    assert_eq!(stepwise, transformed(&uptime, 4, 1));
+    assert!(stepwise.covers_same(&transformed(&uptime, 4, 1)));
 
     // Once a widening has swallowed a gap, narrowing back cannot reopen it:
     // the two spans are one span now, and it simply narrows.

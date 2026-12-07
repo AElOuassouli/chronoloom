@@ -4,9 +4,9 @@
 //! Every type of the crate that holds data implements `Serialize` and
 //! `Deserialize`, so any self-describing format works; JSON is the one the
 //! tests and the examples use. Four types are documents on their own and
-//! start with a format version, `{ "format": 2, .. }`: [`TimePointSequence`],
+//! start with a format version, `{ "format": 3, .. }`: [`TimePointSequence`],
 //! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and
-//! [`Processor`]. Everything nested inside them (extents, events, attributes,
+//! [`Processor`]. Everything nested inside them (extents, events,
 //! formulas) carries no version of its own, so the version belongs to the
 //! document and a nested value is the same in every document.
 //!
@@ -36,7 +36,7 @@
 //! assert_eq!(rules, processor);
 //!
 //! // A reader refuses any format version it does not know.
-//! let future = saved.replacen(r#""format":2"#, r#""format":3"#, 1);
+//! let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
 //! assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -51,7 +51,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":2,"attribute":{"name":"up"},"transformation":[0,0],"observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
+//!     r#"{"format":3,"label":"up","observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -137,9 +137,9 @@
 //!   which is a closed span to the end of time. Names are lower case with
 //!   underscores, and an enum is a string when it holds nothing and a one-key
 //!   object when it does: `"any"`, `{"equals": 5}`.
-//! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
+//! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in id order: `{ "format": 2, "mode", "streams" }`. A stream is
+//!   `streams` in id order: `{ "format": 3, "mode", "streams" }`. A stream is
 //!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its
 //!   own, its `id`, its `output` id, its `formula` and, when it declares any,
@@ -172,7 +172,7 @@
 //!
 //! // The schema describes the document that is saved, `inputs` included.
 //! let schema = processor_json_schema();
-//! assert_eq!(schema["properties"]["format"]["const"], 2);
+//! assert_eq!(schema["properties"]["format"]["const"], 3);
 //! assert!(schema["properties"]["inputs"].is_object());
 //! # }
 //! ```
@@ -193,8 +193,9 @@
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
 //! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
+//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation` |
 //!
-//! A format 1 document is refused, as any number this version does not know.
+//! A format 1 or 2 document is refused, as any number this version does not know.
 //!
 //! [`Extent`]: crate::Extent
 //! [`DType`]: crate::DType
@@ -233,7 +234,7 @@ pub(crate) use type_tag::{supported_value_types, TextTagged, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// The `"format"` field of a document: writes [`FORMAT_VERSION`], and refuses
 /// any other number as soon as it is read.

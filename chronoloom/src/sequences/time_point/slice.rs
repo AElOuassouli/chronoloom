@@ -41,7 +41,7 @@ impl<T: Clone> TimePointSequence<T> {
 
         Self {
             events,
-            attribute: self.attribute.clone(),
+            label: self.label.clone(),
             observed,
         }
     }

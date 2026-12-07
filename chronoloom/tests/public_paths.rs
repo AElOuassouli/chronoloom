@@ -13,7 +13,6 @@ use chronoloom::primitives::{
     Value, ValueTypeError,
 };
 use chronoloom::processing::{Condition, DType, Events, Formula, Pattern, ProcessError, Recipe};
-use chronoloom::sequences::attribute::{Attribute, SetOperation};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::{
@@ -21,13 +20,6 @@ use chronoloom::sequences::{
 };
 use chronoloom::stream_system::{
     DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
-};
-use chronoloom::{
-    Attribute as RootAttribute, IntervalError as RootError, PointValue as RootPointValue,
-    RecordError as RootRecordError, Sequence as RootSequence, SetOperation as RootSetOperation,
-    StreamId as RootStreamId, TimeIntervalEvent as RootIntervalEvent,
-    TimeIntervalSequence as RootIntervalSequence, TimePointEvent as RootPointEvent,
-    TimePointSequence as RootPointSequence, Timestamp as RootTimestamp,
 };
 use chronoloom::{
     Condition as RootCondition, DType as RootDType, DatasetMode as RootDatasetMode,
@@ -38,6 +30,12 @@ use chronoloom::{
 use chronoloom::{
     Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
     ValueTypeError as RootValueTypeError,
+};
+use chronoloom::{
+    IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
+    Sequence as RootSequence, StreamId as RootStreamId, TimeIntervalEvent as RootIntervalEvent,
+    TimeIntervalSequence as RootIntervalSequence, TimePointEvent as RootPointEvent,
+    TimePointSequence as RootPointSequence, Timestamp as RootTimestamp,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the

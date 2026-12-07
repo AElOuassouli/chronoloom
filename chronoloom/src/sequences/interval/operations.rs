@@ -8,9 +8,9 @@
 //! `up.union(&busy)` is `up ∪ busy`.
 
 use crate::primitives::TimeIntervalEvent;
-use crate::sequences::attribute::SetOperation;
 use crate::sequences::extent::Extent;
 
+use super::labels;
 use super::normalization::absorb;
 use super::ongoing::{
     difference_since, intersection_since, symmetric_difference_since, union_since,
@@ -46,8 +46,7 @@ impl TimeIntervalSequence {
         let observed = union_spans(&self.observed.intersection_spans(&other.observed), &spans);
 
         Self::from_parts(
-            self.combined_attribute(SetOperation::Union, other),
-            (0, 0),
+            labels::combined(&self.label, "∪", &other.label),
             spans,
             Extent::from_normalized(observed),
         )
@@ -96,8 +95,7 @@ impl TimeIntervalSequence {
         );
 
         Self::from_parts(
-            self.combined_attribute(SetOperation::Intersection, other),
-            (0, 0),
+            labels::combined(&self.label, "∩", &other.label),
             spans,
             Extent::from_normalized(observed),
         )
@@ -128,7 +126,7 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn difference(&self, other: &Self) -> Self {
-        let attribute = self.combined_attribute(SetOperation::Difference, other);
+        let label = labels::combined(&self.label, "\\", &other.label);
 
         // Known where both are known, where this is known inactive, and where
         // `other` is known active.
@@ -143,7 +141,7 @@ impl TimeIntervalSequence {
         // active, where `other` was not observed.
         let spans = intersection_spans(&difference_spans(&self.spans, &other.spans), &observed);
 
-        Self::from_parts(attribute, (0, 0), spans, Extent::from_normalized(observed))
+        Self::from_parts(label, spans, Extent::from_normalized(observed))
             .opened_since(difference_since(self.tail(), other.tail()), || {
                 difference_spans(&self.recorded(), &other.recorded())
             })
@@ -187,8 +185,7 @@ impl TimeIntervalSequence {
         let spans = intersection_spans(&only_one, &observed);
 
         Self::from_parts(
-            self.combined_attribute(SetOperation::SymmetricDifference, other),
-            (0, 0),
+            labels::combined(&self.label, "△", &other.label),
             spans,
             Extent::from_normalized(observed),
         )

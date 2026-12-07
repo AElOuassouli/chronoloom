@@ -10,17 +10,14 @@ use super::normalization::normalize;
 use super::TimeIntervalSequence;
 
 impl fmt::Display for TimeIntervalSequence {
-    /// How the timeline describes itself: its attribute, with its
-    /// transformation applied.
+    /// How the timeline describes itself: its label.
     ///
     /// The spans are not written — this says *what* the timeline is, not what
     /// is in it. Use [`Debug`] for that.
     ///
     /// [`Debug`]: core::fmt::Debug
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Built rather than matched on, so the grouping rules live in exactly
-        // one place — `Attribute`'s own `Display`.
-        write!(f, "{}", self.folded_attribute())
+        f.write_str(&self.label)
     }
 }
 
@@ -43,8 +40,7 @@ impl PartialEq for TimeIntervalSequence {
     /// [`covers_same`]: TimeIntervalSequence::covers_same
     fn eq(&self, other: &Self) -> bool {
         self.spans == other.spans
-            && self.attribute == other.attribute
-            && self.transformation == other.transformation
+            && self.label == other.label
             && self.observed == other.observed
             && self.open == other.open
     }
@@ -80,7 +76,7 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
         let mut observed = std::mem::take(&mut self.observed);
         observed.grow(&spans);
         let open = self.open;
-        *self = Self::from_parts(self.attribute.clone(), self.transformation, spans, observed);
+        *self = Self::from_parts(self.label.clone(), spans, observed);
         self.open = open;
         self.settle_open_span();
     }

@@ -154,15 +154,15 @@ impl StreamSystem {
         }
     }
 
-    /// Replace the attribute of the stream under `id`, keeping its data.
+    /// Replace the label of the stream under `id`, keeping its data.
     ///
     /// # Errors
     ///
     /// [`UpdateError::Record`] for an unknown id.
-    pub fn relabel(&mut self, id: &str, attribute: impl Into<String>) -> Result<(), UpdateError> {
+    pub fn relabel(&mut self, id: &str, label: impl Into<String>) -> Result<(), UpdateError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                Ok(streams::relabel(&mut self.streams, id, attribute.into())?)
+                Ok(streams::relabel(&mut self.streams, id, label.into())?)
             }
         }
     }

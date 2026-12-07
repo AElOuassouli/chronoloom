@@ -153,11 +153,7 @@ impl<T: Same> Row for Samples<T> {
         let (Some(left), Some(right)) = (left, right) else {
             panic!("`{id}` holds {} points on one side only", T::DTYPE);
         };
-        assert_eq!(
-            left.attribute(),
-            right.attribute(),
-            "the attribute of `{id}`"
-        );
+        assert_eq!(left.label(), right.label(), "the label of `{id}`");
         assert_eq!(left.observed(), right.observed(), "the extent of `{id}`");
         assert_eq!(left.len(), right.len(), "the points of `{id}`");
         for (left, right) in left.iter().zip(right.iter()) {
@@ -400,7 +396,7 @@ fn round_trip(system: &StreamSystem) -> StreamSystem {
         .map(String::as_str)
         .collect();
     assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
-    assert_eq!(saved["format"], 2);
+    assert_eq!(saved["format"], 3);
 
     let text = serde_json::to_string(system).expect("the system serialises");
     serde_json::from_str(&text).expect("the document loads")

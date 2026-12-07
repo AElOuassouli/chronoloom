@@ -1,5 +1,5 @@
 //! A system shaped like a real sensor dataset: one building, sensors filed under
-//! id-like stream ids with their descriptions in the attributes. Each test checks
+//! id-like stream ids with their descriptions in the labels. Each test checks
 //! one way such a dataset is built or used.
 //!
 //! The clock is in seconds from the start of the recording, which spans

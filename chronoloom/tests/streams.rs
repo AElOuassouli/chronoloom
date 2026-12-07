@@ -12,10 +12,10 @@ fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).expect("test spans are valid")
 }
 
-/// A point sequence for `attribute` holding `(timestamp, value)` pairs.
-fn points<T>(attribute: &str, events: impl IntoIterator<Item = (i64, T)>) -> TimePointSequence<T> {
+/// A point sequence for `label` holding `(timestamp, value)` pairs.
+fn points<T>(label: &str, events: impl IntoIterator<Item = (i64, T)>) -> TimePointSequence<T> {
     TimePointSequence::from_events(
-        attribute,
+        label,
         events
             .into_iter()
             .map(|(timestamp, value)| TimePointEvent::new(timestamp, value))
@@ -142,11 +142,11 @@ fn a_stream_is_found_under_the_id_it_was_inserted_with() {
 
     assert_eq!(
         system.intervals("union").map(TimeIntervalSequence::label),
-        Some(String::from("A ∪ B"))
+        Some("A ∪ B")
     );
     assert_eq!(
         system.intervals("shifted").map(TimeIntervalSequence::label),
-        Some(String::from("A[1, 2]"))
+        Some("A[1, 2]")
     );
     assert!(system.intervals("A ∪ B").is_none());
 }
@@ -180,14 +180,14 @@ fn iteration_follows_the_ids_whatever_the_labels() {
     insert(&mut system, "b", TimeIntervalSequence::new("a"));
     insert(&mut system, "a", TimeIntervalSequence::new("z"));
 
-    let labels: Vec<(&str, String)> = system
+    let labels: Vec<(&str, &str)> = system
         .stream_ids()
         .map(|id| {
             let sequence = system.get(id.as_str()).expect("the id is listed");
             (id.as_str(), sequence.label())
         })
         .collect();
-    assert_eq!(labels, [("a", String::from("z")), ("b", String::from("a"))]);
+    assert_eq!(labels, [("a", "z"), ("b", "a")]);
 }
 
 #[test]
@@ -206,12 +206,9 @@ fn relabel_changes_the_label_and_keeps_the_id_and_the_data() -> Result<(), Updat
 
     assert_eq!(
         system.get("temperature").map(Sequence::label),
-        Some(String::from("air temperature"))
+        Some("air temperature")
     );
-    assert_eq!(
-        system.get("up").map(Sequence::label),
-        Some(String::from("uptime"))
-    );
+    assert_eq!(system.get("up").map(Sequence::label), Some("uptime"));
     assert_eq!(timestamps::<f64>(&system, "temperature"), [10]);
     assert_eq!(bounds(&system, "up"), [(0, 10)]);
     assert!(system.get("air temperature").is_none());
@@ -702,6 +699,38 @@ fn a_sequence_moves_back_into_its_points_or_returns_itself() {
 }
 
 #[test]
+fn set_label_on_a_sequence_keeps_its_data() -> Result<(), IntervalError> {
+    let spans = vec![
+        TimeIntervalEvent::span(0, 5)?,
+        TimeIntervalEvent::span(10, 15)?,
+    ];
+    let mut timeline = Sequence::from(TimeIntervalSequence::from_spans("up", spans.clone()));
+    let mut readings = Sequence::from(points("reading", [(10, 1_i64), (20, 3)]));
+
+    timeline.set_label("uptime");
+    readings.set_label(String::from("count ∪ more"));
+
+    assert_eq!(timeline.label(), "uptime");
+    assert_eq!(timeline.len(), 2);
+    assert_eq!(
+        timeline
+            .as_time_interval()
+            .map(TimeIntervalSequence::as_slice),
+        Some(spans.as_slice())
+    );
+    assert_eq!(readings.label(), "count ∪ more");
+    assert_eq!(readings.len(), 2);
+    let events: Vec<(i64, i64)> = readings
+        .as_time_point::<i64>()
+        .expect("the readings are integers")
+        .iter()
+        .map(|event| (event.timestamp(), *event.value()))
+        .collect();
+    assert_eq!(events, [(10, 1), (20, 3)]);
+    Ok(())
+}
+
+#[test]
 fn a_sequence_reports_its_shape_and_size() -> Result<(), IntervalError> {
     let timeline = Sequence::from(TimeIntervalSequence::from_spans(
         "up",
@@ -714,7 +743,7 @@ fn a_sequence_reports_its_shape_and_size() -> Result<(), IntervalError> {
 
     assert_eq!(timeline.len(), 2);
     assert_eq!(readings.len(), 3);
-    assert_eq!(readings.attribute().to_string(), "reading");
+    assert_eq!(readings.label(), "reading");
     assert!(readings.as_time_interval().is_none());
     assert!(timeline.as_time_point::<i64>().is_none());
     Ok(())

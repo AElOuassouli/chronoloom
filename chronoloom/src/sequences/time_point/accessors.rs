@@ -4,19 +4,18 @@
 use std::slice;
 
 use crate::primitives::{TimePointEvent, Timestamp};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 
 use super::TimePointSequence;
 
 impl<T> TimePointSequence<T> {
-    /// What this sequence is a record of.
+    /// The label: what this sequence is a record of, and its identity.
     #[must_use]
-    pub const fn attribute(&self) -> &Attribute {
-        &self.attribute
+    pub fn label(&self) -> &str {
+        &self.label
     }
 
-    /// Change what this sequence is a record of.
+    /// Replace the label, keeping the data.
     ///
     /// ```
     /// use chronoloom::primitives::TimePointEvent;
@@ -25,20 +24,11 @@ impl<T> TimePointSequence<T> {
     /// let mut readings = TimePointSequence::new("sensor-3");
     /// readings.insert(TimePointEvent::new(10, 21.5));
     ///
-    /// readings.set_attribute("temperature");
-    /// assert_eq!(readings.to_string(), "temperature");
+    /// readings.set_label("temperature");
+    /// assert_eq!(readings.label(), "temperature");
     /// ```
-    pub fn set_attribute(&mut self, attribute: impl Into<String>) {
-        self.attribute = Attribute::name(attribute);
-    }
-
-    /// How this sequence describes itself, as an owned `String` — the same text
-    /// [`Display`] writes.
-    ///
-    /// [`Display`]: core::fmt::Display
-    #[must_use]
-    pub fn label(&self) -> String {
-        self.to_string()
+    pub fn set_label(&mut self, label: impl Into<String>) {
+        self.label = label.into();
     }
 
     /// Consume the sequence and return its events, oldest first.

@@ -165,7 +165,7 @@ pub use primitives::{
 };
 pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, Recipe};
 pub use processor::{Processor, ProcessorId};
-pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
+pub use sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 pub use stream_system::{
     DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem, Update, UpdateError,
 };

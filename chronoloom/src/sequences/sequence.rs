@@ -1,6 +1,5 @@
 //! One stream of a system: a point sequence of any dtype, or a timeline.
 
-use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 use crate::sequences::{Holds, TimeIntervalSequence, TimePointSequence};
 
@@ -61,7 +60,7 @@ crate::sequences::dtypes!(
     /// `String` log lines: each sequence keeps its own value type, and the
     /// type is checked when the sequence is read back with [`as_time_point`]
     /// or [`into_time_point`]. Anything that does not depend on the value
-    /// type (the attribute, the number of events) can be read without knowing
+    /// type (the label, the number of events) can be read without knowing
     /// it, and [`dtype`] names the value type as data.
     ///
     /// Anything that converts into one can be inserted into a stream system
@@ -90,7 +89,7 @@ crate::sequences::dtypes!(
     ///
     /// There is deliberately no public mutable access to the sequence inside.
     /// Events reach a sequence inside a stream system through an [`Update`]
-    /// instead, and its attribute changes through [`StreamSystem::relabel`].
+    /// instead, and its label changes through [`StreamSystem::relabel`].
     ///
     /// Two sequences are equal when they are the same variant and the
     /// sequences inside are equal: sequences of different dtypes are never
@@ -137,28 +136,23 @@ macro_rules! match_sequence {
 pub(crate) use {match_sequence, match_sequence_with};
 
 impl Sequence {
-    /// The attribute the sequence corresponds to.
-    ///
-    /// For a timeline this is the whole description, its [`transformation`]
-    /// included: `A` shifted by `[1, 2]` corresponds to `A[1, 2]`, not to `A`.
-    ///
-    /// [`transformation`]: TimeIntervalSequence::transformation
+    /// The label of the sequence inside: what it describes, and its identity.
     #[must_use]
-    pub fn attribute(&self) -> Attribute {
+    pub fn label(&self) -> &str {
         match_sequence!(
             self,
-            points => points.attribute().clone(),
-            timeline => timeline.folded_attribute()
+            points => points.label(),
+            timeline => timeline.label()
         )
     }
 
-    /// Replace the attribute with `label`, keeping the data. A timeline's
-    /// transformation is reset.
-    pub(crate) fn set_label(&mut self, label: String) {
+    /// Replace the label of the sequence inside, keeping the data.
+    pub fn set_label(&mut self, label: impl Into<String>) {
+        let label = label.into();
         match_sequence!(
             self,
-            points => points.set_attribute(label),
-            timeline => timeline.set_attribute(label)
+            points => points.set_label(label),
+            timeline => timeline.set_label(label)
         );
     }
 
@@ -180,18 +174,6 @@ impl Sequence {
             points => points.observe(extent),
             timeline => timeline.observe(extent)
         );
-    }
-
-    /// The sequence's [`attribute`] written out.
-    ///
-    /// [`attribute`]: Sequence::attribute
-    #[must_use]
-    pub fn label(&self) -> String {
-        match_sequence!(
-            self,
-            points => points.label(),
-            timeline => timeline.label()
-        )
     }
 
     /// How many events a point sequence holds, or how many spans a timeline
@@ -270,11 +252,6 @@ impl Sequence {
     /// let sequence = Sequence::from(TimePointSequence::<i64>::new("count"));
     /// let _ = sequence.into_time_point::<u8>();
     /// ```
-    #[expect(
-        clippy::result_large_err,
-        reason = "the error is the sequence given back unchanged, as `Box::downcast` gives the box back; \
-                  boxing it would cost an allocation on every miss"
-    )]
     pub fn into_time_point<T: PointValue>(self) -> Result<TimePointSequence<T>, Self> {
         T::from_sequence(self)
     }

@@ -21,10 +21,10 @@ use common::{
 const SPAN_COUNT: u64 = 12;
 
 /// A random timeline and the oracle of the instants it covers.
-fn timeline(random: &mut Random, attribute: &str) -> (TimeIntervalSequence, InstantSet) {
+fn timeline(random: &mut Random, label: &str) -> (TimeIntervalSequence, InstantSet) {
     let drawn = spans(random, SPAN_COUNT);
     let oracle = InstantSet::from_spans(&drawn);
-    (TimeIntervalSequence::from_spans(attribute, drawn), oracle)
+    (TimeIntervalSequence::from_spans(label, drawn), oracle)
 }
 
 #[test]
@@ -156,11 +156,11 @@ fn generated_inputs_stay_in_the_domain() {
 
 /// A random timeline observed over a random extent, with what the oracle knows
 /// of it.
-fn observed_timeline(random: &mut Random, attribute: &str) -> (TimeIntervalSequence, Knowledge) {
+fn observed_timeline(random: &mut Random, label: &str) -> (TimeIntervalSequence, Knowledge) {
     let drawn = spans(random, SPAN_COUNT);
     let extent = extent(random);
     let knowledge = Knowledge::new(observed_instants(&extent), &InstantSet::from_spans(&drawn));
-    let timeline = TimeIntervalSequence::from_spans(attribute, drawn).with_observed(extent);
+    let timeline = TimeIntervalSequence::from_spans(label, drawn).with_observed(extent);
     (timeline, knowledge)
 }
 

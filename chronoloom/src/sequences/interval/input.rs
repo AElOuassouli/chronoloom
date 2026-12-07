@@ -64,8 +64,7 @@ impl TimeIntervalSequence {
         let reached = self.spans.partition_point(|span| span.end() < from);
 
         let mut tail = Self::from_parts(
-            self.attribute.clone(),
-            self.transformation,
+            self.label.clone(),
             self.spans[reached..].to_vec(),
             self.observed.clone(),
         );

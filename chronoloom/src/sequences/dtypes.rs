@@ -106,10 +106,6 @@ pub(crate) trait Holds: PointValue {
     fn sequence_mut(sequence: &mut Sequence) -> Option<&mut TimePointSequence<Self>>;
     /// The point sequence, or `sequence` back when it holds no points of this
     /// dtype.
-    #[expect(
-        clippy::result_large_err,
-        reason = "the error is the sequence given back unchanged, as `Sequence::into_time_point` gives it"
-    )]
     fn from_sequence(sequence: Sequence) -> Result<TimePointSequence<Self>, Sequence>;
     /// The events, as pending points of their dtype.
     fn into_pending(events: Vec<TimePointEvent<Self>>) -> PendingPoints;

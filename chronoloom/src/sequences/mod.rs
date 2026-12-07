@@ -5,7 +5,7 @@
 //! different questions:
 //!
 //! - [`TimePointSequence`] is **many observations over time** of one
-//!   attribute — each event carries its own value, and several may share an
+//!   quantity — each event carries its own value, and several may share an
 //!   instant.
 //! - [`TimeIntervalSequence`] is **one state over time** — the spans during
 //!   which that state was active. Every span means the same thing, so the
@@ -73,7 +73,6 @@
 //! [`primitives`]: crate::primitives
 //! [`StreamSystem`]: crate::StreamSystem
 
-pub mod attribute;
 mod dtypes;
 pub mod extent;
 pub mod interval;
@@ -83,7 +82,6 @@ mod sequence_slice;
 pub mod time_point;
 
 pub use crate::primitives::{DType, PointValue};
-pub use attribute::{Attribute, SetOperation};
 pub(crate) use dtypes::{dtyped_enum_with, dtypes, match_dtype_with, Holds};
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;

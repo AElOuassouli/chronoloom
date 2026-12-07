@@ -169,11 +169,10 @@ assert!(up.union(&maintenance).covers_same(&up));
 `symmetric_difference` is the XOR: the instants covered by exactly one of the
 two timelines.
 
-What a sequence describes is its `Attribute`: one given outright, like `up`, or
-the expression a set operation, a `transform` or a `complement` built from its
-operands' attributes, each combination of two timelines naming its
-`SetOperation`. A derived timeline so carries the expression it came from, and
-`label` writes it out, as in `up ∩ maintenance` above.
+What a sequence describes is its `label`, a plain string that is also its
+identity: one given outright, like `up`, or a default label a set operation, a
+`transform` or a `complement` writes out of its operands' labels, as in
+`up ∩ maintenance` above. `set_label` replaces it.
 
 ## Moving a timeline in time
 
@@ -764,7 +763,7 @@ implements `Serialize` and `Deserialize`, for any self-describing format. The
 examples use JSON, and need the feature, so they are marked `ignore` here and
 run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
-documents that start with a format version, `{ "format": 2, .. }`; what is nested
+documents that start with a format version, `{ "format": 3, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
 A system is saved as its mode (`"mode": "batch"` or `"live"`) and its streams
 (id and data); a processor is a document of its own.
@@ -795,7 +794,7 @@ let rules: Processor = serde_json::from_str(&rules)?;
 assert_eq!(rules, processor);
 
 // A reader refuses any format version it does not know.
-let future = saved.replacen(r#""format":2"#, r#""format":3"#, 1);
+let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
 assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -858,7 +857,7 @@ assert_eq!(processor.validate().unwrap_err().len(), 1);
 
 // The schema describes the document that is saved, `inputs` included.
 let schema = processor_json_schema();
-assert_eq!(schema["properties"]["format"]["const"], 2);
+assert_eq!(schema["properties"]["format"]["const"], 3);
 assert!(schema["properties"]["inputs"].is_object());
 ```
 

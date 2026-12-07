@@ -1,7 +1,6 @@
 //! An always-ordered sequence of point events.
 
 use crate::primitives::TimePointEvent;
-use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
 
 mod accessors;
@@ -50,13 +49,13 @@ mod traits;
 ///
 /// # What the sequence records
 ///
-/// Every sequence has an [`attribute`]: the quantity it is a record *of*, such
-/// as `temperature` or `log`. There is no sequence without one, which is why
-/// the constructors ask for the attribute before they ask for events, and why
-/// there is no [`collect`][Iterator::collect] into one. The attribute is what a
-/// [`StreamSystem`] files the sequence under.
+/// Every sequence has a [`label`]: a plain string naming the quantity it is a
+/// record *of*, such as `temperature` or `log`, and the sequence's identity.
+/// There is no sequence without one, which is why the constructors ask for the
+/// label before they ask for events, and why there is no
+/// [`collect`][Iterator::collect] into one. [`set_label`] replaces it.
 ///
-/// Because the attribute is part of what a sequence *is*, it is part of equality
+/// Because the label is part of what a sequence *is*, it is part of equality
 /// too: `temperature` and `humidity` are two records even when they happen to
 /// hold the same events.
 ///
@@ -68,40 +67,40 @@ mod traits;
 /// grows the extent to cover the event, and [`with_observed`] sets the extent
 /// and drops the events outside it. Equality includes the extent.
 ///
-/// [`attribute`]: TimePointSequence::attribute
+/// [`label`]: TimePointSequence::label
+/// [`set_label`]: TimePointSequence::set_label
 /// [`is_observed`]: TimePointSequence::is_observed
 /// [`observed`]: TimePointSequence::observed
 /// [`with_observed`]: TimePointSequence::with_observed
 /// [`from_events`]: TimePointSequence::from_events
 /// [`insert`]: TimePointSequence::insert
 /// [`remove`]: TimePointSequence::remove
-/// [`StreamSystem`]: crate::StreamSystem
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimePointSequence<T> {
     /// Sorted by timestamp, and stable within one instant: events sharing a
     /// timestamp stay in the order they were added. Every method here either
     /// preserves that or restores it before returning.
     events: Vec<TimePointEvent<T>>,
-    /// What the sequence is a record of. Never absent, for the same reason a
-    /// timeline always has one.
-    attribute: Attribute,
+    /// The label: what the sequence is a record of, and its identity. Never
+    /// absent, for the same reason a timeline always has one.
+    label: String,
     /// The instants the sequence was observed over. `events` always lies inside
     /// it, except an event stamped `i64::MAX`, which no extent can cover.
     observed: Extent,
 }
 
 impl<T> TimePointSequence<T> {
-    /// Create an empty record of the quantity `attribute`.
+    /// Create an empty record of the quantity `label`.
     #[must_use]
-    pub fn new(attribute: impl Into<String>) -> Self {
+    pub fn new(label: impl Into<String>) -> Self {
         Self {
             events: Vec::new(),
-            attribute: Attribute::name(attribute),
+            label: label.into(),
             observed: Extent::everything(),
         }
     }
 
-    /// Build a record of `attribute` from events already in hand.
+    /// Build a record of `label` from events already in hand.
     ///
     /// The usual way to create one when the data exists up front rather than
     /// arriving over time. The events may be in any order; they are sorted
@@ -125,13 +124,13 @@ impl<T> TimePointSequence<T> {
     /// assert_eq!(readings.first().map(|e| e.timestamp()), Some(10));
     /// ```
     #[must_use]
-    pub fn from_events(attribute: impl Into<String>, mut events: Vec<TimePointEvent<T>>) -> Self {
+    pub fn from_events(label: impl Into<String>, mut events: Vec<TimePointEvent<T>>) -> Self {
         // Stable, so events sharing an instant keep their given order.
         events.sort_by_key(TimePointEvent::timestamp);
 
         Self {
             events,
-            attribute: Attribute::name(attribute),
+            label: label.into(),
             observed: Extent::everything(),
         }
     }
@@ -141,13 +140,13 @@ impl<T> TimePointSequence<T> {
     /// Unlike `with_observed` it does not clip, because the edges of a timeline
     /// sit on the exclusive end of its extent.
     pub(crate) const fn from_parts(
-        attribute: Attribute,
+        label: String,
         events: Vec<TimePointEvent<T>>,
         observed: Extent,
     ) -> Self {
         Self {
             events,
-            attribute,
+            label,
             observed,
         }
     }

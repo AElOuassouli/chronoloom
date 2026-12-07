@@ -304,7 +304,7 @@ fn matching_with<T: PointValue>(
         .collect();
 
     Some(
-        TimePointSequence::from_parts(typed.attribute().clone(), events, typed.observed().clone())
+        TimePointSequence::from_parts(typed.label().to_owned(), events, typed.observed().clone())
             .into(),
     )
 }

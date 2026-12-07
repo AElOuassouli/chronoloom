@@ -46,7 +46,7 @@ fn both_modes_save_the_same_format_2_document_but_for_the_mode_and_load_it_back(
 
         let saved_live = serde_json::to_value(&live).unwrap();
         let mut saved_batch = serde_json::to_value(&batch).unwrap();
-        assert_eq!(saved_live["format"], 2);
+        assert_eq!(saved_live["format"], 3);
         assert_eq!(saved_live["mode"], "live");
         assert_eq!(saved_batch["mode"], "batch");
         saved_batch["mode"] = json!("live");

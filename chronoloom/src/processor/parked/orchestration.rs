@@ -158,16 +158,16 @@ impl Orchestration {
         Ok(processor)
     }
 
-    /// Replace the attribute of the stream under `id`, unless it is derived.
+    /// Replace the label of the stream under `id`, unless it is derived.
     pub(crate) fn relabel(
         &self,
         streams: &mut Streams,
         id: &str,
-        attribute: String,
+        label: String,
     ) -> Result<(), UpdateError> {
         let id = StreamId::from(id);
         self.writable(&id)?;
-        Ok(streams::relabel(streams, id.as_str(), attribute)?)
+        Ok(streams::relabel(streams, id.as_str(), label)?)
     }
 
     /// Narrow every stream but the derived ones to `extent`, then evaluate

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use chronoloom::{
     Event, Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
-    TimePointSequence, Unit, Value,
+    TimePointSequence, Value,
 };
 
 fn point(timestamp: i64, value: impl Into<Value>) -> Event {
@@ -19,8 +19,8 @@ const fn interval(start: i64, end: Option<i64>) -> Event {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut temperature = TimePointSequence::<f64>::new("temperature");
-    temperature.set_unit(Some(Unit::Seconds));
+    // The ticks are seconds here: the caller's choice, chronoloom never interprets them.
+    let temperature = TimePointSequence::<f64>::new("temperature");
     // The door was watched from 0 to 20 only: after 20 it is unknown.
     let watched = Extent::from_spans(vec![TimeIntervalEvent::span(0, 20)?]);
 

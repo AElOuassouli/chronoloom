@@ -50,14 +50,14 @@
 <section id="model">
   <h2>Model</h2>
   <ol class="definitions">
-    <li><strong>Time.</strong> $T = \mathbb{Z}$: instants are integer ticks, whose unit is a property of the
-    sequence; the library only compares and subtracts them.</li>
+    <li><strong>Time.</strong> $T = \mathbb{Z}$: instants are integer ticks, in a unit the caller chooses; the
+    library only compares and subtracts them.</li>
     <li><strong>Point event.</strong> $(t, v)$ with $t \in T$ and $v \in V_\tau$, for a dtype
     $\tau \in \{\text{bool}, \text{integer}, \text{float}, \text{text}\}$.</li>
     <li><strong>Interval.</strong> $[s, e) = \{t \in T : s \le t &lt; e\}$ with $s &lt; e$: half-open, so
     $[0, 5)$ and $[5, 9)$ share no instant. An interval not closed yet is $[s, \infty)$: started, its end
     unknown.</li>
-    <li><strong>Point sequence.</strong> A label $\ell$, an optional unit, a dtype $\tau$, and point events of
+    <li><strong>Point sequence.</strong> A label $\ell$, an optional unit for its values, a dtype $\tau$, and point events of
     dtype $\tau$ ordered by $t$; events at one instant keep their arrival order.</li>
     <li><strong>Timeline.</strong> One state over time: the set $A \subseteq T$ of instants where it is active,
     stored as disjoint, non-touching intervals — touching or overlapping intervals merge.</li>
@@ -76,7 +76,7 @@
 
 <section id="example">
   <h2>Example</h2>
-  <p>A room: a temperature in seconds, a log, and two timelines, <code>running</code> and
+  <p>A room: a temperature, a log, and two timelines, <code>running</code> and
   <code>door_open</code>, the door watched from 0 to 20 only. One batch records them all, then the example reads
   <code>running ∩ ¬door_open</code> at three instants. It is <code>cargo run --example overview</code> in the
   repository, and running it checks every value shown.</p>

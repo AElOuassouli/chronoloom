@@ -47,13 +47,13 @@ assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 
 ## Loading validates
 
-Loading validates. A document that loads gives values whose invariants hold, as
-though they had been built in code: spans that overlap, touch or come unsorted
-are normalized, and one that ends before it starts is refused; point events are
-sorted, ties keeping their stored order; data outside the extent a sequence was
-observed over is refused (a point stamped `i64::MAX` excepted, as documented);
-and a processor must pass `Processor::check`, so a stored processor that loads
-is a valid one. A refusal says what was wrong and names the stream's label, and
+A document that loads gives values whose invariants hold, as though they had
+been built in code: spans that overlap, touch or come unsorted are normalized,
+and one that ends before it starts is refused; point events are sorted, ties
+keeping their stored order; data outside the extent a sequence was observed
+over is refused (a point stamped `i64::MAX` excepted, as documented); and a
+processor must pass `Processor::check`, so a stored processor that loads is a
+valid one. A refusal says what was wrong and names the stream's label, and
 a label that appears twice in a system is refused.
 
 ## Value types

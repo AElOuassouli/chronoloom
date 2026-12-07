@@ -1,8 +1,8 @@
 # Concepts
 
 The model states what the library computes, in eight short definitions: time, events, sequences and timelines,
-the observed extent, the three-valued algebra and the stream system. Each definition is numbered and builds on
-the ones before it, so they read in order; the chapters of the guide show each one at work in code.
+the observed extent, the three-valued algebra and the stream system. Each definition is numbered and builds mostly
+on the ones before it, so they read in order; the chapters of the guide show each one at work in code.
 
 - [Time and events](time-and-events.md): definitions 1 to 3, the instants, the point event and the half-open
   interval.

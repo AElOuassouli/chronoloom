@@ -1,9 +1,9 @@
 # chronoloom
 
 Set algebra over time points and intervals, in a small Rust library with no
-dependencies unless you ask for the optional `serde` feature. Events become
-timelines, timelines combine with set operations, and formulas run over a
-recording held whole.
+dependencies unless you ask for the optional `serde` or `json-schema`
+feature. Events become timelines, timelines combine with set operations, and
+formulas run over a recording held whole.
 
 The library is three layers, each usable on its own and each built on the one
 beneath it:
@@ -42,8 +42,8 @@ assert_eq!(both.label(), "running ∩ watched");
 - The [guide](https://aelouassouli.github.io/chronoloom/guide/) walks through
   the library, from its primitives to processors and saving and loading.
 - The [model](https://aelouassouli.github.io/chronoloom/model/) states it in
-  short definitions: time, events, timelines, the observed extent and the
-  three-valued algebra.
+  short definitions: time, events, sequences and timelines, the observed
+  extent, the three-valued algebra and the stream system.
 - The Rust API is on [docs.rs](https://docs.rs/chronoloom) and, for the latest
   release, on the
   [project site](https://aelouassouli.github.io/chronoloom/rust/chronoloom/).

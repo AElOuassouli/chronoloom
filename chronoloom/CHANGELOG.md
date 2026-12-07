@@ -224,15 +224,15 @@
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
-- The project site, <https://aelouassouli.github.io/chronoloom/>, as the
-  crate's homepage.
-- A guide on the project site, its chapters in `guide/` and their examples
-  run as doctests.
+- The project site, <https://aelouassouli.github.io/chronoloom/>, the
+  crate's homepage: the guide, the model in short definitions, and the API
+  reference of the latest release. The guide's chapters are in `guide/`, and
+  their examples run as doctests.
 
 ## Changed
 
-- The README's narrative moved to a guide on the project site; the README is
-  now a short introduction.
+- The README's narrative moved to the guide; the README is now a short
+  introduction with links to the site.
 
 ## Removed
 

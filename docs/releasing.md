@@ -55,7 +55,8 @@ published crate version is permanent and cannot be reused.
 After a successful `chronoloom` release, the
 [`pages`](../.github/workflows/pages.yml) workflow builds the project site from
 the new tag and deploys it to GitHub Pages. It runs `site/build.py` through uv
-(`uv run --project site python site/build.py`, what `make site` runs): the
+(`uv run --locked --project site python site/build.py`; `make site` runs the
+same without `--locked`): the
 Zensical pages of `site/`, the guide from `chronoloom/guide/`, the overview
 example and the rustdoc. A fix to the pages alone does not need a release: run
 `pages` by hand with `ref` set to the branch or commit holding the fix; `site/`

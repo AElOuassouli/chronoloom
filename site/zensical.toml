@@ -2,7 +2,7 @@
 # version, runs Zensical, then puts the rustdoc of chronoloom under rust/.
 [project]
 site_name = "chronoloom"
-site_description = "chronoloom: a Rust-based data stream processing library, with a Python API."
+site_description = "chronoloom: set algebra over time points and intervals, in Rust, with a Python API."
 docs_dir = "docs"
 site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"

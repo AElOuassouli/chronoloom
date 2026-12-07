@@ -27,6 +27,10 @@ nav = [
   ] },
   { "Rust API" = "rust/chronoloom/index.html" },
   { "Python" = "https://pypi.org/project/chronoloompy/" },
+  { "Changelog" = [
+    { "chronoloom" = "https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/CHANGELOG.md" },
+    { "chronoloompy" = "https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/CHANGELOG.md" },
+  ] },
 ]
 
 [project.theme]

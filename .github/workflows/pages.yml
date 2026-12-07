@@ -87,7 +87,7 @@ jobs:
 
       # The toolchain follows rust-toolchain.toml, installed on first use.
       - name: Build the site
-        run: uv run --project site python site/build.py
+        run: uv run --locked --project site python site/build.py
 
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

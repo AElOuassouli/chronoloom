@@ -9,7 +9,7 @@ use super::TimePointSequence;
 
 impl<T: Clone> TimePointSequence<T> {
     /// The part of the sequence inside `range`: its events there, its extent
-    /// narrowed to the range, and the same label.
+    /// narrowed to the range, and the same label and unit.
     ///
     /// Accepts any Rust range. Unlike [`range`], a reversed range is not an
     /// error: it holds no instant, so the result is empty and observed
@@ -41,8 +41,9 @@ impl<T: Clone> TimePointSequence<T> {
 
         Self {
             events,
-            attribute: self.attribute.clone(),
+            label: self.label.clone(),
             observed,
+            unit: self.unit,
         }
     }
 }

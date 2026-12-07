@@ -2,8 +2,6 @@
 
 use core::fmt;
 
-use crate::stream_system::StreamId;
-
 use super::condition::Pattern;
 
 /// What a point output is: formulas whose result is a point sequence rather
@@ -38,21 +36,21 @@ pub enum Events {
     /// sample before it.
     Changes {
         /// The stream of points to read.
-        stream: StreamId,
+        stream: String,
     },
 }
 
 impl Events {
     /// The points of `stream` with the repeats dropped.
     #[must_use]
-    pub fn changes(stream: impl Into<StreamId>) -> Self {
+    pub fn changes(stream: impl Into<String>) -> Self {
         Self::Changes {
             stream: stream.into(),
         }
     }
 
     /// Every stream the events read, with repeats.
-    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
+    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a String>) {
         match self {
             Self::Matching(pattern) => streams.push(&pattern.stream),
             Self::Changes { stream } => streams.push(stream),

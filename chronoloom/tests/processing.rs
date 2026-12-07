@@ -11,7 +11,7 @@ mod update;
 
 use chronoloom::{
     Condition, Events, Extent, Formula, Pattern, ProcessError, Processor, Recipe, StreamSystem,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use between::between_states;
@@ -59,7 +59,7 @@ fn motion_between() -> Formula {
 
 fn system_with(motion: TimePointSequence<String>) -> StreamSystem {
     let mut system = StreamSystem::batch();
-    system.insert_stream("motion", motion).unwrap();
+    system.insert_stream(motion).unwrap();
     system
 }
 
@@ -199,7 +199,7 @@ fn patterns_compare_by_stream_value_type_and_condition() {
     assert_eq!(pattern.value_type_name(), "i64");
     assert_eq!(
         format!("{pattern:?}"),
-        "Pattern { stream: StreamId(\"count\"), condition: Greater(5) }"
+        "Pattern { stream: \"count\", condition: Greater(5) }"
     );
 }
 
@@ -279,7 +279,7 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
     );
     let mut system = StreamSystem::batch();
     system
-        .insert_stream("signal", numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
+        .insert_stream(numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
         .unwrap();
 
     // Opens at 1, closes at 4, opens at 6, and stays open, known at 6 only
@@ -387,17 +387,16 @@ fn a_span_left_open_in_an_earlier_run_is_open_and_the_runs_after_it_unknown() {
 #[test]
 fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
     let observed = window(0, 100);
-    let open_at = |at: i64| {
-        let mut timeline = TimeIntervalSequence::new("up").with_observed(observed.clone());
+    let open_at = |label: &str, at: i64| {
+        let mut timeline = TimeIntervalSequence::new(label).with_observed(observed.clone());
         timeline.start_at(at).unwrap();
         timeline
     };
     let mut system = StreamSystem::batch();
-    system.insert_stream("a", open_at(10)).unwrap();
-    system.insert_stream("b", open_at(30)).unwrap();
+    system.insert_stream(open_at("a", 10)).unwrap();
+    system.insert_stream(open_at("b", 30)).unwrap();
     system
         .insert_stream(
-            "closed",
             TimeIntervalSequence::from_spans("closed", vec![span(0, 100)]).with_observed(observed),
         )
         .unwrap();
@@ -441,8 +440,8 @@ fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
     let b =
         TimeIntervalSequence::from_spans("b", vec![span(150, 160)]).with_observed(window(0, 200));
     let mut system = StreamSystem::batch();
-    system.insert_stream("a", a).unwrap();
-    system.insert_stream("b", b).unwrap();
+    system.insert_stream(a).unwrap();
+    system.insert_stream(b).unwrap();
 
     let either = Formula::state("a")
         .or(Formula::state("b"))
@@ -461,8 +460,8 @@ fn openness_depends_on_how_the_formula_is_written() {
     let mut b = TimeIntervalSequence::new("b").with_observed(window(0, 100));
     b.start_at(10).unwrap();
     let mut system = StreamSystem::batch();
-    system.insert_stream("a", a).unwrap();
-    system.insert_stream("b", b).unwrap();
+    system.insert_stream(a).unwrap();
+    system.insert_stream(b).unwrap();
     let evaluate = |formula: Formula| formula.evaluate_over(&system).unwrap();
 
     let flat = evaluate(Formula::state("a").or(Formula::state("b")));
@@ -520,13 +519,11 @@ fn between_two_members_is_observed_where_both_are() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "door",
             words("door", &[(5, "open"), (10, "open"), (60, "open")]).with_observed(window(0, 100)),
         )
         .unwrap();
     system
         .insert_stream(
-            "light",
             words("light", &[(5, "off"), (30, "off"), (70, "off")]).with_observed(window(0, 50)),
         )
         .unwrap();
@@ -550,9 +547,7 @@ fn while_holds_the_last_sample() {
         .map(|(index, count)| (index as i64 * 10, *count))
         .collect();
     let mut system = StreamSystem::batch();
-    system
-        .insert_stream("count", numbers("count", &events))
-        .unwrap();
+    system.insert_stream(numbers("count", &events)).unwrap();
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
     let active = crowded.evaluate_over(&system).unwrap();
 
@@ -567,10 +562,7 @@ fn while_holds_the_last_sample() {
 fn while_holds_the_last_sample_to_the_end_of_the_extent() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
-            "count",
-            numbers("count", &[(10, 2), (20, 9)]).with_observed(window(0, 100)),
-        )
+        .insert_stream(numbers("count", &[(10, 2), (20, 9)]).with_observed(window(0, 100)))
         .unwrap();
     let active = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)))
         .evaluate_over(&system)
@@ -586,10 +578,7 @@ fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
     let spans_of = |events: &[(i64, i64)]| {
         let mut system = StreamSystem::batch();
         system
-            .insert_stream(
-                "count",
-                numbers("count", events).with_observed(window(0, 40)),
-            )
+            .insert_stream(numbers("count", events).with_observed(window(0, 40)))
             .unwrap();
         bounds(&crowded.evaluate_over(&system).unwrap())
     };
@@ -603,7 +592,6 @@ fn while_restarts_in_each_run_of_the_extent() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "count",
             numbers("count", &[(5, 8), (70, 8)])
                 .with_observed(Extent::from_spans(vec![span(0, 50), span(60, 100)])),
         )
@@ -621,7 +609,6 @@ fn while_within_reads_a_range() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "level",
             numbers("level", &[(0, 4), (10, 5), (20, 9), (30, 10)]).with_observed(window(0, 50)),
         )
         .unwrap();
@@ -645,7 +632,6 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "door",
             words(
                 "door",
                 &[(5, "open"), (9, "open"), (9, "open"), (12, "close")],
@@ -670,13 +656,10 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
 fn two_states() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
-            "a",
-            timeline("a", &[(0, 10), (20, 30)]).with_observed(window(0, 40)),
-        )
+        .insert_stream(timeline("a", &[(0, 10), (20, 30)]).with_observed(window(0, 40)))
         .unwrap();
     system
-        .insert_stream("b", timeline("b", &[(5, 25)]).with_observed(window(0, 50)))
+        .insert_stream(timeline("b", &[(5, 25)]).with_observed(window(0, 50)))
         .unwrap();
     system
 }
@@ -722,12 +705,8 @@ fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
 #[test]
 fn evaluation_names_what_went_wrong() {
     let mut system = StreamSystem::batch();
-    system
-        .insert_stream("count", numbers("count", &[(1, 1)]))
-        .unwrap();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(numbers("count", &[(1, 1)])).unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
     let count = |condition| Formula::while_matching(Pattern::new("count", condition));
 
     assert_eq!(
@@ -789,9 +768,7 @@ fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
 
     // A shift too large for a bounded span saturates rather than failing.
     let mut system = StreamSystem::batch();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
     let pushed = Formula::state("up")
         .shift(i64::MAX, i64::MAX)
         .evaluate_over(&system)
@@ -892,14 +869,9 @@ fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
 fn every_points_recipe_evaluates_like_its_events() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
-            "door",
-            words("door", &[(5, "open"), (7, "open"), (9, "close")]),
-        )
+        .insert_stream(words("door", &[(5, "open"), (7, "open"), (9, "close")]))
         .unwrap();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
     for events in [
         Events::Matching(word("door", "open")),
         Events::changes("door"),
@@ -917,7 +889,6 @@ fn matching_keeps_the_points_and_their_values() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "door",
             words("door", &[(5, "open"), (7, "close"), (9, "open")]).with_observed(window(0, 20)),
         )
         .unwrap();
@@ -943,9 +914,7 @@ fn matching_keeps_the_points_and_their_values() {
 #[test]
 fn matching_and_between_report_what_cannot_be_read() {
     let mut system = system_with(words("motion", &[(10, "start")]));
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
 
     assert_eq!(
         Events::Matching(word("nothing", "x")).evaluate_over(&system),
@@ -976,7 +945,6 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            "door",
             words(
                 "door",
                 &[
@@ -1011,16 +979,31 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
 }
 
 #[test]
+fn matching_points_and_changes_keep_the_unit_of_their_input() {
+    for unit in [Some(Unit::Milliseconds), None] {
+        let mut door = words("door", &[(5, "open"), (9, "close"), (12, "open")]);
+        door.set_unit(unit);
+        let mut system = StreamSystem::batch();
+        system.insert_stream(door).unwrap();
+
+        let matched = Events::Matching(word("door", "open"))
+            .evaluate_over(&system)
+            .unwrap();
+        let changes = Events::changes("door").evaluate_over(&system).unwrap();
+
+        assert_eq!(matched.unit(), unit);
+        assert_eq!(changes.unit(), unit);
+    }
+}
+
+#[test]
 fn changes_take_the_last_recorded_of_the_points_sharing_an_instant() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(numbers(
             "count",
-            numbers(
-                "count",
-                &[(5, 1), (10, 2), (10, 1), (15, 1), (20, 3), (20, 3)],
-            ),
-        )
+            &[(5, 1), (10, 2), (10, 1), (15, 1), (20, 3), (20, 3)],
+        ))
         .unwrap();
     let changes = Events::changes("count").evaluate_over(&system).unwrap();
     let points = changes.as_time_point::<i64>().unwrap();
@@ -1037,7 +1020,7 @@ fn changes_report_what_cannot_be_read() {
     let system = system_with(words("motion", &[(10, "start")]));
     let mut with_timeline = system.clone();
     with_timeline
-        .insert_stream("up", timeline("up", &[(0, 5)]))
+        .insert_stream(timeline("up", &[(0, 5)]))
         .unwrap();
 
     assert!(matches!(
@@ -1056,7 +1039,7 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points).unwrap();
+        system.insert_stream(points).unwrap();
 
         let processor = vec![
             Processor::new("changes", "changes", Events::changes("p")),
@@ -1079,7 +1062,7 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
         }));
 
         let mut together = system.clone();
-        together.insert_stream("changes", once.clone()).unwrap();
+        together.insert_stream(once.clone()).unwrap();
         let original = Formula::while_matching(Pattern::new("p", condition.clone()))
             .evaluate_over(&together)
             .unwrap();
@@ -1097,8 +1080,8 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
 fn apply(system: &mut StreamSystem, processors: &[Processor]) -> Result<(), ProcessError> {
     let derived = update::run(system, processors)?;
     for id in derived.derived() {
-        let sequence = derived.get(id.as_str()).expect("listed").clone();
-        system.insert_stream(id.clone(), sequence).unwrap();
+        let sequence = derived.get(id).expect("listed").clone();
+        system.insert_stream(sequence).unwrap();
     }
     Ok(())
 }
@@ -1106,22 +1089,17 @@ fn apply(system: &mut StreamSystem, processors: &[Processor]) -> Result<(), Proc
 #[test]
 fn each_processor_files_its_output_under_its_id() {
     let mut system = system_with(words("motion", &[(10, "start"), (25, "end")]));
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
 
     let processor = vec![
         Processor::new("active", "active", motion_between()),
         Processor::new("changes", "changes", Events::changes("motion")),
     ];
-    assert_eq!(processor[0].output().as_str(), "active");
+    assert_eq!(processor[0].output(), "active");
     assert_eq!(processor[0].recipe(), &Recipe::Timeline(motion_between()));
 
     let derived = update::run(&system, &processor).unwrap();
-    assert!(derived
-        .derived()
-        .map(|id| id.as_str())
-        .eq(["active", "changes"]));
+    assert!(derived.derived().eq(["active", "changes"]));
     assert_eq!(bounds(derived.intervals("active").unwrap()), [(10, 25)]);
     assert!(derived.points::<String>("changes").is_some());
 }
@@ -1220,7 +1198,7 @@ fn occurs_matches_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points.clone()).unwrap();
+        system.insert_stream(points.clone()).unwrap();
 
         let active = Formula::occurs(Pattern::new("p", condition))
             .evaluate_over(&system)
@@ -1239,10 +1217,10 @@ fn occurs_matches_its_definition_at_every_instant() {
 fn hold_is_active_for_a_duration_from_each_matching_point() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(words(
             "p",
-            words("p", &[(0, "a"), (2, "a"), (3, "b"), (10, "a"), (20, "a")]),
-        )
+            &[(0, "a"), (2, "a"), (3, "b"), (10, "a"), (20, "a")],
+        ))
         .unwrap();
     let pattern = word("p", "a");
 
@@ -1293,7 +1271,7 @@ fn hold_equals_its_shifted_occurs_and_its_definition_at_every_instant() {
         let (condition, test) = random_test(random);
         let ticks = random.between(1, 6);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points.clone()).unwrap();
+        system.insert_stream(points.clone()).unwrap();
 
         let pattern = Pattern::new("p", condition);
         let held = Formula::hold(pattern.clone(), ticks)
@@ -1328,7 +1306,7 @@ fn while_matches_its_definition_at_every_instant() {
         let points = random_numbers(random);
         let (condition, test) = random_test(random);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points.clone()).unwrap();
+        system.insert_stream(points.clone()).unwrap();
 
         let active = Formula::while_matching(Pattern::new("p", condition))
             .evaluate_over(&system)
@@ -1357,7 +1335,7 @@ fn while_within_matches_its_definition_at_every_instant() {
         let (condition, test) = random_test(random);
         let timeout = random.between(1, 12);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points.clone()).unwrap();
+        system.insert_stream(points.clone()).unwrap();
 
         let active = Formula::while_within(Pattern::new("p", condition), timeout)
             .evaluate_over(&system)
@@ -1391,7 +1369,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
         let points = random_numbers(random);
         let (condition, _) = random_test(random);
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", points).unwrap();
+        system.insert_stream(points).unwrap();
 
         let pattern = || Pattern::new("p", condition.clone());
         // Longer than the domain, so no sample or run is ever that long.
@@ -1418,10 +1396,7 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
 fn while_within_leaves_what_follows_the_timeout_unknown() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
-            "count",
-            numbers("count", &[(10, 9), (50, 1), (60, 9)]).with_observed(window(0, 100)),
-        )
+        .insert_stream(numbers("count", &[(10, 9), (50, 1), (60, 9)]).with_observed(window(0, 100)))
         .unwrap();
     let crowded = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 15);
     let active = crowded.evaluate_over(&system).unwrap();
@@ -1457,7 +1432,7 @@ fn not_of_a_state_started_on_the_default_extent_is_unknown_after_the_start() {
     let mut up = TimeIntervalSequence::new("up");
     up.start_at(10).unwrap();
     let mut system = StreamSystem::batch();
-    system.insert_stream("up", up).unwrap();
+    system.insert_stream(up).unwrap();
 
     let not_up = (!Formula::state("up")).evaluate_over(&system).unwrap();
     assert_eq!(bounds(&not_up), [(i64::MIN, 10)]);
@@ -1494,9 +1469,7 @@ fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
             }
         }
         let mut system = system_with(words("motion", &inputs).with_observed(extent.clone()));
-        system
-            .insert_stream("fed", fed.with_observed(extent))
-            .unwrap();
+        system.insert_stream(fed.with_observed(extent)).unwrap();
 
         let state = Formula::state("fed").evaluate_over(&system).unwrap();
         let between = motion_between().evaluate_over(&system).unwrap();
@@ -1510,14 +1483,15 @@ fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
 fn between_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
         let first = random_numbers(random);
-        let second = random_numbers(random);
+        let mut second = random_numbers(random);
+        second.set_label("q");
         let same_member = random.chance(1, 2);
         let (start_condition, starts) = random_test(random);
         let (end_condition, ends) = random_test(random);
 
         let mut system = StreamSystem::batch();
-        system.insert_stream("p", first.clone()).unwrap();
-        system.insert_stream("q", second.clone()).unwrap();
+        system.insert_stream(first.clone()).unwrap();
+        system.insert_stream(second.clone()).unwrap();
         let end_key = if same_member { "p" } else { "q" };
         let closing = if same_member { &first } else { &second };
 
@@ -1599,9 +1573,7 @@ fn check_accepts_a_processor_that_reads_another_output_or_a_member() {
 #[test]
 fn a_failure_in_a_chain_leaves_the_system_as_it_was() {
     let mut system = StreamSystem::batch();
-    system
-        .insert_stream("up", timeline("up", &[(0, 5)]))
-        .unwrap();
+    system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
     let untouched = system.clone();
 
     let processor = vec![

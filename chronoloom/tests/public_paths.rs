@@ -8,31 +8,34 @@
 
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
 use chronoloom::primitives::time_point::TimePointEvent;
-use chronoloom::primitives::Timestamp;
-use chronoloom::processing::{Condition, Events, Formula, Kind, Pattern, ProcessError, Recipe};
-use chronoloom::sequences::attribute::{Attribute, SetOperation};
+use chronoloom::primitives::{
+    DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,
+    Value, ValueTypeError,
+};
+use chronoloom::processing::{Condition, DType, Events, Formula, Pattern, ProcessError, Recipe};
 use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::{
-    AnyPointSequence as SequencesAnyPointSequence, Kind as SequencesKind,
-    PointValue as SequencesPointValue, Sequence as SequencesSequence,
+    DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
+    SequenceError as SequencesSequenceError, Unit as SequencesUnit,
 };
-use chronoloom::stream_system::{
-    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
+use chronoloom::stream_system::{DatasetMode, PointValue, RecordError, Sequence};
+use chronoloom::{
+    Condition as RootCondition, DType as RootDType, DatasetMode as RootDatasetMode,
+    Events as RootEvents, Formula as RootFormula, Pattern as RootPattern,
+    ProcessError as RootProcessError, Processor as RootProcessor, Recipe as RootRecipe,
+    StreamSystem as RootStreamSystem,
 };
 use chronoloom::{
-    AnyPointSequence as RootAnyPointSequence, Attribute as RootAttribute,
+    Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
+    ValueTypeError as RootValueTypeError,
+};
+use chronoloom::{
     IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
-    Sequence as RootSequence, SetOperation as RootSetOperation, StreamId as RootStreamId,
+    Sequence as RootSequence, SequenceError as RootSequenceError,
     TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
     TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
-    Timestamp as RootTimestamp,
-};
-use chronoloom::{
-    Condition as RootCondition, DatasetMode as RootDatasetMode, Events as RootEvents,
-    Formula as RootFormula, Kind as RootKind, Pattern as RootPattern,
-    ProcessError as RootProcessError, Processor as RootProcessor, Recipe as RootRecipe,
-    StreamSystem as RootStreamSystem, Update as RootUpdate, UpdateError as RootUpdateError,
+    Timestamp as RootTimestamp, Unit as RootUnit,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the
@@ -60,16 +63,13 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
         back_to_root::<T>();
     }
     fn back_to_sequences<T: SequencesPointValue>() {}
-    fn back_to_root<T: RootPointValue>() {}
+    fn back_to_root<T: RootPointValue>() {
+        back_to_primitives::<T>();
+    }
+    fn back_to_primitives<T: PrimitivesPointValue>() {
+        back_to_sequences::<T>();
+    }
 
-    same(
-        core::marker::PhantomData::<SequencesAnyPointSequence>,
-        core::marker::PhantomData::<AnyPointSequence>,
-    );
-    same(
-        core::marker::PhantomData::<SequencesAnyPointSequence>,
-        core::marker::PhantomData::<RootAnyPointSequence>,
-    );
     same(
         core::marker::PhantomData::<SequencesSequence>,
         core::marker::PhantomData::<Sequence>,
@@ -80,7 +80,34 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     );
     via_sequences::<f64>();
 
-    let kind: SequencesKind = Kind::Float;
-    let root: RootKind = kind;
-    assert_eq!(root, SequencesKind::Float);
+    let dtype: SequencesDType = DType::Float;
+    let root: RootDType = dtype;
+    let primitives: PrimitivesDType = root;
+    assert_eq!(primitives, SequencesDType::Float);
+
+    same(
+        core::marker::PhantomData::<Value>,
+        core::marker::PhantomData::<RootValue>,
+    );
+    same(
+        core::marker::PhantomData::<Event>,
+        core::marker::PhantomData::<RootEvent>,
+    );
+    same(
+        core::marker::PhantomData::<ValueTypeError>,
+        core::marker::PhantomData::<RootValueTypeError>,
+    );
+    fn via_temporal<T: Temporal>(event: &T) -> Timestamp {
+        via_root_temporal(event)
+    }
+    fn via_root_temporal<T: RootTemporal>(event: &T) -> Timestamp {
+        event.start()
+    }
+    assert_eq!(
+        via_temporal(&Event::Interval {
+            start: 3,
+            end: None
+        }),
+        3
+    );
 }

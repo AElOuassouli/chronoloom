@@ -4,9 +4,9 @@
 //! Every type of the crate that holds data implements `Serialize` and
 //! `Deserialize`, so any self-describing format works; JSON is the one the
 //! tests and the examples use. Four types are documents on their own and
-//! start with a format version, `{ "format": 2, .. }`: [`TimePointSequence`],
+//! start with a format version, `{ "format": 3, .. }`: [`TimePointSequence`],
 //! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and
-//! [`Processor`]. Everything nested inside them (extents, events, attributes,
+//! [`Processor`]. Everything nested inside them (extents, events,
 //! formulas) carries no version of its own, so the version belongs to the
 //! document and a nested value is the same in every document.
 //!
@@ -16,7 +16,7 @@
 //! };
 //!
 //! let mut system = StreamSystem::batch();
-//! system.insert_stream("count", TimePointSequence::from_events("count", vec![
+//! system.insert_stream(TimePointSequence::from_events("count", vec![
 //!     TimePointEvent::new(3, 4_i64),
 //!     TimePointEvent::new(9, 8_i64),
 //! ]))?;
@@ -36,7 +36,7 @@
 //! assert_eq!(rules, processor);
 //!
 //! // A reader refuses any format version it does not know.
-//! let future = saved.replacen(r#""format":2"#, r#""format":3"#, 1);
+//! let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
 //! assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -51,7 +51,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":2,"attribute":{"name":"up"},"transformation":[0,0],"observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
+//!     r#"{"format":3,"label":"up","observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -70,28 +70,29 @@
 //! - Data lies inside the extent it was observed over, and a document that
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
-//! - A processor passes [`Processor::check`], and no stream appears twice in a
-//!   system or among the inputs a processor declares. A `While` timeout is
+//! - A processor passes [`Processor::check`], no label appears twice in a
+//!   system, and no stream twice among the inputs a processor declares. A `While` timeout is
 //!   positive.
-//! - A system is loaded as it is built in code: its streams are inserted.
+//! - A system is loaded as it is built in code: its streams are inserted, each
+//!   under its label.
 //!
 //! A refusal is the error of the format in use, and its message says what was
-//! wrong and, for a stream of a system, under which id.
+//! wrong and, for a stream of a system, under which label.
 //!
 //! # The closed set of value types
 //!
 //! Point sequences of a system and the patterns of a processor are generic over
 //! a value type that the document cannot name by itself, so it is tagged with a
-//! `"type"`: the [`Kind`] of the values, written as a `Kind` is saved, so a
+//! `"type"`: the [`DType`] of the values, written as a `DType` is saved, so a
 //! declared input `{"points": "float"}` and a stream tagged `"float"` name the
-//! same kind. The set of kinds is closed:
+//! same dtype. The set of dtypes is closed:
 //!
-//! | tag | kind | Rust type |
+//! | tag | dtype | Rust type |
 //! |---|---|---|
-//! | `"bool"` | [`Kind::Bool`] | `bool` |
-//! | `"integer"` | [`Kind::Integer`] | `i64` |
-//! | `"float"` | [`Kind::Float`] | `f64` |
-//! | `"text"` | [`Kind::Text`] | `String` |
+//! | `"bool"` | [`DType::Bool`] | `bool` |
+//! | `"integer"` | [`DType::Integer`] | `i64` |
+//! | `"float"` | [`DType::Float`] | `f64` |
+//! | `"text"` | [`DType::Text`] | `String` |
 //!
 //! A float is a JSON number when it is finite, `-0.0` included. JSON has no
 //! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
@@ -112,7 +113,7 @@
 //!
 //! These are the [`PointValue`] types, so every point stream of a system and
 //! every pattern of a processor has one of them. A document with another tag
-//! is an error naming the tag, the kinds the format reads, and the stream; a
+//! is an error naming the tag, the dtypes the format reads, and the stream; a
 //! tag that is not text, a number included, is an error naming the `type`
 //! field and the stream. A tag or a key given as bytes that are valid UTF-8, as
 //! some formats write strings, reads as the same text. A timeline stream is
@@ -137,10 +138,15 @@
 //!   which is a closed span to the end of time. Names are lower case with
 //!   underscores, and an enum is a string when it holds nothing and a one-key
 //!   object when it does: `"any"`, `{"equals": 5}`.
-//! - A system is `{ "format": 2, "mode": "batch", .. }`, its mode `"batch"` or
+//! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
+//!   `"milliseconds"` (the key is left out when it has none, and a document
+//!   without it loads with none), its `observed` extent, and its `events` or
+//!   `spans`.
+//! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in id order: `{ "format": 2, "mode", "streams" }`. A stream is
-//!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
+//!   `streams` in label order: `{ "format": 3, "mode", "streams" }`. A stream
+//!   is a sequence tagged with its `type`, its `label` its key in the system;
+//!   a label that appears twice is refused, naming it. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its
 //!   own, its `id`, its `output` id, its `formula` and, when it declares any,
 //!   its `inputs`. A system is saved without processors, and a `processors`
@@ -161,18 +167,18 @@
 //! # #[cfg(feature = "json-schema")]
 //! # {
 //! use chronoloom::serialisation::processor_json_schema;
-//! use chronoloom::{Formula, Input, Kind, Processor};
+//! use chronoloom::{DType, Formula, Input, Processor};
 //!
 //! let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
 //!     .with_input("door", Input::Timeline)
-//!     .with_input("temperature", Input::Points(Kind::Float));
+//!     .with_input("temperature", Input::Points(DType::Float));
 //!
 //! // Once inputs are declared, `shut` must be one of them.
 //! assert_eq!(processor.validate().unwrap_err().len(), 1);
 //!
 //! // The schema describes the document that is saved, `inputs` included.
 //! let schema = processor_json_schema();
-//! assert_eq!(schema["properties"]["format"]["const"], 2);
+//! assert_eq!(schema["properties"]["format"]["const"], 3);
 //! assert!(schema["properties"]["inputs"].is_object());
 //! # }
 //! ```
@@ -192,16 +198,17 @@
 //! | format | change |
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`Kind`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
+//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
+//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation`, and its `unit` when it has one; a system's `streams` are sequence documents keyed by their `label`, without the `stream` id |
 //!
-//! A format 1 document is refused, as any number this version does not know.
+//! A format 1 or 2 document is refused, as any number this version does not know.
 //!
 //! [`Extent`]: crate::Extent
-//! [`Kind`]: crate::Kind
-//! [`Kind::Bool`]: crate::Kind::Bool
-//! [`Kind::Integer`]: crate::Kind::Integer
-//! [`Kind::Float`]: crate::Kind::Float
-//! [`Kind::Text`]: crate::Kind::Text
+//! [`DType`]: crate::DType
+//! [`DType::Bool`]: crate::DType::Bool
+//! [`DType::Integer`]: crate::DType::Integer
+//! [`DType::Float`]: crate::DType::Float
+//! [`DType::Text`]: crate::DType::Text
 //! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue
 //! [`Processor`]: crate::Processor
@@ -233,7 +240,7 @@ pub(crate) use type_tag::{supported_value_types, TextTagged, TypeTag};
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// The `"format"` field of a document: writes [`FORMAT_VERSION`], and refuses
 /// any other number as soon as it is read.

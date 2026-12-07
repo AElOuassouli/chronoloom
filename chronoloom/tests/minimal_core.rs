@@ -32,12 +32,12 @@ fn inputs_in(mode: DatasetMode) -> StreamSystem {
 // ----------------------------------------------------------------- modes
 
 #[test]
-fn both_modes_save_the_same_format_2_document_but_for_the_mode_and_load_it_back() {
+fn both_modes_save_the_same_format_3_document_but_for_the_mode_and_load_it_back() {
     for_each_seed(property_cases(), |random, _| {
         let stream = stream(random);
         let (mut live, mut batch) = (inputs_in(DatasetMode::Live), inputs_in(DatasetMode::Batch));
         for (for_live, for_batch) in updates(random, &stream) {
-            assert_eq!(live.update(for_live), batch.update(for_batch));
+            assert_eq!(live.record_batch(for_live), batch.record_batch(for_batch));
         }
         if stream.from < stream.horizon {
             let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
@@ -46,7 +46,7 @@ fn both_modes_save_the_same_format_2_document_but_for_the_mode_and_load_it_back(
 
         let saved_live = serde_json::to_value(&live).unwrap();
         let mut saved_batch = serde_json::to_value(&batch).unwrap();
-        assert_eq!(saved_live["format"], 2);
+        assert_eq!(saved_live["format"], 3);
         assert_eq!(saved_live["mode"], "live");
         assert_eq!(saved_batch["mode"], "batch");
         saved_batch["mode"] = json!("live");
@@ -66,10 +66,7 @@ fn a_format_1_document_is_refused_in_both_modes() {
         let mut system = StreamSystem::batch();
         system.set_mode(mode);
         system
-            .insert_stream(
-                "door",
-                TimeIntervalSequence::from_spans("door", vec![span(0, 5)]),
-            )
+            .insert_stream(TimeIntervalSequence::from_spans("door", vec![span(0, 5)]))
             .unwrap();
         let loaded = round_trip(&system);
         assert_eq!(loaded, system);

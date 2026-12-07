@@ -4,11 +4,9 @@ use std::collections::BTreeMap;
 
 use crate::primitives::TimeIntervalEvent;
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 use super::reading::read;
 
@@ -24,7 +22,7 @@ impl Occurs {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let marks = read(&self.pattern, inputs)?;
         let spans = marks
@@ -36,8 +34,7 @@ impl Occurs {
             .collect();
 
         Ok(TimeIntervalSequence::from_parts(
-            Attribute::name(format!("occurs({})", self.pattern)),
-            (0, 0),
+            format!("occurs({})", self.pattern),
             normalize(spans),
             marks.observed.clone(),
         ))

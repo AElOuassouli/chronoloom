@@ -2,6 +2,58 @@
 
 ## Added
 
+- `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`,
+  for `bool`, `i64`, `f64` and `String`), in modules `primitives`,
+  `sequences` and `processing` and at the crate root, the same type
+  everywhere: `PointValue::DTYPE` for a value type, `Value::dtype()` for a
+  value, `Sequence::dtype()` for a sequence (`None` for a timeline), and what
+  `Input::Points` declares. It is `#[non_exhaustive]`, so more dtypes can be
+  added without a breaking change. The JSON Schema of a processor names its
+  definition `DType`.
+- `Value`, a value of any dtype (`Bool(bool)`, `Integer(i64)`, `Float(f64)`,
+  `Text(String)`), with `dtype()`, `From` a `bool`, `i64`, `f64`, `String` or
+  `&str`, and `TryFrom` back to those types, failing with `ValueTypeError`
+  (`expected` and `found` dtypes). With `serde`, a value is saved as its
+  dtype name holding the value (`{"float": 21.5}`); a float that is not finite
+  is written as `serde` writes an `f64`, which `serde_json` writes as `null`.
+- `Event`, an event of either shape: `Point(TimePointEvent<Value>)`, or
+  `Interval { start, end }` whose `end` is `None` while the interval is not
+  closed. Plain data, not validated.
+- `Temporal`, the `start()` and `end()` of any event, implemented by
+  `TimePointEvent` (its instant for both), `TimeIntervalEvent` and `Event`.
+- `Value`, `ValueTypeError`, `Event`, `Temporal`, `DType` and `PointValue` are
+  in module `primitives` and at the crate root; `Sequence` is in `sequences`,
+  and `Sequence` and `PointValue` are also in `stream_system`.
+- Every sequence stores a `label`, a plain string that is its identity, and the
+  constructors take it first. `set_label(label)` replaces it, on
+  `TimePointSequence`, `TimeIntervalSequence` and, now public, `Sequence`.
+  `label()` on the three types now returns the stored `&str` rather than an
+  owned `String` (a breaking change). Set operations, `complement` and
+  `transform` give their result a default label written out of their
+  operands' labels: `A ∪ B`, `A ∩ B`, `A \ B`, `A △ B`, `¬A` and
+  `A[alpha, beta]` (`A` for `[0, 0]`). An operand is written in parentheses
+  when its label holds a space outside parentheses and square brackets, or
+  when its brackets are unbalanced; a transformed complement is written
+  `(¬A)[1, 2]`, and transforms are not folded: `A[1, 2][3, 4]`.
+- `Unit`, the unit the values of a sequence are in: `Seconds` or
+  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
+  `Sequence` carries an optional one, `None` from every constructor, read with
+  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
+  both operands have the same one, and give none otherwise; every other
+  operation keeps it. Equality includes it; `covers_same` does not. Nothing
+  converts between units.
+- A sequence records `Event`s alone, all or nothing:
+  `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
+  event's shape and dtype are checked first, then a timeline's intervals in
+  time order (by start, and at one start an interval not closed before one with
+  an end); nothing changes on any error. Points go in through one `Extend`, so
+  a batch of in-order points costs no sort. The refusal is a `SequenceError`:
+  `ShapeMismatch`, `DTypeMismatch { expected, found }` (two `DType`s, printed
+  as `the sequence holds float values, not text`), or
+  `Interval(IntervalError)`, naming the first instant in time order that fails.
+- `TimeIntervalSequence::record_interval(start, end)`: `end` `None` opens a span
+  as `start_at`, an end for the span open since `start` closes it as `end_at`,
+  and any other end inserts the whole span as `insert`.
 - `Extent`, the instants a sequence was observed over, as normalized spans.
   Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
   to everything, so existing behaviour is unchanged. `observed()`,
@@ -11,11 +63,10 @@
 - The set operations and `transform` of `TimeIntervalSequence` follow
   three-valued logic: a result is known wherever it can be decided from what is
   known, and its extent says where. `TimeIntervalSequence::complement` is the
-  observed instants that are not active, labelled `¬A` (`Attribute::Complement`).
+  observed instants that are not active, labelled `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
   `StreamSystem`: the data and extent inside the range, with labels kept. A
-  reversed range gives an empty,
-  unobserved result.
+  reversed range gives an empty, unobserved result.
 - Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
   new last span and `end_at(t)` closes it, in time order. A start is refused
   while a span is open (`IntervalError::AfterOpenSpan`) or before the end of
@@ -24,10 +75,11 @@
   instant the span was (re-)opened, and `end_at(i64::MAX)` closes it too. A
   start at the end of the last span re-opens it, reading as one span with it,
   and an end at or before that start is refused, on the sequence as in one or
-  several updates, so the span recorded before is never cut. A start grows the
-  observed extent by its own instant only and an end grows it to the closed
-  span, so a start then an end cover what inserting the whole span covers, and
-  over one run of the extent give the same timeline, extent included.
+  several batches (`record_batch`), so the span recorded before is never cut.
+  A start grows the observed extent by its own instant only and an end grows
+  it to the closed span, so a start then an end cover what inserting the whole
+  span covers, and over one run of the extent give the same timeline, extent
+  included.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
@@ -42,11 +94,11 @@
   saved timeline keep the span open and cut the runs after its own the same
   way; `with_observed(Extent::everything())` cuts it at the open instant.
 - `insert` now returns a `Result`. While a span is open it refuses a span
-  ending after the instant the span was opened, with the error an update
-  holding both the start and the span gives, so the result does not depend on
-  how updates are cut: `IntervalError::StartBeforeLastEnd` for a span starting
-  at or before that instant, `IntervalError::AfterOpenSpan` after it. `extend`
-  skips the spans `insert` refuses.
+  ending after the instant the span was opened, with the error a batch
+  (`record_batch`) holding both the start and the span gives, so the result
+  does not depend on how batches are cut: `IntervalError::StartBeforeLastEnd`
+  for a span starting at or before that instant, `IntervalError::AfterOpenSpan`
+  after it. `extend` skips the spans `insert` refuses.
 - Open spans in derived timelines: a result is open when it is ongoing because
   an input is. `union` is open when an operand is open and neither is known
   active to the end of time, `intersection` when both are open or one is open
@@ -64,14 +116,36 @@
   gives an open span for a start that no end follows, read as a start on a
   timeline is: known over the run of the extent holding it, the later runs
   unknown, and known at its start only over the default extent. A `Between`
-  span runs from its start to its end across a gap in the extent too. A
-  derived timeline is
-  not meant to be ended by hand: a `StreamSystem` sends ends to the recorded
-  streams only.
+  span runs from its start to its end across a gap in the extent too.
+- `StreamSystem`, in module `stream_system` and at the crate root, replacing
+  `SequenceSystem`: a `DatasetMode` and its streams by label.
+  - `StreamSystem::batch()` and `live()` make an empty system in either mode
+    (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
+    switches it. Live mode is a placeholder: it behaves exactly as batch mode.
+  - Streams, each a sequence under its label, unique in the system:
+    `insert_stream(sequence)` files it under its label and refuses one
+    already held (`RecordError::Duplicate`); `relabel(old, new)` moves a
+    stream to a new label, refusing an unknown `old` (`Unknown`) or a `new`
+    another stream holds (`Duplicate`), its own label being a no-op;
+    `remove_stream` returns the removed stream, `None` for an unknown label;
+    `get`, `points`, `intervals`, `contains`, `len`, `is_empty`, and `labels`
+    in label order.
+  - `record_stream_event(label, event)` records one event as
+    `Sequence::record_event` does, and `record_batch(events)`, a
+    `BTreeMap<String, Vec<Event>>`, records each list as
+    `Sequence::record_batch` does, all or nothing across streams: the first
+    unknown label in label order (`RecordError::Unknown`), then the first
+    refusing stream in label order (`RecordError::Refused`, holding the
+    stream's `SequenceError` as its `error` and `source`), is the error, and
+    nothing changes. `observe(&extent)` narrows every stream at once. Every
+    changing method returns `RecordError`, which is `#[non_exhaustive]`.
+  - The system runs no processors, and a recorded stream stays as it was
+    recorded: deriving or cleaning one is evaluating a processor
+    (`Processor::evaluate`) and inserting its output as a new stream.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
-  a stream id and a `Condition` on the values of that stream, and evaluated
+  a stream's label and a `Condition` on the values of that stream, and evaluated
   three-valued with an extent. A `Shift` never fails, keeping bounds at the
   ends of time and saturating the others. A `Between` span that no end event
   closes is open (see open spans in derived timelines).
@@ -84,117 +158,100 @@
   changes read with sample and hold. `Formula::while_within(pattern, timeout)`
   is a `While` whose sample stops holding `timeout` ticks after it was taken,
   unknown from then until the next sample (it panics unless `timeout` is
-  positive). `Events::changes(id)` is the points of a stream of any value type
-  with each repeat dropped, keeping the first sample of each run of the extent.
+  positive). `Events::changes(stream)` is the points of a stream of any value
+  type with each repeat dropped, keeping the first sample of each run of the
+  extent.
 - `Processor`, in module `processor` and at the crate root: one recipe with an
-  id of its own (`ProcessorId`, a string newtype like `StreamId`), a `Recipe`
-  (a `Timeline` formula or `Points` events) and the stream id of the one output
+  id of its own (`ProcessorId`, a string newtype), a `Recipe`
+  (a `Timeline` formula or `Points` events) and the name of the one output
   it produces. `Processor::new(id, output, recipe)` builds one; `id`, `output`,
   `recipe` and `inputs` read it. A formula may read another processor's
   output, and one reading its own output is `ProcessError::Cycle { streams }`.
   `Processor::evaluate` gives the output over a `StreamSystem` once, storing
   nothing.
-- Declared inputs and validation: `Processor::with_input(id, Input)` says what a
-  processor expects of a stream it reads (a timeline, or points of a value
-  type); without declarations a processor reads each stream as its formula
-  reads it. `Processor::validate` lists every problem without a system, in a
-  stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
-  the first, and `Processor::evaluate` holds the streams of a `StreamSystem`
-  to the declarations.
-- `StreamId`, the identity of a stream, kept apart from its attribute (its
-  description): two streams may share an attribute under different ids, and
-  `StreamSystem::relabel` replaces a stream's attribute, keeping its id and
-  data.
-- `Kind`, the value type of a point sequence as data (`Bool`, `Integer`,
-  `Float`, `Text`), in module `sequences` and at the crate root (also
-  `processing::Kind`, the same type): what `Input::Points` declares,
-  `PointValue::KIND` for a value type, and `AnyPointSequence::kind()` and
-  `Sequence::kind()` (`None` for a timeline) for a sequence. `Kind` is
-  `#[non_exhaustive]`, so more kinds can be added without a breaking change.
-  `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
-  types as `Kind`s rather than type names, and its message prints them
-  (`holds float values, not text`).
-- `Sequence`, `AnyPointSequence` and `PointValue` live in module `sequences`;
-  they are still at the crate root, and also in `stream_system`.
-- `StreamSystem`, in module `stream_system` and at the crate root, replacing
-  `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
-  - `StreamSystem::batch()` and `live()` make an empty system in either mode
-    (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
-    switches it. Live mode is a placeholder: it behaves exactly as batch mode.
-  - Streams: `insert_stream`, `remove_stream` (which returns the removed
-    stream, `None` for an unknown id), `relabel` (a stream's attribute, kept
-    apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
-    `is_empty`, `stream_ids` and `streams`.
-  - `update(Update)` records points, spans, starts and ends
-    (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
-    nothing, a timeline's in time order with an end before a start at one
-    instant (`RecordError::Timeline` when a timeline refuses one).
-    `observe(&extent)` narrows every stream at once. `UpdateError` is
-    `Record` only, and `#[non_exhaustive]`: `insert_stream` replaces the stream
-    under an id it already holds.
-  - The system runs no processors, and a recorded stream stays as it was
-    recorded: deriving or cleaning one is evaluating a processor
-    (`Processor::evaluate`) and inserting its output as a new stream.
-- The optional `serde` feature (the only dependency, off by default, which
-  leaves the default build with none): `Serialize` and `Deserialize` for
+- Declared inputs and validation: `Processor::with_input(stream, Input)` says
+  what a processor expects of a stream it reads (a timeline, or points of a
+  value type); without declarations a processor reads each stream as its
+  formula reads it. `Processor::validate` lists every problem without a
+  system, in a stable order, with `ProcessError::{InOutput, InputIsOutput}`,
+  `check` reports the first, and `Processor::evaluate` holds the streams of a
+  `StreamSystem` to the declarations.
+- The optional `serde` feature (off by default, its only dependency `serde`,
+  so the default build has none): `Serialize` and `Deserialize` for
   sequences, extents, formulas, processors and systems, with the
   `chronoloom::serialisation` module documenting the format. A
   `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
-  `Processor` are documents that start with `"format": 2` (`FORMAT_VERSION`),
+  `Processor` are documents that start with `"format": 3` (`FORMAT_VERSION`),
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
-  - A system is `{ "format": 2, "mode", "streams" }`, its mode `"batch"` or
-    `"live"`, with its streams in id order. A stream is its id, under
-    `stream`, and its tagged `sequence`; a pattern and a declared input name
-    the stream they read under `stream` too.
+  - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
+    `"milliseconds"`, the key left out otherwise), its `observed` extent and
+    its events or spans.
+  - A system is `{ "format": 3, "mode", "streams" }`, its mode `"batch"` or
+    `"live"`, with its streams in label order, each a sequence document
+    tagged with its type and keyed by its `label`; a label that appears twice
+    is refused, naming it. A system is saved without processors, and a
+    `processors` field in a system document is ignored on load. A pattern and
+    a declared input name the stream they read under `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans and extents are normalized, a span that ends
     before it starts is refused, events are sorted, data outside the extent is
     refused (a point at `i64::MAX` excepted), and a processor must pass
-    `Processor::check`. Point streams of a system and the patterns of a
-    processor are tagged with the `Kind` of their values, as a `Kind` is saved
-    (`bool`, `integer`, `float` or `text`), the same names a declared input
-    uses; any other tag is an error naming the tag and the stream id, and a
-    tag that is not text, a number included, an error naming the `type` field
-    and the stream id. A tag or a key given as UTF-8 bytes, as some formats
-    write strings, reads as the same text.
-    A system is saved without processors, and a `processors` field in a system
-    document is ignored on load. A float is a JSON number when finite, and a NaN,
-    `inf` or `-inf` the text `"NaN"`, `"Infinity"` or `"-Infinity"`, in the
-    points of a system, the constants of a float pattern and the values of a
-    `TimePointSequence<f64>` saved as a document of its own alike, so such a
-    stream saves and loads unchanged; any other text where a float is read is
-    refused, naming it. A finite float is written with the shortest digits that
-    read back as it and loads back bit for bit with a correctly rounded parser:
-    a caller parsing documents with `serde_json` needs its `float_roundtrip`
-    feature, which the `serde_json` added by `json-schema` has on. The open
-    span of a timeline is written from its start with the end `null`; a closed
-    span to `i64::MAX` writes its end as a number.
+    `Processor::check`.
+  - Point streams of a system and the patterns of a processor are tagged with
+    the `DType` of their values, as a `DType` is saved (`bool`, `integer`,
+    `float` or `text`), the same names a declared input uses; any other tag is
+    an error naming the tag and the stream's label, and a tag that is not
+    text, a number included, an error naming the `type` field and the stream's
+    label. A tag or a key given as UTF-8 bytes, as some formats write strings,
+    reads as the same text.
+  - A float is a JSON number when finite, and a NaN, `inf` or `-inf` the text
+    `"NaN"`, `"Infinity"` or `"-Infinity"`, in the points of a system, the
+    constants of a float pattern and the values of a `TimePointSequence<f64>`
+    saved as a document of its own alike, so such a stream saves and loads
+    unchanged; any other text where a float is read is refused, naming it. A
+    finite float is written with the shortest digits that read back as it and
+    loads back bit for bit with a correctly rounded parser: a caller parsing
+    documents with `serde_json` needs its `float_roundtrip` feature, which the
+    `serde_json` added by `json-schema` has on.
+  - The open span of a timeline is written from its start with the end `null`;
+    a closed span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
 
 ## Removed
 
-- `SequenceSystem`, the `sequence_system` module and their `serde` support:
-  a `StreamSystem` holds, records into and reads the streams. `RecordError`
-  stays at the crate root and is also in `stream_system`.
-- `sequence_system::Batch`, the recording buffer: it is now
-  `stream_system::Update` (also at the crate root), and `Batch` is no longer at
-  the crate root. `Update::points` and `Update::spans` take a stream id.
+- `RecordError::ShapeMismatch` and `ValueTypeMismatch`: the `SequenceError`
+  inside `RecordError::Refused` carries them.
+- `Attribute` and `SetOperation`, with `attribute()` and `set_attribute()` on
+  the sequences and `Sequence::attribute()`: a sequence is described by its
+  `label`.
+- `TimeIntervalSequence::transformation()`: a transform is written into the
+  label instead.
+- `AnyPointSequence`: `Sequence` is one flat enum, with a variant per dtype
+  (`Bool`, `Integer`, `Float`, `Text`, each holding a `TimePointSequence` of
+  its value type) and `Interval` for a timeline, in place of `TimePoint` and
+  `TimeInterval`. `Sequence::into_time_point::<T>()` replaces
+  `AnyPointSequence::downcast`, and `Sequence::dtype()` replaces
+  `AnyPointSequence::value_type_name()`.
+- `SequenceSystem` and the `sequence_system` module: a `StreamSystem` holds,
+  records into and reads the streams. Its `insert_stream` refuses a label
+  already held, where `SequenceSystem::insert` replaced the sequence.
+  `RecordError` stays at the crate root and is also in `stream_system`.
+- `sequence_system::Batch`, the recording buffer, and `Batch` at the crate
+  root: a system records a `BTreeMap` of events by label with
+  `StreamSystem::record_batch`.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update` or a
-  `Pattern`) carries one of those four basic types, and `&str`
-  values become `String`. A `TimePointSequence` on its own still takes any value
-  type.
+  trait is sealed, so a point sequence in a `StreamSystem` (and a `Pattern`)
+  carries one of those four basic types, and `&str` values become `String`. A
+  `TimePointSequence` on its own still takes any value type.
 - Reading points back as a type that is not a `PointValue`:
-  `StreamSystem::points`, `Sequence::as_time_point` and the `downcast_ref` and
-  `downcast` of `AnyPointSequence` are bounded by `PointValue`,
-  so a wrong type is a compile error rather than `None`.
-- `AnyPointSequence::value_type_name()`: `kind()` names the value type as
-  data.
+  `StreamSystem::points`, `Sequence::as_time_point` and
+  `Sequence::into_time_point` are bounded by `PointValue`, so a wrong type is a
+  compile error rather than `None`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
 

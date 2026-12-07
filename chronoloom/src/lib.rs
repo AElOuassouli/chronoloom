@@ -3,7 +3,11 @@
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
-//! derive timelines from events over a recording held whole. This page names the types; the README walks through examples.
+//! derive timelines from events over a recording held whole. This page names
+//! the types; the README walks through examples.
+//!
+//! The library is three layers, each usable alone and each built on the one
+//! beneath it: primitives (events and values), sequences, and stream systems.
 //!
 //! # Primitives
 //!
@@ -23,6 +27,10 @@
 //! assert_eq!(phase.duration(), 60);
 //! # Ok::<(), chronoloom::IntervalError>(())
 //! ```
+//!
+//! Where the value type is known at run time only, [`Value`] carries a value of
+//! any [`DType`], and [`Event`] an event of either shape, an interval possibly
+//! not closed yet. [`Temporal`] reads where any event starts and ends.
 //!
 //! # Sequences
 //!
@@ -49,8 +57,7 @@
 //! [`TimeIntervalSequence`] is the other shape: one state over time, as the
 //! spans during which it was active. Overlapping and touching spans merge as
 //! they arrive, so the timeline stays a canonical, disjoint description of which
-//! instants are covered — two sequences are equal exactly when they cover the
-//! same ones.
+//! instants are covered, however it was built.
 //!
 //! ```
 //! use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
@@ -66,6 +73,11 @@
 //! # Ok::<(), chronoloom::IntervalError>(())
 //! ```
 //!
+//! Every sequence has a label, its identity, and may name its [`Unit`]. A
+//! [`Sequence`] holds a sequence of either shape and any point value type, and
+//! records [`Event`]s into it all or nothing, refusing with a
+//! [`SequenceError`].
+//!
 //! # What was observed
 //!
 //! Every sequence carries an [`Extent`], the instants it was observed over. An
@@ -74,34 +86,34 @@
 //! [`TimeIntervalSequence::complement`] is the observed instants that are not
 //! active.
 //!
+//! # Stream systems
+//!
+//! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject, each a
+//! [`Sequence`] held under its label. A stream is a timeline or points of one
+//! [`PointValue`] type (`bool`, `i64`, `f64` or `String`), whose [`DType`]
+//! names it as data. Live mode is a placeholder for now, behaving exactly as
+//! batch mode. [`StreamSystem::record_batch`] records into the streams by
+//! label, all or nothing across them, refusing with a [`RecordError`]. A
+//! recorded stream is never rewritten: cleaning one is evaluating a processor
+//! and inserting its output as a new stream. As a dataset,
+//! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow every stream to
+//! an extent or a window of time at once.
+//!
 //! # Processors
 //!
 //! A [`Formula`] describes a state as data: active between one kind of event
 //! and the next, while a value stays within bounds, held for a duration after
 //! an event, or wherever other states are. A [`Processor`] is one recipe: its
 //! id, the inputs it reads, a formula over them, and the one output it
-//! produces; it is
-//! how point sequences become timelines, and timelines become new ones.
-//! [`Processor::evaluate`] runs one over the data a [`StreamSystem`] holds.
-//! [`Processor::with_input`] declares what a processor expects of its inputs,
-//! and [`Processor::validate`] lists every problem without a system.
-//!
-//! # Stream systems
-//!
-//! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject by
-//! [`StreamId`]. A stream is a timeline or points of one [`PointValue`] type
-//! (`bool`, `i64`, `f64` or `String`), whose [`Kind`] names it as data. Live mode is a placeholder for now,
-//! behaving exactly as batch mode. An [`update`](StreamSystem::update) records
-//! into the streams, all or nothing. A recorded stream is never rewritten:
-//! cleaning one is evaluating a processor and inserting its output as a new
-//! stream. As a dataset, [`StreamSystem::observe`] and
-//! [`StreamSystem::slice`] narrow every stream to an extent or a window of time
-//! at once.
+//! produces; it is how point sequences become timelines, and timelines become
+//! new ones. [`Processor::evaluate`] runs one over the data a [`StreamSystem`]
+//! holds. [`Processor::with_input`] declares what a processor expects of its
+//! inputs, and [`Processor::validate`] lists every problem without a system.
 //!
 //! # Saving and loading
 //!
-//! With the `serde` feature, sequences, systems and processors are saved and loaded with any
-//! self-describing format, as documents that start with a format version and
+//! With the `serde` feature, sequences, systems and processors are saved and
+//! loaded with any self-describing format, as documents that start with a format version and
 //! are validated when read, so a document that loads is always a valid value.
 //! The `serialisation` module (present with the feature) documents the format,
 //! and with the `json-schema` feature it also gives the JSON Schema of a
@@ -159,11 +171,11 @@ pub mod sequences;
 pub mod serialisation;
 pub mod stream_system;
 
-pub use primitives::{IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
-pub use processing::{Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Recipe};
-pub use processor::{Processor, ProcessorId};
-pub use sequences::{Attribute, Extent, SetOperation, TimeIntervalSequence, TimePointSequence};
-pub use stream_system::{
-    AnyPointSequence, DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem,
-    Update, UpdateError,
+pub use primitives::{
+    DType, Event, IntervalError, Temporal, TimeIntervalEvent, TimePointEvent, Timestamp, Value,
+    ValueTypeError,
 };
+pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, Recipe};
+pub use processor::{Processor, ProcessorId};
+pub use sequences::{Extent, SequenceError, TimeIntervalSequence, TimePointSequence, Unit};
+pub use stream_system::{DatasetMode, PointValue, RecordError, Sequence, StreamSystem};

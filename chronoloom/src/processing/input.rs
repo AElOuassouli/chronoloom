@@ -4,20 +4,19 @@ use core::any::type_name;
 use core::fmt;
 
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 
 use super::errors::ProcessError;
-use crate::sequences::Kind;
+use crate::primitives::DType;
 
 /// What a [`Processor`] expects of a stream it reads: a
 /// timeline, or points of one value type.
 ///
-/// The value types are those of [`Kind`]: `bool`, `i64`, `f64` and `String`.
+/// The value types are those of [`DType`]: `bool`, `i64`, `f64` and `String`.
 /// An `Input` is declared with [`Processor::with_input`]; the narrative of what a
 /// declaration changes is on [`Processor`].
 ///
 /// - `Timeline` is a timeline.
-/// - `Points(kind)` is points of the type `kind` stands for, with no
+/// - `Points(dtype)` is points of the type `dtype` stands for, with no
 ///   requirement on their values.
 ///
 /// [`Processor`]: crate::processor::Processor
@@ -30,7 +29,7 @@ pub enum Input {
     /// A timeline.
     Timeline,
     /// Points of one value type.
-    Points(Kind),
+    Points(DType),
 }
 
 impl Input {
@@ -39,46 +38,41 @@ impl Input {
     pub(crate) fn value_type_name(&self) -> Option<&'static str> {
         match self {
             Self::Timeline => None,
-            Self::Points(kind) => Some(value_type_name(*kind)),
+            Self::Points(dtype) => Some(value_type_name(*dtype)),
         }
     }
 
     /// Whether `sequence`, the stream `stream`, is what the input
     /// declares.
-    pub(crate) fn check(&self, stream: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
-        let Self::Points(kind) = self else {
-            return match sequence {
-                Sequence::TimeInterval(_) => Ok(()),
-                Sequence::TimePoint(_) => Err(ProcessError::NotATimeline {
-                    stream: stream.clone(),
-                }),
-            };
-        };
-        let Sequence::TimePoint(points) = sequence else {
-            return Err(ProcessError::NotPoints {
-                stream: stream.clone(),
-            });
-        };
-        if points.kind() != *kind {
-            return Err(ProcessError::ValueTypeMismatch {
-                stream: stream.clone(),
-                expected: value_type_name(points.kind()),
-                found: value_type_name(*kind),
-            });
+    pub(crate) fn check(&self, stream: &str, sequence: &Sequence) -> Result<(), ProcessError> {
+        match (self, sequence.dtype()) {
+            (Self::Timeline, None) => Ok(()),
+            (Self::Timeline, Some(_)) => Err(ProcessError::NotATimeline {
+                stream: stream.to_owned(),
+            }),
+            (Self::Points(_), None) => Err(ProcessError::NotPoints {
+                stream: stream.to_owned(),
+            }),
+            (Self::Points(dtype), Some(held)) if held != *dtype => {
+                Err(ProcessError::ValueTypeMismatch {
+                    stream: stream.to_owned(),
+                    expected: value_type_name(held),
+                    found: value_type_name(*dtype),
+                })
+            }
+            (Self::Points(_), Some(_)) => Ok(()),
         }
-
-        Ok(())
     }
 }
 
-/// The name of the value type `kind` stands for, as [`core::any::type_name`]
+/// The name of the value type `dtype` stands for, as [`core::any::type_name`]
 /// spells it: what [`ProcessError::ValueTypeMismatch`] carries.
-pub(crate) fn value_type_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Bool => type_name::<bool>(),
-        Kind::Integer => type_name::<i64>(),
-        Kind::Float => type_name::<f64>(),
-        Kind::Text => type_name::<String>(),
+pub(crate) fn value_type_name(dtype: DType) -> &'static str {
+    match dtype {
+        DType::Bool => type_name::<bool>(),
+        DType::Integer => type_name::<i64>(),
+        DType::Float => type_name::<f64>(),
+        DType::Text => type_name::<String>(),
     }
 }
 
@@ -86,7 +80,7 @@ impl fmt::Display for Input {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Timeline => f.write_str("a timeline"),
-            Self::Points(kind) => write!(f, "{kind} points"),
+            Self::Points(dtype) => write!(f, "{dtype} points"),
         }
     }
 }

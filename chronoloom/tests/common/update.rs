@@ -8,22 +8,22 @@ use std::ops::Deref;
 
 use chronoloom::stream_system::StreamSystem;
 use chronoloom::{
-    Events, Formula, ProcessError, Processor, Recipe, Sequence, StreamId, TimeIntervalSequence,
+    Events, Formula, ProcessError, Processor, Recipe, Sequence, TimeIntervalSequence,
 };
 
 /// A stream system with the outputs of processors inserted as streams, each
-/// labelled with its formula written out.
+/// labelled with its processor's output.
 pub struct Outputs {
     system: StreamSystem,
-    outputs: Vec<StreamId>,
+    outputs: Vec<String>,
 }
 
 impl Outputs {
-    /// The ids of the outputs, in id order.
-    pub fn derived(&self) -> impl Iterator<Item = &StreamId> {
+    /// The labels of the outputs, in label order.
+    pub fn derived(&self) -> impl Iterator<Item = &str> {
         self.system
-            .stream_ids()
-            .filter(|id| self.outputs.contains(id))
+            .labels()
+            .filter(|label| self.outputs.iter().any(|output| output == label))
     }
 }
 
@@ -47,20 +47,14 @@ pub fn run(streams: &StreamSystem, processors: &[Processor]) -> Result<Outputs, 
         let mut index = 0;
         while index < pending.len() {
             match pending[index].evaluate(&system) {
-                Ok(sequence) => {
+                Ok(mut sequence) => {
                     let processor = pending.remove(index);
                     let output = processor.output();
-                    assert!(
-                        !system.contains(output.as_str()),
-                        "output {output} would replace a stream"
-                    );
+                    sequence.set_label(output);
                     system
-                        .insert_stream(output.clone(), sequence)
-                        .expect("inserting a stream is never refused");
-                    system
-                        .relabel(output.as_str(), processor.recipe().to_string())
-                        .expect("the output was just inserted");
-                    outputs.push(processor.output().clone());
+                        .insert_stream(sequence)
+                        .unwrap_or_else(|error| panic!("output {output}: {error}"));
+                    outputs.push(output.to_owned());
                     first_error = None;
                     index = 0;
                 }

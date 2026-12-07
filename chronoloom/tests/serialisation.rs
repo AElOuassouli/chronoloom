@@ -16,8 +16,8 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
-    Condition, Extent, Formula, Input, IntervalError, Kind, Pattern, Processor, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, DType, Extent, Formula, Input, IntervalError, Pattern, Processor, TimeIntervalEvent,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use common::{
@@ -53,14 +53,15 @@ fn random_timelines_round_trip_losslessly() {
             1 => timeline = timeline.complement(),
             _ => {}
         }
+        timeline.set_unit(random_unit(random));
 
         let loaded = round_trip(&timeline);
 
         assert_eq!(loaded, timeline);
         assert_eq!(bounds(&loaded), bounds(&timeline));
         assert_eq!(loaded.observed(), timeline.observed());
-        assert_eq!(loaded.transformation(), timeline.transformation());
-        assert_eq!(loaded.attribute(), timeline.attribute());
+        assert_eq!(loaded.label(), timeline.label());
+        assert_eq!(loaded.unit(), timeline.unit());
         assert_eq!(loaded.active_duration(), timeline.active_duration());
     });
 }
@@ -73,11 +74,21 @@ fn random_point_sequences_round_trip_losslessly() {
                 TimePointEvent::new(random.between(DOMAIN_START, DOMAIN_END), order as i64)
             })
             .collect();
-        let points =
+        let mut points =
             TimePointSequence::from_events("readings", events).with_observed(extent(random));
+        points.set_unit(random_unit(random));
 
         assert_eq!(round_trip(&points), points);
     });
+}
+
+/// No unit, or one of the units, at random.
+fn random_unit(random: &mut Random) -> Option<Unit> {
+    match random.below(3) {
+        0 => None,
+        1 => Some(Unit::Seconds),
+        _ => Some(Unit::Milliseconds),
+    }
 }
 
 #[test]
@@ -88,14 +99,151 @@ fn a_timeline_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&up).unwrap(),
         json!({
-            "format": 2,
-            "attribute": {"name": "up"},
-            "transformation": [0, 0],
+            "format": 3,
+            "label": "up",
             "observed": [[0, 40]],
             "spans": [[0, 10], [20, 30]]
         })
     );
-    assert_eq!(FORMAT_VERSION, 2);
+    assert_eq!(FORMAT_VERSION, 3);
+}
+
+#[test]
+fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
+    let mut latency = TimePointSequence::from_events("latency", vec![TimePointEvent::new(1, 2.5)]);
+    let without = serde_json::to_value(&latency).unwrap();
+    assert!(without.get("unit").is_none(), "{without}");
+
+    latency.set_unit(Some(Unit::Milliseconds));
+    let with = serde_json::to_value(&latency).unwrap();
+    assert_eq!(with["unit"], "milliseconds");
+    assert_eq!(round_trip(&latency), latency);
+
+    let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
+        .with_observed(Extent::from_spans(vec![span(0, 40)]));
+    assert!(serde_json::to_value(&up).unwrap().get("unit").is_none());
+    up.set_unit(Some(Unit::Seconds));
+    assert_eq!(
+        serde_json::to_value(&up).unwrap(),
+        json!({
+            "format": 3,
+            "label": "up",
+            "unit": "seconds",
+            "observed": [[0, 40]],
+            "spans": [[0, 10]]
+        })
+    );
+    assert_eq!(round_trip(&up), up);
+}
+
+#[test]
+fn a_sequence_document_without_a_unit_loads_with_none() {
+    let up: TimeIntervalSequence =
+        load(&json!({"format": 3, "label": "up", "spans": [[0, 10]]})).unwrap();
+    let points: TimePointSequence<i64> =
+        load(&json!({"format": 3, "label": "p", "events": []})).unwrap();
+    let null: TimePointSequence<i64> =
+        load(&json!({"format": 3, "label": "p", "unit": null, "events": []})).unwrap();
+
+    assert_eq!(up.unit(), None);
+    assert_eq!(points.unit(), None);
+    assert_eq!(null.unit(), None);
+}
+
+#[test]
+fn an_unknown_unit_is_refused() {
+    for unit in [json!("minutes"), json!("Seconds"), json!(1)] {
+        let message = refusal::<TimeIntervalSequence>(
+            &json!({"format": 3, "label": "up", "unit": unit, "spans": []}),
+        );
+        assert!(!message.is_empty(), "{unit}");
+    }
+}
+
+#[test]
+fn the_units_of_the_streams_of_a_system_round_trip() {
+    let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+    up.set_unit(Some(Unit::Seconds));
+    let mut latency = TimePointSequence::from_events("latency", vec![TimePointEvent::new(1, 2.5)]);
+    latency.set_unit(Some(Unit::Milliseconds));
+    let plain = TimePointSequence::from_events("count", vec![TimePointEvent::new(1, 3_i64)]);
+
+    let mut system = StreamSystem::batch();
+    system.insert_stream(up).unwrap();
+    system.insert_stream(latency).unwrap();
+    system.insert_stream(plain).unwrap();
+
+    let saved = serde_json::to_value(&system).unwrap();
+    let units: Vec<Option<&Json>> = saved["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream.get("unit"))
+        .collect();
+    assert_eq!(
+        units,
+        [None, Some(&json!("milliseconds")), Some(&json!("seconds"))]
+    );
+    assert_eq!(round_trip(&system), system);
+}
+
+#[cfg(feature = "json-schema")]
+#[test]
+fn the_schema_of_a_unit_accepts_both_units_and_nothing_else() {
+    let schema = serde_json::to_value(schemars::schema_for!(Unit)).unwrap();
+
+    for unit in [Unit::Seconds, Unit::Milliseconds] {
+        let document = serde_json::to_value(unit).unwrap();
+        let problems = validator::validate(&schema, &document);
+        assert!(problems.is_empty(), "{problems:#?}\nin {document}");
+    }
+    for document in [json!("minutes"), json!(null), json!(1)] {
+        assert!(
+            !validator::validate(&schema, &document).is_empty(),
+            "{document}"
+        );
+    }
+}
+
+#[test]
+fn a_format_2_sequence_document_is_refused() {
+    let interval = json!({
+        "format": 2,
+        "attribute": {"name": "up"},
+        "transformation": [0, 0],
+        "spans": [[0, 10]]
+    });
+    let point = json!({"format": 2, "attribute": {"name": "p"}, "events": []});
+
+    for message in [
+        refusal::<TimeIntervalSequence>(&interval),
+        refusal::<TimePointSequence<i64>>(&point),
+    ] {
+        assert!(
+            message.contains("unsupported format version 2"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn labels_with_spaces_and_symbols_round_trip() {
+    let a = TimeIntervalSequence::from_spans("air temperature", vec![span(0, 10)]);
+    let b = TimeIntervalSequence::from_spans("B", vec![span(5, 20)]);
+    let derived = a.transform(1, 2).unwrap().union(&b).complement();
+    assert_eq!(derived.label(), "¬((air temperature)[1, 2] ∪ B)");
+
+    for timeline in [a, derived] {
+        let loaded = round_trip(&timeline);
+        assert_eq!(loaded.label(), timeline.label());
+        assert_eq!(loaded, timeline);
+    }
+
+    let mut points = TimePointSequence::from_events("p", vec![TimePointEvent::new(1, 4_i64)]);
+    points.set_label("x \\ \"y\" ∩ ¬z");
+    let loaded = round_trip(&points);
+    assert_eq!(loaded.label(), "x \\ \"y\" ∩ ¬z");
+    assert_eq!(loaded, points);
 }
 
 #[test]
@@ -250,7 +398,7 @@ fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
 #[test]
 fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     let open: TimeIntervalSequence = load(&json!({
-        "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, null]]
+        "format": 3, "label": "up", "spans": [[0, 5], [8, null]]
     }))
     .unwrap();
     assert_eq!(open.open_start(), Some(8));
@@ -259,14 +407,14 @@ fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     assert!(!open.is_observed(9));
 
     let closed: TimeIntervalSequence = load(&json!({
-        "format": 2, "attribute": {"name": "up"}, "spans": [[0, 5], [8, i64::MAX]]
+        "format": 3, "label": "up", "spans": [[0, 5], [8, i64::MAX]]
     }))
     .unwrap();
     assert!(!closed.is_open());
     assert_eq!(bounds(&closed), [(0, 5), (8, i64::MAX)]);
 
     let message = refusal::<TimeIntervalSequence>(&json!({
-        "format": 2, "attribute": {"name": "up"}, "spans": [[i64::MAX, null]]
+        "format": 3, "label": "up", "spans": [[i64::MAX, null]]
     }));
     assert!(message.contains("end of time"), "{message}");
 }
@@ -279,7 +427,7 @@ fn spans_after_an_open_span_load_merged_into_it() {
         json!([[0, null], [10, 20]]),
     ] {
         let timeline: TimeIntervalSequence = load(&json!({
-            "format": 2, "attribute": {"name": "up"}, "spans": spans,
+            "format": 3, "label": "up", "spans": spans,
             "observed": [[-100, 100]]
         }))
         .unwrap();
@@ -291,7 +439,7 @@ fn spans_after_an_open_span_load_merged_into_it() {
 #[test]
 fn an_open_span_loads_unknown_after_the_run_holding_its_start() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 2, "attribute": {"name": "up"}, "spans": [[10, null], [35, 40]],
+        "format": 3, "label": "up", "spans": [[10, null], [35, 40]],
         "observed": [[0, 20], [30, 60]]
     }))
     .unwrap();
@@ -353,8 +501,8 @@ fn an_interval_event_writes_its_end_as_a_number() {
 #[test]
 fn spans_and_extents_that_are_not_normalized_are_normalized() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 2,
-        "attribute": {"name": "up"},
+        "format": 3,
+        "label": "up",
         "observed": [[20, 40], [0, 25]],
         "spans": [[20, 30], [0, 5], [5, 9], [7, 12]]
     }))
@@ -368,8 +516,8 @@ fn spans_and_extents_that_are_not_normalized_are_normalized() {
 #[test]
 fn events_are_sorted_keeping_the_order_of_ties() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 2,
-        "attribute": {"name": "readings"},
+        "format": 3,
+        "label": "readings",
         "events": [
             {"timestamp": 9, "value": 0},
             {"timestamp": 3, "value": 1},
@@ -393,8 +541,8 @@ fn events_are_sorted_keeping_the_order_of_ties() {
 #[test]
 fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 2,
-        "attribute": {"name": "readings"},
+        "format": 3,
+        "label": "readings",
         "observed": [[0, 10]],
         "events": [{"timestamp": i64::MAX, "value": 1}]
     }))
@@ -406,10 +554,10 @@ fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
 #[test]
 fn sequences_refuse_data_outside_their_extent() {
     let timeline = refusal::<TimeIntervalSequence>(&json!({
-        "format": 2, "attribute": {"name": "up"}, "observed": [[0, 10]], "spans": [[5, 12]]
+        "format": 3, "label": "up", "observed": [[0, 10]], "spans": [[5, 12]]
     }));
     let points = refusal::<TimePointSequence<i64>>(&json!({
-        "format": 2, "attribute": {"name": "p"}, "observed": [[0, 10]],
+        "format": 3, "label": "p", "observed": [[0, 10]],
         "events": [{"timestamp": 10, "value": 1}]
     }));
 
@@ -424,7 +572,7 @@ fn sequences_refuse_data_outside_their_extent() {
 fn a_span_that_ends_before_it_starts_is_refused() {
     for pair in [json!([5, 5]), json!([9, 2])] {
         let message = refusal::<TimeIntervalSequence>(&json!({
-            "format": 2, "attribute": {"name": "up"}, "spans": [pair]
+            "format": 3, "label": "up", "spans": [pair]
         }));
         assert!(message.contains("strictly after"), "{message}");
     }
@@ -440,19 +588,13 @@ fn a_span_that_ends_before_it_starts_is_refused() {
 #[test]
 fn every_document_refuses_another_format_version() {
     let documents = [
-        (
-            json!({"format": 3, "attribute": {"name": "up"}, "spans": []}),
-            "interval",
-        ),
-        (
-            json!({"format": 0, "attribute": {"name": "p"}, "events": []}),
-            "point",
-        ),
+        (json!({"format": 4, "label": "up", "spans": []}), "interval"),
+        (json!({"format": 0, "label": "p", "events": []}), "point"),
         (
             json!({"format": 7, "mode": "batch", "streams": []}),
             "system",
         ),
-        (json!({"format": 3, "outputs": []}), "processor"),
+        (json!({"format": 4, "outputs": []}), "processor"),
     ];
 
     for (document, kind) in documents {
@@ -472,20 +614,22 @@ fn every_document_refuses_another_format_version() {
     assert!(missing.contains("format"), "{missing}");
 }
 
-fn stream(id: &str, sequence: Json) -> Json {
-    json!({"stream": id, "sequence": sequence})
+/// `sequence` as a stream of a system document, labelled `label`.
+fn stream(label: &str, mut sequence: Json) -> Json {
+    sequence["label"] = json!(label);
+    sequence
 }
 
-fn points(kind: &str, events: Json) -> Json {
-    json!({"type": kind, "attribute": {"name": "x"}, "events": events})
+fn points(dtype: &str, events: Json) -> Json {
+    json!({"type": dtype, "label": "x", "events": events})
 }
 
 fn system_of(streams: Vec<Json>) -> Json {
-    json!({"format": 2, "mode": "batch", "streams": streams})
+    json!({"format": 3, "mode": "batch", "streams": streams})
 }
 
 #[test]
-fn a_stream_of_an_unknown_value_type_is_refused_by_id_and_tag() {
+fn a_stream_of_an_unknown_value_type_is_refused_by_label_and_tag() {
     let message = refusal::<StreamSystem>(&system_of(vec![
         stream("good", points("integer", json!([]))),
         stream("odd", points("complex", json!([]))),
@@ -499,13 +643,12 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_id_and_tag() {
         "{message}"
     );
 
-    // Named whichever of its id and its sequence comes first in the text.
-    let sequence = r#"{"type": "complex", "attribute": {"name": "x"}, "events": []}"#;
+    // Named whichever of its label and its tag comes first in the text.
     for stream in [
-        format!(r#"{{"stream": "odd", "sequence": {sequence}}}"#),
-        format!(r#"{{"sequence": {sequence}, "stream": "odd"}}"#),
+        r#"{"label": "odd", "type": "complex", "events": []}"#,
+        r#"{"type": "complex", "events": [], "label": "odd"}"#,
     ] {
-        let text = format!(r#"{{"format": 2, "mode": "batch", "streams": [{stream}]}}"#);
+        let text = format!(r#"{{"format": 3, "mode": "batch", "streams": [{stream}]}}"#);
         let message = serde_json::from_str::<StreamSystem>(&text)
             .unwrap_err()
             .to_string();
@@ -515,10 +658,9 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_id_and_tag() {
         );
     }
 
-    // A refused body, not only a refused tag, is named by id too.
-    let text = r#"{"format": 2, "mode": "batch", "streams": [{"sequence": {"type": "integer",
-        "attribute": {"name": "x"}, "events": [{"timestamp": 1, "value": "no"}]},
-        "stream": "odd"}]}"#;
+    // A refused body, not only a refused tag, is named by label too.
+    let text = r#"{"format": 3, "mode": "batch", "streams": [{"type": "integer",
+        "events": [{"timestamp": 1, "value": "no"}], "label": "odd"}]}"#;
     let message = serde_json::from_str::<StreamSystem>(text)
         .unwrap_err()
         .to_string();
@@ -530,20 +672,17 @@ fn floats_that_are_not_finite_are_written_as_text_and_load_bit_for_bit() {
     let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 1.5];
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "temperature",
-            TimePointSequence::from_events(
-                "temperature",
-                (1..)
-                    .zip(values)
-                    .map(|(at, value)| TimePointEvent::new(at, value))
-                    .collect(),
-            ),
-        )
+            (1..)
+                .zip(values)
+                .map(|(at, value)| TimePointEvent::new(at, value))
+                .collect(),
+        ))
         .expect("every stream is accepted");
 
     let saved = serde_json::to_value(&system).expect("the system serialises");
-    let written: Vec<Json> = saved["streams"][0]["sequence"]["events"]
+    let written: Vec<Json> = saved["streams"][0]["events"]
         .as_array()
         .expect("events are a list")
         .iter()
@@ -583,20 +722,17 @@ fn floats_that_are_not_finite_are_written_as_text_and_load_bit_for_bit() {
     // Any other NaN, its sign or payload set, is written as the canonical one.
     let mut others = StreamSystem::batch();
     others
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "temperature",
-            TimePointSequence::from_events(
-                "temperature",
-                vec![
-                    TimePointEvent::new(1, -f64::NAN),
-                    TimePointEvent::new(2, f64::from_bits(0x7ff8_0000_0000_0001)),
-                ],
-            ),
-        )
+            vec![
+                TimePointEvent::new(1, -f64::NAN),
+                TimePointEvent::new(2, f64::from_bits(0x7ff8_0000_0000_0001)),
+            ],
+        ))
         .expect("every stream is accepted");
     let saved = serde_json::to_value(&others).expect("the system serialises");
     assert_eq!(
-        saved["streams"][0]["sequence"]["events"],
+        saved["streams"][0]["events"],
         json!([{"timestamp": 1, "value": "NaN"}, {"timestamp": 2, "value": "NaN"}])
     );
     let loaded: StreamSystem = load(&saved).expect("the document loads");
@@ -658,16 +794,13 @@ fn random_finite_floats_save_and_load_bit_for_bit() {
         let values: Vec<f64> = (0..64).map(|_| finite_float(random)).collect();
         let mut system = StreamSystem::batch();
         system
-            .insert_stream(
+            .insert_stream(TimePointSequence::from_events(
                 "reading",
-                TimePointSequence::from_events(
-                    "reading",
-                    (1..)
-                        .zip(&values)
-                        .map(|(at, value)| TimePointEvent::new(at, *value))
-                        .collect(),
-                ),
-            )
+                (1..)
+                    .zip(&values)
+                    .map(|(at, value)| TimePointEvent::new(at, *value))
+                    .collect(),
+            ))
             .expect("every stream is accepted");
 
         let loaded = round_trip(&system);
@@ -691,16 +824,13 @@ fn floats_a_parser_that_is_not_correctly_rounded_loads_off_save_and_load_bit_for
     let values = [3e-300, 2.908215050505e-36, 0.9856906946328695];
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "reading",
-            TimePointSequence::from_events(
-                "reading",
-                (1..)
-                    .zip(&values)
-                    .map(|(at, value)| TimePointEvent::new(at, *value))
-                    .collect(),
-            ),
-        )
+            (1..)
+                .zip(&values)
+                .map(|(at, value)| TimePointEvent::new(at, *value))
+                .collect(),
+        ))
         .expect("every stream is accepted");
 
     let loaded = round_trip(&system);
@@ -734,7 +864,7 @@ fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_doe
     let text = serde_json::to_string(&points).expect("the sequence serialises");
     assert_eq!(
         text,
-        r#"{"format":2,"attribute":{"name":"temperature"},"observed":[[0,10]],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
+        r#"{"format":3,"label":"temperature","observed":[[0,10]],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
     );
 
     let loaded: TimePointSequence<f64> = serde_json::from_str(&text).expect("the document loads");
@@ -754,7 +884,7 @@ fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_doe
             (7, f64::NAN.to_bits()),
         ]
     );
-    assert_eq!(loaded.attribute(), points.attribute());
+    assert_eq!(loaded.label(), points.label());
     assert_eq!(loaded.observed(), points.observed());
 }
 
@@ -783,8 +913,8 @@ fn random_finite_floats_of_a_standalone_sequence_save_and_load_bit_for_bit() {
 fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
     let document = |value: Json| {
         json!({
-            "format": 2,
-            "attribute": {"name": "reading"},
+            "format": 3,
+            "label": "reading",
             "events": [{"timestamp": 1, "value": value}]
         })
     };
@@ -1093,7 +1223,7 @@ fn tags_and_keys_given_as_utf_8_bytes_load_as_text() {
     ]);
     let from_bytes: StreamSystem = load_from_bytes(&document).unwrap();
     assert_eq!(from_bytes, load::<StreamSystem>(&document).unwrap());
-    assert_eq!(from_bytes.get("p").unwrap().kind(), Some(Kind::Integer));
+    assert_eq!(from_bytes.get("p").unwrap().dtype(), Some(DType::Integer));
     // A key that is not UTF-8 is not the tag: the body reads it as any key it
     // does not know.
     let mut sequence = points("integer", json!([{"timestamp": 1, "value": 4}]));
@@ -1139,7 +1269,7 @@ fn a_tag_given_as_bytes_that_are_not_utf_8_is_refused_as_not_text() {
 #[test]
 fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
     // Refused as an unknown name, as any other text, not as a tag that is not
-    // text: the error names the tag and the kinds it expects.
+    // text: the error names the tag and the dtypes it expects.
     let named = |message: &str, stream: &str| {
         message.contains(&format!("`{stream}`"))
             && message.contains("unknown variant `0`")
@@ -1164,10 +1294,10 @@ fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
 
 #[test]
 fn a_text_tag_next_to_other_fields_in_any_order_loads() {
-    let text = r#"{"format": 2, "mode": "batch", "streams": [{"stream": "p", "sequence":
-        {"events": [{"timestamp": 1, "value": 4}], "attribute": {"name": "x"}, "type": "integer"}}]}"#;
+    let text = r#"{"format": 3, "mode": "batch", "streams": [
+        {"events": [{"timestamp": 1, "value": 4}], "label": "p", "type": "integer"}]}"#;
     let system = serde_json::from_str::<StreamSystem>(text).unwrap();
-    assert_eq!(system.get("p").unwrap().kind(), Some(Kind::Integer));
+    assert_eq!(system.get("p").unwrap().dtype(), Some(DType::Integer));
 
     let text = r#"{"condition": {"less": 3}, "type": "integer", "stream": "k"}"#;
     assert_eq!(
@@ -1189,21 +1319,21 @@ fn a_stream_tagged_with_a_rust_type_name_is_refused() {
 }
 
 #[test]
-fn a_point_stream_of_every_kind_loads_from_its_tag() {
+fn a_point_stream_of_every_dtype_loads_from_its_tag() {
     let documents = [
-        (Kind::Bool, json!([{"timestamp": 1, "value": true}])),
-        (Kind::Integer, json!([{"timestamp": 1, "value": 4}])),
-        (Kind::Float, json!([{"timestamp": 1, "value": 0.5}])),
-        (Kind::Text, json!([{"timestamp": 1, "value": "on"}])),
+        (DType::Bool, json!([{"timestamp": 1, "value": true}])),
+        (DType::Integer, json!([{"timestamp": 1, "value": 4}])),
+        (DType::Float, json!([{"timestamp": 1, "value": 0.5}])),
+        (DType::Text, json!([{"timestamp": 1, "value": "on"}])),
     ];
 
-    for (kind, events) in documents {
-        let tag = serde_json::to_value(kind).unwrap();
+    for (dtype, events) in documents {
+        let tag = serde_json::to_value(dtype).unwrap();
         let document = system_of(vec![stream("p", points(tag.as_str().unwrap(), events))]);
         let system = load::<StreamSystem>(&document).unwrap();
-        assert_eq!(system.get("p").unwrap().kind(), Some(kind));
+        assert_eq!(system.get("p").unwrap().dtype(), Some(dtype));
         let saved = serde_json::to_value(&system).unwrap();
-        assert_eq!(saved["streams"][0]["sequence"]["type"], tag);
+        assert_eq!(saved["streams"][0]["type"], tag);
     }
 }
 
@@ -1226,7 +1356,7 @@ fn a_processors_field_of_a_system_document_is_ignored() {
 }
 
 #[test]
-fn a_stream_of_record_values_is_refused_by_id() {
+fn a_stream_of_record_values_is_refused_by_label() {
     let message = refusal::<StreamSystem>(&system_of(vec![stream(
         "records",
         points("value", json!([{"timestamp": 1, "value": {"n": 1}}])),
@@ -1239,12 +1369,12 @@ fn a_stream_of_record_values_is_refused_by_id() {
 }
 
 #[test]
-fn a_stream_with_data_outside_its_extent_is_refused_by_id() {
+fn a_stream_with_data_outside_its_extent_is_refused_by_label() {
     let mut outside = stream(
         "p",
         points("integer", json!([{"timestamp": 50, "value": 1}])),
     );
-    outside["sequence"]["observed"] = json!([[0, 10]]);
+    outside["observed"] = json!([[0, 10]]);
 
     let message = refusal::<StreamSystem>(&system_of(vec![outside]));
     assert!(
@@ -1254,7 +1384,7 @@ fn a_stream_with_data_outside_its_extent_is_refused_by_id() {
 }
 
 #[test]
-fn a_stream_that_appears_twice_is_refused() {
+fn a_label_that_appears_twice_is_refused_naming_it() {
     let message = refusal::<StreamSystem>(&system_of(vec![
         stream("p", points("integer", json!([]))),
         stream("p", points("bool", json!([]))),
@@ -1269,11 +1399,8 @@ fn a_stream_that_appears_twice_is_refused() {
 #[test]
 fn a_system_round_trips_with_its_mode() {
     let mut live = StreamSystem::live();
-    live.insert_stream(
-        "up",
-        TimeIntervalSequence::from_spans("up", vec![span(0, 10)]),
-    )
-    .unwrap();
+    live.insert_stream(TimeIntervalSequence::from_spans("up", vec![span(0, 10)]))
+        .unwrap();
     let saved = serde_json::to_value(&live).unwrap();
     assert_eq!(saved["mode"], "live");
 
@@ -1288,10 +1415,10 @@ fn a_system_round_trips_with_its_mode() {
 
 #[test]
 fn a_stream_pattern_or_input_named_under_key_is_refused() {
-    let system = json!({"format": 2, "mode": "batch",
-        "streams": [{"key": "p", "sequence": points("integer", json!([]))}]});
+    let system = json!({"format": 3, "mode": "batch",
+        "streams": [{"key": "p", "type": "integer", "events": []}]});
     let message = refusal::<StreamSystem>(&system);
-    assert!(message.contains("missing field `stream`"), "{message}");
+    assert!(message.contains("missing field `label`"), "{message}");
 
     let pattern = json!({"key": "p", "type": "integer", "condition": "any"});
     let message = serde_json::from_value::<Pattern>(pattern)
@@ -1299,7 +1426,7 @@ fn a_stream_pattern_or_input_named_under_key_is_refused() {
         .to_string();
     assert!(message.contains("missing field `stream`"), "{message}");
 
-    let processor = json!({"format": 2, "id": "a", "output": "a",
+    let processor = json!({"format": 3, "id": "a", "output": "a",
         "formula": {"state": {"state": "b"}}, "inputs": [{"key": "b", "input": "timeline"}]});
     let message = refusal::<Processor>(&processor);
     assert!(message.contains("missing field `stream`"), "{message}");
@@ -1307,11 +1434,11 @@ fn a_stream_pattern_or_input_named_under_key_is_refused() {
 
 #[test]
 fn a_system_document_of_an_unknown_mode_or_none_is_refused() {
-    let unknown = json!({"format": 2, "mode": "streaming", "streams": []});
+    let unknown = json!({"format": 3, "mode": "streaming", "streams": []});
     let message = refusal::<StreamSystem>(&unknown);
     assert!(message.contains("streaming"), "{message}");
 
-    let without = json!({"format": 2, "streams": []});
+    let without = json!({"format": 3, "streams": []});
     assert!(refusal::<StreamSystem>(&without).contains("mode"));
 }
 
@@ -1325,42 +1452,33 @@ fn full_system(random: &mut Random) -> StreamSystem {
     let count = (0..random.below(6)).map(|_| TimePointEvent::new(at(random), random.between(0, 4)));
     system
         .insert_stream(
-            "count",
             TimePointSequence::from_events("count", count.collect()).with_observed(extent(random)),
         )
         .unwrap();
     let temperature = (0..random.below(5))
         .map(|_| TimePointEvent::new(at(random), random.between(-20, 20) as f64 / 4.0));
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "temperature",
-            TimePointSequence::from_events("temperature", temperature.collect()),
-        )
+            temperature.collect(),
+        ))
         .unwrap();
     let flags = (0..random.below(5)).map(|_| TimePointEvent::new(at(random), random.chance(1, 2)));
     system
-        .insert_stream(
-            "flag",
-            TimePointSequence::from_events("flag", flags.collect()),
-        )
+        .insert_stream(TimePointSequence::from_events("flag", flags.collect()))
         .unwrap();
     let lines = (0..random.below(4))
         .map(|_| TimePointEvent::new(at(random), format!("line {}", random.below(9))));
     system
-        .insert_stream(
-            "log",
-            TimePointSequence::from_events("log", lines.collect()),
-        )
+        .insert_stream(TimePointSequence::from_events("log", lines.collect()))
         .unwrap();
     system
         .insert_stream(
-            "up",
             TimeIntervalSequence::from_spans("up", spans(random, 5)).with_observed(extent(random)),
         )
         .unwrap();
     system
         .insert_stream(
-            "shifted",
             TimeIntervalSequence::from_spans("raw", spans(random, 5))
                 .transform(-1, 2)
                 .unwrap(),
@@ -1383,8 +1501,7 @@ fn random_systems_round_trip_losslessly() {
 
         assert_eq!(loaded, system);
         assert_eq!(loaded.mode(), system.mode());
-        for id in system.stream_ids() {
-            let id = id.as_str();
+        for id in system.labels() {
             assert_eq!(loaded.get(id), system.get(id), "{id}");
         }
         assert_eq!(
@@ -1393,15 +1510,15 @@ fn random_systems_round_trip_losslessly() {
             "writing is stable"
         );
 
-        // Every stream is stored, in id order.
+        // Every stream is stored, in label order, each a sequence document.
         let saved: Json = serde_json::from_str(&text).unwrap();
         let stored: Vec<&str> = saved["streams"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|stream| stream["stream"].as_str().unwrap())
+            .map(|stream| stream["label"].as_str().unwrap())
             .collect();
-        let streams: Vec<String> = system.stream_ids().map(ToString::to_string).collect();
+        let streams: Vec<&str> = system.labels().collect();
         assert_eq!(stored, streams);
     });
 }
@@ -1410,36 +1527,26 @@ fn random_systems_round_trip_losslessly() {
 fn a_system_document_is_its_mode_and_streams_and_round_trips() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "count",
-            TimePointSequence::from_events("count", vec![TimePointEvent::new(3, 7_i64)]),
-        )
+            vec![TimePointEvent::new(3, 7_i64)],
+        ))
         .unwrap();
     system
-        .insert_stream(
-            "up",
-            TimeIntervalSequence::from_spans("up", vec![span(0, 5)]),
-        )
+        .insert_stream(TimeIntervalSequence::from_spans("up", vec![span(0, 5)]))
         .unwrap();
 
     let everything = json!([[i64::MIN, i64::MAX]]);
     let document = json!({
-        "format": 2,
+        "format": 3,
         "mode": "batch",
         "streams": [
             {
-                "stream": "count",
-                "sequence": {
-                    "type": "integer", "attribute": {"name": "count"},
-                    "observed": everything, "events": [{"timestamp": 3, "value": 7}]
-                }
+                "type": "integer", "label": "count",
+                "observed": everything, "events": [{"timestamp": 3, "value": 7}]
             },
             {
-                "stream": "up",
-                "sequence": {
-                    "type": "intervals", "attribute": {"name": "up"},
-                    "transformation": [0, 0], "observed": everything, "spans": [[0, 5]]
-                }
+                "type": "intervals", "label": "up", "observed": everything, "spans": [[0, 5]]
             }
         ]
     });
@@ -1561,23 +1668,23 @@ fn every_pattern_type_and_output_kind_round_trips() {
 }
 
 #[test]
-fn a_pattern_is_tagged_with_the_saved_name_of_its_kind() {
-    let kind_of = |value_type: &str| match value_type {
-        "bool" => Kind::Bool,
-        "i64" => Kind::Integer,
-        "f64" => Kind::Float,
-        "alloc::string::String" => Kind::Text,
-        other => panic!("no kind reads `{other}` values"),
+fn a_pattern_is_tagged_with_the_saved_name_of_its_dtype() {
+    let dtype_of = |value_type: &str| match value_type {
+        "bool" => DType::Bool,
+        "i64" => DType::Integer,
+        "f64" => DType::Float,
+        "alloc::string::String" => DType::Text,
+        other => panic!("no dtype reads `{other}` values"),
     };
 
     for pattern in every_pattern() {
-        let kind = kind_of(pattern.value_type_name());
+        let dtype = dtype_of(pattern.value_type_name());
         let saved = serde_json::to_value(&pattern).unwrap();
-        assert_eq!(saved["type"], serde_json::to_value(kind).unwrap());
-        assert_eq!(saved["type"], kind.to_string());
+        assert_eq!(saved["type"], serde_json::to_value(dtype).unwrap());
+        assert_eq!(saved["type"], dtype.to_string());
         assert_eq!(
-            serde_json::from_value::<Kind>(saved["type"].clone()).unwrap(),
-            kind
+            serde_json::from_value::<DType>(saved["type"].clone()).unwrap(),
+            dtype
         );
         assert_eq!(serde_json::from_value::<Pattern>(saved).unwrap(), pattern);
     }
@@ -1597,7 +1704,7 @@ fn a_processor_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&processor).unwrap(),
         json!({
-            "format": 2,
+            "format": 3,
             "id": "detector",
             "output": "motion",
             "formula": {"state": {"between": {
@@ -1609,7 +1716,7 @@ fn a_processor_document_has_a_stable_shape() {
 }
 
 fn processor_of(output: &str, formula: Json) -> Json {
-    json!({"format": 2, "id": output, "output": output, "formula": formula})
+    json!({"format": 3, "id": output, "output": output, "formula": formula})
 }
 
 #[test]
@@ -1667,7 +1774,7 @@ fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
             && message.contains("`decimal`"),
         "{message}"
     );
-    // The Rust names of the value types are not tags: the kinds are.
+    // The Rust names of the value types are not tags: the dtypes are.
     for old in ["f64", "i64", "String"] {
         let message = refusal::<Processor>(&pattern(json!({"type": old})));
         assert!(message.contains(&format!("`{old}`")), "{message}");
@@ -1706,8 +1813,8 @@ fn a_timeout_that_holds_nothing_is_refused() {
 fn with_inputs(processor: Processor) -> Processor {
     processor
         .with_input("timeline", Input::Timeline)
-        .with_input("floats", Input::Points(Kind::Float))
-        .with_input("log", Input::Points(Kind::Text))
+        .with_input("floats", Input::Points(DType::Float))
+        .with_input("log", Input::Points(DType::Text))
 }
 
 #[test]
@@ -1733,7 +1840,7 @@ fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
 #[test]
 fn an_input_declared_twice_is_refused() {
     let message = refusal::<Processor>(&json!({
-        "format": 2,
+        "format": 3,
         "inputs": [
             {"stream": "a", "input": "timeline"},
             {"stream": "a", "input": {"points": "bool"}},

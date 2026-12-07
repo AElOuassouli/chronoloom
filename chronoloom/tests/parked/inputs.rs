@@ -9,7 +9,7 @@
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, Input, Kind, Pattern, ProcessError, Processor, Recipe,
+    Condition, Events, Formula, Input, DType, Pattern, ProcessError, Processor, Recipe,
     StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -23,9 +23,9 @@ fn in_output(output: &str, error: ProcessError) -> ProcessError {
 /// A processor of `output` that declares the three inputs of the world.
 fn declared(output: &str, formula: impl Into<Recipe>) -> Processor {
     Processor::new(output, output, formula)
-        .with_input("temperature", Input::Points(Kind::Float))
+        .with_input("temperature", Input::Points(DType::Float))
         .with_input("door", Input::Timeline)
-        .with_input("log", Input::Points(Kind::Text))
+        .with_input("log", Input::Points(DType::Text))
 }
 
 fn world() -> StreamSystem {

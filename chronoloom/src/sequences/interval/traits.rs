@@ -10,41 +10,38 @@ use super::normalization::normalize;
 use super::TimeIntervalSequence;
 
 impl fmt::Display for TimeIntervalSequence {
-    /// How the timeline describes itself: its attribute, with its
-    /// transformation applied.
+    /// How the timeline describes itself: its label.
     ///
     /// The spans are not written — this says *what* the timeline is, not what
     /// is in it. Use [`Debug`] for that.
     ///
     /// [`Debug`]: core::fmt::Debug
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Built rather than matched on, so the grouping rules live in exactly
-        // one place — `Attribute`'s own `Display`.
-        write!(f, "{}", self.folded_attribute())
+        f.write_str(&self.label)
     }
 }
 
 impl PartialEq for TimeIntervalSequence {
-    /// Two timelines are equal when they describe the same thing, cover the
-    /// same instants over the same extent, and are both closed or both open,
-    /// from the same start, since the same instant and with the same spans
-    /// recorded across it.
+    /// Two timelines are equal when they have the same label and unit, cover
+    /// the same instants over the same extent, and are both closed or both
+    /// open, from the same start, since the same instant and with the same
+    /// spans recorded across it.
     ///
-    /// The description counts because it is part of what a timeline *is*: `up`
+    /// The label counts because it is part of what a timeline *is*: `up`
     /// and `reachable` are two states, even on a day they happened to coincide.
     /// [`covers_same`] is the other half on its own, and the one the set-algebra
     /// identities are stated with.
     ///
-    /// Written out rather than derived so the spans, the label, the extent and
-    /// the open span alone decide. The duration is a function of the spans —
+    /// Written out rather than derived so the spans, the label, the unit, the
+    /// extent and the open span alone decide. The duration is a function of the spans —
     /// comparing it could only ever agree, or reveal a bookkeeping bug by
     /// disagreeing, and equality is the wrong place to discover that.
     ///
     /// [`covers_same`]: TimeIntervalSequence::covers_same
     fn eq(&self, other: &Self) -> bool {
         self.spans == other.spans
-            && self.attribute == other.attribute
-            && self.transformation == other.transformation
+            && self.label == other.label
+            && self.unit == other.unit
             && self.observed == other.observed
             && self.open == other.open
     }
@@ -79,9 +76,10 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
         let spans = normalize(combined);
         let mut observed = std::mem::take(&mut self.observed);
         observed.grow(&spans);
-        let open = self.open;
-        *self = Self::from_parts(self.attribute.clone(), self.transformation, spans, observed);
+        let (open, unit) = (self.open, self.unit);
+        *self = Self::from_parts(self.label.clone(), spans, observed);
         self.open = open;
+        self.unit = unit;
         self.settle_open_span();
     }
 }

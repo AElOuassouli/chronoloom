@@ -5,7 +5,7 @@
 //! different questions:
 //!
 //! - [`TimePointSequence`] is **many observations over time** of one
-//!   attribute — each event carries its own value, and several may share an
+//!   quantity — each event carries its own value, and several may share an
 //!   instant.
 //! - [`TimeIntervalSequence`] is **one state over time** — the spans during
 //!   which that state was active. Every span means the same thing, so the
@@ -61,39 +61,36 @@
 //! assert_eq!(window.len(), 1);
 //! ```
 //!
-//! # In a stream system
+//! # Either shape, typed at run time
 //!
-//! A [`StreamSystem`] holds each stream as a [`Sequence`] of either shape.
-//! Point sequences of different value types sit side by side because their
-//! value type is hidden behind [`AnyPointSequence`], and it is limited to the
-//! [`PointValue`] types: `bool`, `i64`, `f64` and `String`. [`Kind`] is the
-//! data form of those types, for declaring, comparing and storing one without
-//! a type parameter.
+//! A [`Sequence`] is a timeline, or a point sequence of one of the
+//! [`PointValue`] types, `bool`, `i64`, `f64` and `String`, each its own
+//! variant, so point sequences of different value types sit side by side.
+//! [`DType`], from [`primitives`], is the data form of those types, for
+//! declaring, comparing and storing one without a type parameter. A
+//! `Sequence` records [`Event`]s all or nothing, on its own; a
+//! [`StreamSystem`] holds each of its streams as one.
 //!
+//! [`Event`]: crate::primitives::Event
 //! [`primitives`]: crate::primitives
 //! [`StreamSystem`]: crate::StreamSystem
 
-mod any_point_sequence;
-pub mod attribute;
+mod dtypes;
+mod errors;
 pub mod extent;
 pub mod interval;
-mod kind;
-mod pending_points;
-mod point_kinds;
-mod point_value;
+mod recording;
 mod sequence;
 mod sequence_slice;
 pub mod time_point;
+mod unit;
 
-pub use any_point_sequence::AnyPointSequence;
-pub use attribute::{Attribute, SetOperation};
+pub use crate::primitives::{DType, PointValue};
+pub(crate) use dtypes::{dtypes, Holds};
+pub use errors::SequenceError;
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
-pub use kind::Kind;
-pub(crate) use pending_points::PendingPoints;
-pub(crate) use point_kinds::{
-    kinded_enum, kinded_enum_with, match_points, match_points_with, point_kinds,
-};
-pub use point_value::PointValue;
+pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;
+pub use unit::Unit;

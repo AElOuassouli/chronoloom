@@ -1,73 +1,43 @@
-//! Reading a timeline: what it describes, how much it covers, and what sits at
+//! Reading a timeline: its label, how much it covers, and what sits at
 //! a given instant.
 
 use std::slice;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::attribute::{Attribute, SetOperation};
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
+use super::labels;
 use super::operations::{difference_spans, intersection_spans};
 
 use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
-    /// What this timeline is the timeline of.
+    /// The label: what this timeline is the timeline of, and its identity.
     ///
-    /// See [the type documentation][what] for how a derived timeline comes by
-    /// its description.
+    /// See [the type documentation][what] for the label a derived timeline is
+    /// given.
     ///
     /// [what]: TimeIntervalSequence#what-the-timeline-describes
     #[must_use]
-    pub const fn attribute(&self) -> &Attribute {
-        &self.attribute
+    pub fn label(&self) -> &str {
+        &self.label
     }
 
-    /// Describe this timeline by an attribute given outright, forgetting how it
-    /// was derived.
-    ///
-    /// Giving a derived timeline an outright attribute replaces the whole
-    /// expression — including the [`transformation`], which the old description
-    /// was measured against and the new one is not.
-    ///
-    /// ```
-    /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
-    ///
-    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 100)?]);
-    /// let busy = TimeIntervalSequence::from_spans("busy", vec![TimeIntervalEvent::span(10, 20)?]);
-    ///
-    /// let mut idle = up.difference(&busy);
-    /// assert_eq!(idle.to_string(), "up \\ busy");
-    ///
-    /// idle.set_attribute("idle");
-    /// assert_eq!(idle.to_string(), "idle");
-    /// assert_eq!(idle.transformation(), (0, 0));
-    /// # Ok::<(), chronoloom::primitives::IntervalError>(())
-    /// ```
-    ///
-    /// [`transformation`]: TimeIntervalSequence::transformation
-    pub fn set_attribute(&mut self, attribute: impl Into<String>) {
-        self.attribute = Attribute::name(attribute);
-        self.transformation = (0, 0);
+    /// Replace the label, keeping the data.
+    pub fn set_label(&mut self, label: impl Into<String>) {
+        self.label = label.into();
     }
 
-    /// The `[alpha, beta]` shift [`transform`] has applied so far, `(0, 0)`
-    /// until one does.
-    ///
-    /// [`transform`]: TimeIntervalSequence::transform
+    /// The unit the timeline is in, `None` when it does not say.
     #[must_use]
-    pub const fn transformation(&self) -> (Timestamp, Timestamp) {
-        self.transformation
+    pub const fn unit(&self) -> Option<Unit> {
+        self.unit
     }
 
-    /// How this timeline describes itself, as an owned `String` — the same text
-    /// [`Display`] writes.
-    ///
-    /// [`Display`]: core::fmt::Display
-    #[must_use]
-    pub fn label(&self) -> String {
-        self.to_string()
+    /// Replace the unit, keeping the data. Nothing is converted.
+    pub const fn set_unit(&mut self, unit: Option<Unit>) {
+        self.unit = unit;
     }
 
     /// Whether two timelines cover exactly the same instants, whatever they
@@ -80,24 +50,6 @@ impl TimeIntervalSequence {
     #[must_use]
     pub fn covers_same(&self, other: &Self) -> bool {
         self.spans == other.spans
-    }
-
-    /// How this timeline enters an operation: its attribute, carrying whatever
-    /// it has been transformed by.
-    ///
-    /// The result of an operation has no transformation of its own, so an
-    /// operand's has to be written into the description at the moment it is
-    /// combined — which is exactly what makes `A[1, 2] ∪ B` say something
-    /// `A ∪ B` would not.
-    pub(crate) fn folded_attribute(&self) -> Attribute {
-        let (alpha, beta) = self.transformation;
-
-        self.attribute.clone().transformed(alpha, beta)
-    }
-
-    /// The description of `self` and `other` put through `operation`.
-    pub(super) fn combined_attribute(&self, operation: SetOperation, other: &Self) -> Attribute {
-        Attribute::combined(operation, self.folded_attribute(), other.folded_attribute())
     }
 
     /// Consume the sequence and return its spans, earliest first.
@@ -315,26 +267,28 @@ impl TimeIntervalSequence {
     pub fn complement(&self) -> Self {
         let spans = difference_spans(self.observed.as_slice(), &self.spans);
 
-        Self::from_parts(
-            Attribute::complement(self.folded_attribute()),
-            (0, 0),
-            spans,
-            self.observed.clone(),
-        )
+        Self {
+            unit: self.unit,
+            ..Self::from_parts(
+                labels::complement(&self.label),
+                spans,
+                self.observed.clone(),
+            )
+        }
     }
 
     /// Cut the spans to the extent, restoring the total. An open span stays
     /// open.
     pub(super) fn clip(&mut self) {
         let spans = intersection_spans(&self.spans, self.observed.as_slice());
-        let open = self.open;
+        let (open, unit) = (self.open, self.unit);
         *self = Self::from_parts(
-            self.attribute.clone(),
-            self.transformation,
+            self.label.clone(),
             spans,
             std::mem::take(&mut self.observed),
         );
         self.open = open;
+        self.unit = unit;
         self.fit_open_span();
     }
 }

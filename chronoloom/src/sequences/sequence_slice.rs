@@ -4,7 +4,7 @@ use std::ops::RangeBounds;
 
 use crate::primitives::Timestamp;
 
-use super::sequence::Sequence;
+use super::sequence::{match_sequence, Sequence};
 
 impl Sequence {
     /// The part of the sequence inside `range`, as [`slice`] does for either
@@ -13,11 +13,10 @@ impl Sequence {
     /// [`slice`]: crate::sequences::TimeIntervalSequence::slice
     #[must_use]
     pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
-        match self {
-            Self::TimePoint(points) => Self::TimePoint(
-                points.slice((range.start_bound().cloned(), range.end_bound().cloned())),
-            ),
-            Self::TimeInterval(timeline) => Self::TimeInterval(timeline.slice(range)),
-        }
+        match_sequence!(
+            self,
+            points => Self::from(points.slice(range)),
+            timeline => Self::from(timeline.slice(range))
+        )
     }
 }

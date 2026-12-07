@@ -1,5 +1,5 @@
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-use chronoloom::sequences::{Attribute, Extent, TimeIntervalSequence};
+use chronoloom::sequences::{Extent, TimeIntervalSequence, Unit};
 
 /// A pair of operands, each as its `(start, end)` bounds.
 type OperandShapes<'a> = (&'a [(i64, i64)], &'a [(i64, i64)]);
@@ -347,18 +347,22 @@ fn a_new_timeline_says_what_it_describes() {
 }
 
 #[test]
-fn attribute_reads_back_the_state_a_timeline_was_named_for() {
+fn label_reads_back_the_state_a_timeline_was_named_for() {
     let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
 
-    assert_eq!(up.attribute(), &Attribute::name("up"));
+    assert_eq!(up.label(), "up");
+    assert_eq!(up.to_string(), "up");
 }
 
 #[test]
-fn transformation_starts_at_zero_and_records_what_transform_applied() {
-    let alerts = TimeIntervalSequence::from_spans("alerts", vec![span(0, 10)]);
+fn set_label_replaces_the_label_and_keeps_the_data() {
+    let mut idle = labelled("up").difference(&labelled("busy"));
+    let spans = bounds(&idle);
+    idle.set_label(String::from("idle"));
 
-    assert_eq!(alerts.transformation(), (0, 0));
-    assert_eq!(transformed(&alerts, -2, 2).transformation(), (-2, 2));
+    assert_eq!(idle.label(), "idle");
+    assert_eq!(idle.to_string(), "idle");
+    assert_eq!(bounds(&idle), spans);
 }
 
 #[test]
@@ -366,7 +370,107 @@ fn a_transformed_timeline_says_so_in_its_label() {
     let alerts = TimeIntervalSequence::from_spans("alerts", vec![span(0, 10)]);
 
     assert_eq!(alerts.to_string(), "alerts");
-    assert_eq!(transformed(&alerts, -2, 2).to_string(), "alerts[-2, 2]");
+    assert_eq!(transformed(&alerts, -2, 2).label(), "alerts[-2, 2]");
+}
+
+/// A timeline labelled `label`, over a span the label tests do not look at.
+fn labelled(label: &str) -> TimeIntervalSequence {
+    TimeIntervalSequence::from_spans(label, vec![span(0, 10)])
+}
+
+#[test]
+fn each_operation_gives_its_own_default_label() {
+    let (a, b) = (labelled("A"), labelled("B"));
+
+    assert_eq!(a.union(&b).label(), "A ∪ B");
+    assert_eq!(a.intersection(&b).label(), "A ∩ B");
+    assert_eq!(a.difference(&b).label(), "A \\ B");
+    assert_eq!(a.symmetric_difference(&b).label(), "A △ B");
+    assert_eq!(a.complement().label(), "¬A");
+    assert_eq!(transformed(&a, 1, 2).label(), "A[1, 2]");
+}
+
+#[test]
+fn a_zero_transform_leaves_the_label_unchanged() {
+    assert_eq!(transformed(&labelled("A"), 0, 0).label(), "A");
+    assert_eq!(transformed(&labelled("A B"), 0, 0).label(), "A B");
+}
+
+#[test]
+fn transforms_do_not_fold() {
+    let a = labelled("A");
+
+    assert_eq!(
+        transformed(&transformed(&a, 1, 2), 3, 4).label(),
+        "A[1, 2][3, 4]"
+    );
+    assert_eq!(
+        transformed(&transformed(&a, 5, 5), -5, -5).label(),
+        "A[5, 5][-5, -5]"
+    );
+}
+
+#[test]
+fn an_operand_with_a_space_is_grouped() {
+    let (a, b, c) = (labelled("A"), labelled("B"), labelled("C"));
+    let union = a.union(&b);
+
+    assert_eq!(union.intersection(&c).label(), "(A ∪ B) ∩ C");
+    assert_eq!(c.difference(&union).label(), "C \\ (A ∪ B)");
+    assert_eq!(union.complement().label(), "¬(A ∪ B)");
+    assert_eq!(transformed(&union, 1, 2).label(), "(A ∪ B)[1, 2]");
+    // A chain of one operation is grouped too: the label is a description.
+    assert_eq!(union.union(&c).label(), "(A ∪ B) ∪ C");
+    // A label given with a space is grouped like a derived one.
+    assert_eq!(
+        labelled("air temperature").union(&a).label(),
+        "(air temperature) ∪ A"
+    );
+}
+
+#[test]
+fn an_operand_whose_spaces_sit_inside_brackets_is_not_grouped() {
+    let (a, b, c) = (labelled("A"), labelled("B"), labelled("C"));
+    let shifted = transformed(&a, 1, 2);
+
+    assert_eq!(shifted.union(&b).label(), "A[1, 2] ∪ B");
+    assert_eq!(
+        transformed(&a.union(&b), 1, 2).intersection(&c).label(),
+        "(A ∪ B)[1, 2] ∩ C"
+    );
+    assert_eq!(a.union(&b).complement().union(&c).label(), "¬(A ∪ B) ∪ C");
+    assert_eq!(shifted.complement().label(), "¬A[1, 2]");
+}
+
+#[test]
+fn an_operand_with_unbalanced_brackets_is_grouped() {
+    let c = labelled("C");
+
+    assert_eq!(labelled("(x y").union(&c).label(), "((x y) ∪ C");
+    assert_eq!(labelled("x)").union(&c).label(), "(x)) ∪ C");
+    assert_eq!(labelled("a]b[").union(&c).label(), "(a]b[) ∪ C");
+    assert_eq!(labelled("[x").complement().label(), "¬([x)");
+    assert_eq!(transformed(&labelled("(x"), 1, 2).label(), "((x)[1, 2]");
+}
+
+#[test]
+fn a_transformed_complement_is_grouped() {
+    // Observed over a window, so the complement has bounds a shift can move.
+    let a = labelled("A").with_observed(Extent::from_spans(vec![span(-100, 100)]));
+
+    assert_eq!(transformed(&a.complement(), 1, 2).label(), "(¬A)[1, 2]");
+    assert_eq!(
+        transformed(&a.union(&labelled("B")).complement(), 1, 2).label(),
+        "(¬(A ∪ B))[1, 2]"
+    );
+}
+
+#[test]
+fn an_empty_label_composes_as_it_is() {
+    let (empty, a) = (labelled(""), labelled("A"));
+
+    assert_eq!(empty.union(&a).label(), " ∪ A");
+    assert_eq!(empty.complement().label(), "¬");
 }
 
 #[test]
@@ -877,8 +981,9 @@ fn transforms_add_up_until_one_of_them_loses_something() {
     let uptime = from_spans([(0, 10), (20, 30)]);
 
     // Nothing merges or vanishes along the way, so the shifts just sum.
+    // The labels differ, since transforms do not fold.
     let stepwise = transformed(&transformed(&uptime, 1, 2), 3, -1);
-    assert_eq!(stepwise, transformed(&uptime, 4, 1));
+    assert!(stepwise.covers_same(&transformed(&uptime, 4, 1)));
 
     // Once a widening has swallowed a gap, narrowing back cannot reopen it:
     // the two spans are one span now, and it simply narrows.
@@ -1828,5 +1933,212 @@ fn the_refusals_of_starts_and_ends_name_the_instant() {
     assert_eq!(
         IntervalError::NoOpenSpan { end: 8 }.to_string(),
         "no span is open to end at (8)"
+    );
+}
+
+// ------------------------------------------------------------------ units
+
+/// A timeline of [`ATTRIBUTE`] over `bounds`, in `unit`.
+fn in_unit(bounds: &[(i64, i64)], unit: Option<Unit>) -> TimeIntervalSequence {
+    let mut timeline = from_spans(bounds.iter().copied());
+    timeline.set_unit(unit);
+    timeline
+}
+
+/// The results of the four set operations on `a` and `b`.
+fn set_operations(a: &TimeIntervalSequence, b: &TimeIntervalSequence) -> [TimeIntervalSequence; 4] {
+    [
+        a.union(b),
+        a.intersection(b),
+        a.difference(b),
+        a.symmetric_difference(b),
+    ]
+}
+
+#[test]
+fn a_new_timeline_has_no_unit() {
+    assert_eq!(TimeIntervalSequence::new("up").unit(), None);
+    assert_eq!(from_spans([(0, 5)]).unit(), None);
+}
+
+#[test]
+fn set_unit_replaces_the_unit_and_keeps_the_data() {
+    let mut timeline = from_spans([(0, 5), (10, 20)]);
+
+    timeline.set_unit(Some(Unit::Seconds));
+    assert_eq!(timeline.unit(), Some(Unit::Seconds));
+    timeline.set_unit(Some(Unit::Milliseconds));
+    assert_eq!(timeline.unit(), Some(Unit::Milliseconds));
+    timeline.set_unit(None);
+    assert_eq!(timeline.unit(), None);
+
+    assert_eq!(bounds(&timeline), [(0, 5), (10, 20)]);
+}
+
+#[test]
+fn set_operations_keep_a_unit_both_operands_share() {
+    for unit in [Some(Unit::Seconds), Some(Unit::Milliseconds), None] {
+        let a = in_unit(&[(0, 10)], unit);
+        let b = in_unit(&[(5, 15)], unit);
+        for result in set_operations(&a, &b) {
+            assert_eq!(result.unit(), unit, "{result}");
+        }
+    }
+}
+
+#[test]
+fn set_operations_drop_a_unit_the_operands_disagree_on() {
+    let pairs = [
+        (Some(Unit::Seconds), Some(Unit::Milliseconds)),
+        (Some(Unit::Seconds), None),
+        (None, Some(Unit::Milliseconds)),
+    ];
+    for (left, right) in pairs {
+        let a = in_unit(&[(0, 10)], left);
+        let b = in_unit(&[(5, 15)], right);
+        for result in set_operations(&a, &b)
+            .into_iter()
+            .chain(set_operations(&b, &a))
+        {
+            assert_eq!(result.unit(), None, "{result} of {left:?} and {right:?}");
+        }
+    }
+}
+
+#[test]
+fn set_operations_on_open_timelines_follow_the_same_unit_rule() -> Result<(), IntervalError> {
+    let mut a = in_unit(&[(0, 10)], Some(Unit::Seconds));
+    a.start_at(20)?;
+    let mut b = in_unit(&[(5, 15)], Some(Unit::Seconds));
+    b.start_at(25)?;
+
+    for result in set_operations(&a, &b) {
+        assert_eq!(result.unit(), Some(Unit::Seconds), "{result}");
+    }
+
+    b.set_unit(None);
+    for result in set_operations(&a, &b) {
+        assert_eq!(result.unit(), None, "{result}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_other_operation_keeps_the_unit() -> Result<(), IntervalError> {
+    let mut timeline = in_unit(&[(0, 10), (20, 30)], Some(Unit::Milliseconds));
+    timeline.start_at(40)?;
+    let unit = Some(Unit::Milliseconds);
+
+    assert_eq!(timeline.complement().unit(), unit);
+    assert_eq!(timeline.transform(1, 2)?.unit(), unit);
+    assert_eq!(timeline.transform(0, 0)?.unit(), unit);
+    assert_eq!(timeline.slice(5..25).unit(), unit);
+    assert_eq!(timeline.slice(50..50).unit(), unit, "an empty slice");
+    assert_eq!(
+        timeline
+            .clone()
+            .with_observed(Extent::from_spans(vec![span(0, 100)]))
+            .unit(),
+        unit
+    );
+
+    let mut observed = timeline.clone();
+    observed.observe(&Extent::from_spans(vec![span(5, 25)]));
+    assert_eq!(observed.unit(), unit);
+
+    let mut changed = timeline.clone();
+    changed.insert(span(12, 14))?;
+    changed.extend([span(14, 16), span(-5, 0)]);
+    changed.end_at(50)?;
+    changed.remove(0);
+    assert_eq!(changed.unit(), unit);
+    changed.clear();
+    assert_eq!(changed.unit(), unit);
+    Ok(())
+}
+
+#[test]
+fn equality_includes_the_unit_and_covers_same_does_not() {
+    let seconds = in_unit(&[(0, 10)], Some(Unit::Seconds));
+    let milliseconds = in_unit(&[(0, 10)], Some(Unit::Milliseconds));
+    let none = in_unit(&[(0, 10)], None);
+
+    assert_ne!(seconds, milliseconds);
+    assert_ne!(seconds, none);
+    assert_eq!(seconds, in_unit(&[(0, 10)], Some(Unit::Seconds)));
+    assert!(seconds.covers_same(&milliseconds));
+    assert!(seconds.covers_same(&none));
+}
+
+#[test]
+fn record_interval_without_an_end_opens_a_span_as_start_at() {
+    let mut recorded = from_spans([(0, 5)]);
+    let mut started = recorded.clone();
+    recorded.record_interval(10, None).unwrap();
+    started.start_at(10).unwrap();
+    assert_eq!(recorded, started);
+    assert_eq!(recorded.open_start(), Some(10));
+
+    // Refused as `start_at` refuses it, and nothing changes.
+    let before = recorded.clone();
+    assert_eq!(
+        recorded.record_interval(12, None),
+        Err(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 12
+        })
+    );
+    assert_eq!(recorded, before);
+}
+
+#[test]
+fn record_interval_from_the_open_instant_closes_the_span_as_end_at() {
+    // Re-opened at 5: the open span starts at 0, and is closed from 5.
+    let mut recorded = from_spans([(0, 5)]);
+    recorded.start_at(5).unwrap();
+    let mut ended = recorded.clone();
+    recorded.record_interval(5, Some(8)).unwrap();
+    ended.end_at(8).unwrap();
+    assert_eq!(recorded, ended);
+    assert!(!recorded.is_open());
+    assert_eq!(bounds(&recorded), [(0, 8)]);
+
+    // An end at or before the open instant is refused as `end_at` refuses it.
+    let mut open = TimeIntervalSequence::new(ATTRIBUTE);
+    open.start_at(5).unwrap();
+    let before = open.clone();
+    assert_eq!(
+        open.record_interval(5, Some(5)),
+        Err(IntervalError::NoOpenSpan { end: 5 })
+    );
+    assert_eq!(open, before);
+}
+
+#[test]
+fn record_interval_otherwise_inserts_the_whole_span() {
+    let mut recorded = from_spans([(0, 5)]);
+    recorded.record_interval(3, Some(9)).unwrap();
+    assert_eq!(recorded, from_spans([(0, 9)]));
+
+    // An end not after the start is refused, and nothing changes.
+    for end in [9, 2] {
+        assert_eq!(
+            recorded.record_interval(9, Some(end)),
+            Err(IntervalError::EndNotAfterStart { start: 9, end })
+        );
+    }
+    assert_eq!(recorded, from_spans([(0, 9)]));
+
+    // While a span is open, a span from another instant is inserted, and
+    // refused as `insert` refuses it.
+    recorded.start_at(20).unwrap();
+    recorded.record_interval(12, Some(15)).unwrap();
+    assert_eq!(bounds(&recorded)[..2], [(0, 9), (12, 15)]);
+    assert_eq!(
+        recorded.record_interval(25, Some(30)),
+        Err(IntervalError::AfterOpenSpan {
+            open: 20,
+            start: 25
+        })
     );
 }

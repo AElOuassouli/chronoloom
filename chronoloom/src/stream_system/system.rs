@@ -3,20 +3,20 @@
 use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
-use crate::primitives::Timestamp;
+use crate::primitives::{Event, Timestamp};
 use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
-use crate::stream_system::StreamId;
 
 use super::streams::{self, Streams};
-use super::{DatasetMode, Update, UpdateError};
+use super::{DatasetMode, RecordError};
 
 /// The streams of a subject, kept up to date as data arrives.
 ///
-/// A stream system is two things: its [`DatasetMode`] and its streams in a
-/// map under their [`StreamId`]s. A stream is the raw data: a point sequence
-/// of a basic value type (see [`PointValue`](crate::PointValue)) or a
-/// timeline, with its extent.
+/// A stream system is two things: its [`DatasetMode`] and its streams, each a
+/// [`Sequence`] held under its [`label`](Sequence::label), which is unique
+/// within the system. A stream is the raw data: a point sequence of a basic
+/// value type (see [`PointValue`](crate::PointValue)) or a timeline, with its
+/// extent.
 ///
 /// # Modes
 ///
@@ -30,45 +30,54 @@ use super::{DatasetMode, Update, UpdateError};
 ///
 /// # Changes
 ///
-/// [`insert_stream`](StreamSystem::insert_stream) adds or replaces a stream,
-/// and an [`update`](StreamSystem::update) records points, spans, starts and
-/// ends into the streams it names. Every change is all or nothing: if
-/// recording into any stream fails, the system is left as it was.
+/// [`insert_stream`](StreamSystem::insert_stream) adds a stream under its
+/// label, [`relabel`](StreamSystem::relabel) moves it to another, and
+/// [`record_stream_event`](StreamSystem::record_stream_event) and
+/// [`record_batch`](StreamSystem::record_batch) record events into the
+/// streams they name, as [`Sequence::record_batch`] records them. Every
+/// change is all or nothing: if recording into any stream fails, the system
+/// is left as it was.
 ///
 /// A processor reads a system without changing it: its result can be
 /// inserted as a new stream.
 ///
 /// ```
-/// use chronoloom::stream_system::{StreamSystem, Update};
-/// use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
+/// use std::collections::BTreeMap;
+///
+/// use chronoloom::primitives::{Event, TimePointEvent, Value};
+/// use chronoloom::stream_system::{RecordError, StreamSystem};
+/// use chronoloom::{TimeIntervalSequence, TimePointSequence};
 ///
 /// let mut room = StreamSystem::batch();
-/// room.insert_stream("motion", TimePointSequence::<String>::new("motion"))?;
-/// room.insert_stream("door", TimeIntervalSequence::new("door"))?;
+/// room.insert_stream(TimePointSequence::<String>::new("motion"))?;
+/// room.insert_stream(TimeIntervalSequence::new("door"))?;
 ///
-/// let mut update = Update::new();
-/// update.points("motion", [
-///     TimePointEvent::new(10, "start".to_owned()),
-///     TimePointEvent::new(25, "end".to_owned()),
-/// ]);
-/// update.spans("door", [TimeIntervalEvent::span(40, 50)?]);
-/// room.update(update)?;
+/// room.record_batch(BTreeMap::from([
+///     ("motion".to_owned(), vec![
+///         Event::Point(TimePointEvent::new(10, Value::from("start"))),
+///         Event::Point(TimePointEvent::new(25, Value::from("end"))),
+///     ]),
+///     ("door".to_owned(), vec![Event::Interval { start: 40, end: Some(50) }]),
+/// ]))?;
+/// room.record_stream_event("door", Event::Interval { start: 60, end: None })?;
 /// assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 /// assert_eq!(room.intervals("door").unwrap()[0].bounds(), (40, 50));
 ///
 /// // Recording into a stream the system does not hold changes nothing.
-/// let mut unknown = Update::new();
-/// unknown.points("motion", [TimePointEvent::new(30, "start".to_owned())]);
-/// unknown.spans("window", [TimeIntervalEvent::span(0, 5)?]);
-/// assert!(room.update(unknown).is_err());
+/// let unknown = room.record_batch(BTreeMap::from([
+///     ("motion".to_owned(), vec![Event::Point(TimePointEvent::new(30, Value::from("start")))]),
+///     ("window".to_owned(), vec![Event::Interval { start: 0, end: Some(5) }]),
+/// ]));
+/// assert_eq!(unknown, Err(RecordError::Unknown { stream: "window".to_owned() }));
 /// assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # Ok::<(), RecordError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// How the system takes its data.
     mode: DatasetMode,
-    /// The streams, by id.
+    /// The streams, by label: each key equals its sequence's
+    /// [`label`](Sequence::label), kept so by giving out only `&Sequence`.
     streams: Streams,
 }
 
@@ -115,54 +124,96 @@ impl StreamSystem {
         self.mode = mode;
     }
 
-    /// Record `update` into the streams.
+    /// Record `event` into the stream labelled `label`, as
+    /// [`Sequence::record_event`] records it.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Record`] if recording fails (an unknown id, another
-    /// shape or value type, a timeline that refuses its spans). Nothing
+    /// [`RecordError::Unknown`] if no stream is labelled `label`, and
+    /// [`RecordError::Refused`] if the stream refuses the event. Nothing
     /// changes then.
-    pub fn update(&mut self, update: Update) -> Result<(), UpdateError> {
+    pub fn record_stream_event(&mut self, label: &str, event: Event) -> Result<(), RecordError> {
         match self.mode {
-            DatasetMode::Batch | DatasetMode::Live => self.update_batch(update),
+            DatasetMode::Batch | DatasetMode::Live => {
+                let sequence = self
+                    .streams
+                    .get_mut(label)
+                    .ok_or_else(|| RecordError::Unknown {
+                        stream: label.to_owned(),
+                    })?;
+                sequence
+                    .record_event(event)
+                    .map_err(|error| RecordError::Refused {
+                        stream: label.to_owned(),
+                        error,
+                    })
+            }
         }
     }
 
-    /// Add or replace the stream under `id`.
+    /// Record each list of `events` into the stream under its label, as
+    /// [`Sequence::record_batch`] records it, all or nothing across streams.
     ///
     /// # Errors
     ///
-    /// None for now: every stream is accepted.
-    pub fn insert_stream(
+    /// Nothing changes when it returns one of these:
+    ///
+    /// - [`RecordError::Unknown`] for the first label, in label order, that no
+    ///   stream carries;
+    /// - [`RecordError::Refused`] for the first stream, in label order, that
+    ///   refuses its events.
+    pub fn record_batch(
         &mut self,
-        id: impl Into<StreamId>,
-        sequence: impl Into<Sequence>,
-    ) -> Result<(), UpdateError> {
+        events: BTreeMap<String, Vec<Event>>,
+    ) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                self.streams.insert(id.into(), sequence.into());
+                streams::record_batch(&mut self.streams, events)
+            }
+        }
+    }
+
+    /// Add `sequence` under its [`label`](Sequence::label).
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::Duplicate`] if the system already holds a stream with
+    /// that label; nothing changes then.
+    pub fn insert_stream(&mut self, sequence: impl Into<Sequence>) -> Result<(), RecordError> {
+        match self.mode {
+            DatasetMode::Batch | DatasetMode::Live => {
+                let sequence = sequence.into();
+                if self.streams.contains_key(sequence.label()) {
+                    return Err(RecordError::Duplicate {
+                        stream: sequence.label().to_owned(),
+                    });
+                }
+                self.streams.insert(sequence.label().to_owned(), sequence);
                 Ok(())
             }
         }
     }
 
-    /// Take the stream under `id` out of the system, and return it: `None` if
-    /// the system holds no stream under `id`.
-    pub fn remove_stream(&mut self, id: &str) -> Option<Sequence> {
+    /// Take the stream labelled `label` out of the system, and return it:
+    /// `None` if the system holds no stream labelled `label`.
+    pub fn remove_stream(&mut self, label: &str) -> Option<Sequence> {
         match self.mode {
-            DatasetMode::Batch | DatasetMode::Live => self.streams.remove(id),
+            DatasetMode::Batch | DatasetMode::Live => self.streams.remove(label),
         }
     }
 
-    /// Replace the attribute of the stream under `id`, keeping its data.
+    /// Give the stream labelled `old` the label `new`, keeping its data.
+    /// Relabelling a stream to its own label changes nothing.
     ///
     /// # Errors
     ///
-    /// [`UpdateError::Record`] for an unknown id.
-    pub fn relabel(&mut self, id: &str, attribute: impl Into<String>) -> Result<(), UpdateError> {
+    /// [`RecordError::Unknown`] if no stream is labelled `old`, and
+    /// [`RecordError::Duplicate`] if another stream is labelled `new`.
+    /// Nothing changes then.
+    pub fn relabel(&mut self, old: &str, new: impl Into<String>) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                Ok(streams::relabel(&mut self.streams, id, attribute.into())?)
+                streams::relabel(&mut self.streams, old, new.into())
             }
         }
     }
@@ -172,7 +223,7 @@ impl StreamSystem {
     /// # Errors
     ///
     /// None for now.
-    pub fn observe(&mut self, extent: &Extent) -> Result<(), UpdateError> {
+    pub fn observe(&mut self, extent: &Extent) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
                 streams::observe(&mut self.streams, extent);
@@ -181,13 +232,13 @@ impl StreamSystem {
         }
     }
 
-    /// The stream under `id`.
+    /// The stream labelled `label`.
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<&Sequence> {
-        self.streams.get(id)
+    pub fn get(&self, label: &str) -> Option<&Sequence> {
+        self.streams.get(label)
     }
 
-    /// The point sequence under `id`, if it holds `T` values.
+    /// The point sequence labelled `label`, if it holds `T` values.
     ///
     /// `T` is a [`PointValue`] type, so asking for a type no stream can hold
     /// does not compile, rather than returning `None`:
@@ -199,20 +250,20 @@ impl StreamSystem {
     /// let _ = system.points::<u8>("count");
     /// ```
     #[must_use]
-    pub fn points<T: PointValue>(&self, id: &str) -> Option<&TimePointSequence<T>> {
-        self.get(id)?.as_time_point()
+    pub fn points<T: PointValue>(&self, label: &str) -> Option<&TimePointSequence<T>> {
+        self.get(label)?.as_time_point()
     }
 
-    /// The timeline under `id`.
+    /// The timeline labelled `label`.
     #[must_use]
-    pub fn intervals(&self, id: &str) -> Option<&TimeIntervalSequence> {
-        self.get(id)?.as_time_interval()
+    pub fn intervals(&self, label: &str) -> Option<&TimeIntervalSequence> {
+        self.get(label)?.as_time_interval()
     }
 
-    /// Whether the system holds a stream under `id`.
+    /// Whether the system holds a stream labelled `label`.
     #[must_use]
-    pub fn contains(&self, id: &str) -> bool {
-        self.streams.contains_key(id)
+    pub fn contains(&self, label: &str) -> bool {
+        self.streams.contains_key(label)
     }
 
     /// The number of streams.
@@ -227,19 +278,12 @@ impl StreamSystem {
         self.streams.is_empty()
     }
 
-    /// The ids of the streams, in id order.
-    pub fn stream_ids(&self) -> impl Iterator<Item = &StreamId> {
-        self.streams.keys()
+    /// The labels of the streams, in label order.
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.streams.keys().map(String::as_str)
     }
 
-    /// The ids of the streams, in id order, as [`stream_ids`](Self::stream_ids)
-    /// gives them.
-    pub fn streams(&self) -> impl Iterator<Item = &StreamId> {
-        self.streams.keys()
-    }
-
-    /// The system cut to `range`: every stream sliced, ids, labels and mode
-    /// kept.
+    /// The system cut to `range`: every stream sliced, labels and mode kept.
     #[must_use]
     pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
@@ -250,17 +294,7 @@ impl StreamSystem {
     }
 
     /// The streams, as the map processors read.
-    pub(crate) const fn stream_map(&self) -> &BTreeMap<StreamId, Sequence> {
+    pub(crate) const fn stream_map(&self) -> &BTreeMap<String, Sequence> {
         &self.streams
-    }
-}
-
-/// The batch bodies of the functions that change the system, which live mode
-/// shares for now.
-impl StreamSystem {
-    fn update_batch(&mut self, update: Update) -> Result<(), UpdateError> {
-        // Recording checks every push before it records anything, so a failed
-        // update leaves the streams as they were.
-        Ok(streams::record_update(&mut self.streams, update)?)
     }
 }

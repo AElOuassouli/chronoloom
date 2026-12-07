@@ -10,7 +10,7 @@ use core::fmt;
 /// and reports them by id. An id is unique within a system and never changes.
 ///
 /// An id is a string with a name of its own, so it is never mistaken for the
-/// [`StreamId`] of a stream. Anything that is a `&str` or a `String` converts into
+/// label of a stream. Anything that is a `&str` or a `String` converts into
 /// one, and a system's methods look processors up by `&str`.
 ///
 /// ```
@@ -21,7 +21,6 @@ use core::fmt;
 /// assert_eq!(id.to_string(), "presence-detector");
 /// ```
 ///
-/// [`StreamId`]: crate::StreamId
 /// [`Processor`]: crate::Processor
 /// [`StreamSystem`]: crate::StreamSystem
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

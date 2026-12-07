@@ -6,7 +6,6 @@ use core::ops::Not;
 use crate::primitives::Timestamp;
 #[cfg(doc)]
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 #[cfg(doc)]
 use crate::stream_system::StreamSystem;
 
@@ -172,7 +171,7 @@ use super::condition::Pattern;
 /// use chronoloom::{TimePointEvent, TimePointSequence};
 ///
 /// let mut room = StreamSystem::batch();
-/// room.insert_stream("count", TimePointSequence::from_events("count", vec![
+/// room.insert_stream(TimePointSequence::from_events("count", vec![
 ///     TimePointEvent::new(0, 2_i64),
 ///     TimePointEvent::new(10, 9),
 ///     TimePointEvent::new(100, 1),
@@ -231,7 +230,7 @@ use super::condition::Pattern;
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Formula {
     /// A timeline stream, as it is.
-    State(StreamId),
+    State(String),
     /// Active from a point matching `start` until the next one matching `end`.
     Between {
         /// The points that open a span.
@@ -273,7 +272,7 @@ pub enum Formula {
 impl Formula {
     /// Every stream the formula reads, with repeats, in the order the tree is
     /// walked.
-    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
+    pub(super) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a String>) {
         match self {
             Self::State(stream) => streams.push(stream),
             Self::Between { start, end } => streams.extend([&start.stream, &end.stream]),
@@ -290,7 +289,7 @@ impl Formula {
 
     /// The timeline `stream`, as it is.
     #[must_use]
-    pub fn state(stream: impl Into<StreamId>) -> Self {
+    pub fn state(stream: impl Into<String>) -> Self {
         Self::State(stream.into())
     }
 

@@ -6,6 +6,7 @@ use core::convert::Infallible;
 
 use crate::sequences::extent::{shift_bound, shift_spans, Extent};
 
+use super::labels;
 use super::normalization::absorb;
 use super::operations::{difference_spans, union_spans};
 use super::TimeIntervalSequence;
@@ -67,8 +68,7 @@ impl TimeIntervalSequence {
     /// # Errors
     ///
     /// Returns [`IntervalError::BoundOverflow`] if any shifted bound leaves the
-    /// range a [`Timestamp`] can hold, or if the shifts themselves total more
-    /// than one can hold. Nothing is transformed in that case; the receiver is
+    /// range a [`Timestamp`] can hold. Nothing is transformed in that case; the receiver is
     /// borrowed and never changes either way.
     ///
     /// [transforming]: TimeIntervalSequence#transforming-a-timeline
@@ -94,14 +94,6 @@ impl TimeIntervalSequence {
         beta: Timestamp,
         shift: impl Fn(Timestamp, Timestamp) -> Result<Timestamp, E>,
     ) -> Result<Self, E> {
-        // Before anything moves, so a failure leaves nothing half-done. The
-        // running total needs checking in its own right: an empty timeline has
-        // no bounds for the loop below to reject a runaway shift on.
-        let transformation = (
-            shift(self.transformation.0, alpha)?,
-            shift(self.transformation.1, beta)?,
-        );
-
         // Merging only ever removes spans, so this capacity is an upper bound.
         let mut spans = Vec::with_capacity(self.spans.len());
 
@@ -130,12 +122,14 @@ impl TimeIntervalSequence {
         };
         let observed = Extent::from_normalized(union_spans(&known, &spans));
 
-        Ok(Self::from_parts(
-            self.attribute.clone(),
-            transformation,
-            spans,
-            observed,
-        ))
+        Ok(Self {
+            unit: self.unit,
+            ..Self::from_parts(
+                labels::transformed(&self.label, alpha, beta),
+                spans,
+                observed,
+            )
+        })
     }
 }
 

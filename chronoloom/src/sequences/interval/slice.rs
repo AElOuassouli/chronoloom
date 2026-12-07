@@ -10,7 +10,7 @@ use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
     /// The part of the timeline inside `range`: its spans clipped to the range,
-    /// its extent narrowed to the range, and the same label and transformation.
+    /// its extent narrowed to the range, and the same label.
     ///
     /// Spans are half-open, so the range is read as the instants it contains:
     /// `a..b` is `[a, b)`, `a..=b` is `[a, b + 1)`, and an unbounded side
@@ -30,12 +30,12 @@ impl TimeIntervalSequence {
         observed.narrow(&window);
 
         let mut sliced = Self::from_parts(
-            self.attribute.clone(),
-            self.transformation,
+            self.label.clone(),
             intersection_spans(&self.spans, window.as_slice()),
             observed,
         );
         sliced.open = self.open;
+        sliced.unit = self.unit;
         sliced.forget_after_open_run();
         sliced.clip();
         sliced

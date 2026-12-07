@@ -1,13 +1,14 @@
 //! A normalized timeline of the spans during which one state was active.
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 use self::normalization::{normalize, span_ticks, OVERFLOW};
 
 mod accessors;
 mod input;
+mod labels;
 mod mutation;
 pub(crate) mod normalization;
 mod ongoing;
@@ -16,7 +17,7 @@ mod slice;
 mod traits;
 mod transform;
 
-pub(crate) use self::input::{sort_inputs, TimelineInput};
+pub(crate) use self::input::{sort_intervals, Bounds};
 
 /// The spans during which one state was active, in canonical form.
 ///
@@ -80,7 +81,7 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
-/// call or update or in the same update; a span ending at or before it is
+/// call or batch or in the same [`record_batch`]; a span ending at or before it is
 /// accepted, and merges into the open span when it touches it. A start at the end of
 /// the last span re-opens it: the two read as one span, but [`end_at`] refuses
 /// an end at or before the start, so the span recorded before is never cut.
@@ -142,18 +143,22 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// # What the timeline describes
 ///
 /// No span carries a value, because every span means the same thing: the value
-/// belongs to the timeline as a whole. That is the [`attribute`] — the state
-/// this is the timeline *of* — and every sequence has one. There is no such
-/// thing as a timeline without one, which is why the constructors ask for the
-/// attribute before they ask for spans.
+/// belongs to the timeline as a whole. That is the [`label`], a plain string
+/// naming the state this is the timeline *of*, and the timeline's identity.
+/// There is no such thing as a timeline without one, which is why the
+/// constructors ask for the label before they ask for spans, and
+/// [`set_label`] replaces it.
 ///
-/// Alongside it sits the [`transformation`], the `[alpha, beta]` shift
-/// [`transform`] has applied so far. The two render together as the label
-/// `A[alpha, beta]`, and `[0, 0]` — the untransformed case — is left off. An
-/// operation describes its result out of the two labels that went into it, so a
-/// derived timeline still says what it is with no attribute to invent; its own
-/// transformation starts over at `[0, 0]`, since whatever the operands were
-/// shifted by is already spelled out inside the label.
+/// An operation gives its result a default label written out of its
+/// operands' labels: `A ∪ B`, `A ∩ B`, `A \ B` and `A △ B` for the set
+/// operations, `¬A` for the [`complement`], and `A[alpha, beta]` for a
+/// [`transform`], `A` itself for `[0, 0]`. An operand whose label holds a
+/// space outside parentheses and square brackets, or whose brackets are
+/// unbalanced, is grouped, so the result
+/// reads one way: `(A ∪ B) ∩ C`, and so is a complement under a transform,
+/// `(¬A)[1, 2]`. The label is a description, not a recipe:
+/// a chain of one operation is grouped too, `(A ∪ B) ∪ C`, and the result can
+/// be given a label of its own with [`set_label`].
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -163,11 +168,8 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// let b = TimeIntervalSequence::from_spans("B", vec![TimeIntervalEvent::span(20, 30)?]);
 ///
 /// let either = a.transform(1, 2)?.union(&b);
-/// assert_eq!(either.to_string(), "A[1, 2] ∪ B");
-/// assert_eq!(either.transformation(), (0, 0));
-///
-/// // And the description keeps composing, grouped where it has to be.
-/// assert_eq!(either.intersection(&b).to_string(), "(A[1, 2] ∪ B) ∩ B");
+/// assert_eq!(either.label(), "A[1, 2] ∪ B");
+/// assert_eq!(either.intersection(&b).label(), "(A[1, 2] ∪ B) ∩ B");
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///
@@ -176,6 +178,11 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// the same instants. `up` and `reachable` are two states even on a day they
 /// coincided, so they are never equal — [`covers_same`] is the question that
 /// asks only the second half.
+///
+/// A timeline may also say what [`Unit`] it is in, with [`set_unit`]; a new one
+/// has none. The set operations keep the unit when both operands have the same
+/// one, and give none otherwise; every other operation keeps it. Equality
+/// includes it, and [`covers_same`] does not.
 ///
 /// # What was observed
 ///
@@ -208,38 +215,19 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// The spans it moves are the normalized ones, so `[0, 5)` and `[5, 10)` are
 /// one `[0, 10)` span by the time it sees them, and a narrowing takes one
 /// span's worth of time from them rather than two. For the same reason
-/// transforms compose — `A[a1, b1][a2, b2]` is `A[a1 + a2, b1 + b2]` — only
-/// while nothing merges or vanishes: both discard structure no later transform
-/// can recover.
-///
-/// The attribute is untouched and the shifts add to the [`transformation`], so
-/// a second call reads as one transform rather than a stack of them, exactly as
-/// that composition is written:
-///
-/// ```
-/// use chronoloom::primitives::TimeIntervalEvent;
-/// use chronoloom::sequences::TimeIntervalSequence;
-///
-/// let a = TimeIntervalSequence::from_spans("A", vec![TimeIntervalEvent::span(0, 100)?]);
-///
-/// assert_eq!(a.transform(1, 2)?.transform(3, 4)?.to_string(), "A[4, 6]");
-///
-/// // And a transform that undoes itself leaves nothing to say.
-/// assert_eq!(a.transform(5, 5)?.transform(-5, -5)?.to_string(), "A");
-/// # Ok::<(), chronoloom::primitives::IntervalError>(())
-/// ```
-///
-/// The label is a description, not a recipe. Where that composition breaks
-/// down — spans merged, spans vanished — the recorded shifts still total what
-/// was asked for, which is what a reader of the timeline wants to know; they
-/// will not rebuild it from the original.
+/// transforms compose (`A[a1, b1][a2, b2]` covers what `A[a1 + a2, b1 + b2]`
+/// covers) only while nothing merges or vanishes: both discard structure no
+/// later transform can recover. The label records each call as it was made,
+/// `A[1, 2][3, 4]`, rather than folding them into one.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at
 /// [`observe`]: TimeIntervalSequence::observe
 /// [`start_at`]: TimeIntervalSequence::start_at
 /// [`with_observed`]: TimeIntervalSequence::with_observed
-/// [`attribute`]: TimeIntervalSequence::attribute
+/// [`label`]: TimeIntervalSequence::label
+/// [`set_label`]: TimeIntervalSequence::set_label
+/// [`set_unit`]: TimeIntervalSequence::set_unit
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
 /// [`difference`]: TimeIntervalSequence::difference
@@ -247,12 +235,12 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// [`symmetric_difference`]: TimeIntervalSequence::symmetric_difference
 /// [`union`]: TimeIntervalSequence::union
 /// [`insert`]: TimeIntervalSequence::insert
+/// [`record_batch`]: crate::sequences::Sequence::record_batch
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
 /// [`len`]: TimeIntervalSequence::len
 /// [`slice`]: TimeIntervalSequence::slice
 /// [`transform`]: TimeIntervalSequence::transform
-/// [`transformation`]: TimeIntervalSequence::transformation
 #[derive(Debug, Clone)]
 pub struct TimeIntervalSequence {
     /// Normalized: sorted by start, pairwise disjoint, and never touching — so
@@ -263,18 +251,17 @@ pub struct TimeIntervalSequence {
     /// with no instant counted twice; every method that touches `spans` updates
     /// it in the same breath.
     active_duration: u64,
-    /// The state this is the timeline of. Never absent: a timeline that did not
-    /// say what it describes would be a list of spans, not a state over time.
-    attribute: Attribute,
-    /// The `[alpha, beta]` shift [`TimeIntervalSequence::transform`] has applied
-    /// so far, `(0, 0)` until one does. Kept beside the attribute rather than
-    /// folded into it so the shift stays a number the caller can read back.
-    transformation: (Timestamp, Timestamp),
+    /// The label: the state this is the timeline of, and the sequence's
+    /// identity. Never absent: a timeline that did not say what it describes
+    /// would be a list of spans, not a state over time.
+    label: String,
     /// The instants this was observed over. `spans` always lies inside it:
     /// whatever sets the extent clips the spans, and inserting past it grows it.
     observed: Extent,
     /// The open last span, `None` when every span is closed.
     open: Option<OpenSpan>,
+    /// The unit the timeline is in, `None` when it does not say.
+    unit: Option<Unit>,
 }
 
 /// The open last span of a timeline.
@@ -312,36 +299,31 @@ impl OpenSpan {
 }
 
 impl TimeIntervalSequence {
-    /// Create an empty timeline of the state `attribute`.
+    /// Create an empty timeline of the state `label`.
     #[must_use]
-    pub fn new(attribute: impl Into<String>) -> Self {
+    pub fn new(label: impl Into<String>) -> Self {
         Self {
             spans: Vec::new(),
             active_duration: 0,
-            attribute: Attribute::name(attribute),
-            transformation: (0, 0),
+            label: label.into(),
             observed: Extent::everything(),
             open: None,
+            unit: None,
         }
     }
 
-    /// Build a timeline of `attribute` from spans already in hand.
+    /// Build a timeline of `label` from spans already in hand.
     ///
     /// The usual way to create one when the data exists up front. The spans may
     /// be in any order and may overlap freely; they are sorted once, in place,
     /// then merged into canonical form in a single pass.
     #[must_use]
-    pub fn from_spans(attribute: impl Into<String>, spans: Vec<TimeIntervalEvent<()>>) -> Self {
-        Self::from_parts(
-            Attribute::name(attribute),
-            (0, 0),
-            normalize(spans),
-            Extent::everything(),
-        )
+    pub fn from_spans(label: impl Into<String>, spans: Vec<TimeIntervalEvent<()>>) -> Self {
+        Self::from_parts(label.into(), normalize(spans), Extent::everything())
     }
 
-    /// Wrap spans that are already in canonical form, under a description, as
-    /// a closed timeline.
+    /// Wrap spans that are already in canonical form, under a label, as a
+    /// closed timeline.
     ///
     /// Crate-private and unchecked: the caller must have produced them sorted,
     /// disjoint, and non-touching. Every use here either folds through
@@ -353,8 +335,7 @@ impl TimeIntervalSequence {
     /// funnelling them all through here means no construction path can forget
     /// the total, or forget to say what the timeline describes.
     pub(crate) fn from_parts(
-        attribute: Attribute,
-        transformation: (Timestamp, Timestamp),
+        label: String,
         spans: Vec<TimeIntervalEvent<()>>,
         observed: Extent,
     ) -> Self {
@@ -365,10 +346,10 @@ impl TimeIntervalSequence {
         Self {
             spans,
             active_duration,
-            attribute,
-            transformation,
+            label,
             observed,
             open: None,
+            unit: None,
         }
     }
 }

@@ -4,12 +4,10 @@ use std::collections::BTreeMap;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::interval::operations::intersection_spans;
 use crate::sequences::Sequence;
 use crate::sequences::{Extent, TimeIntervalSequence};
-use crate::stream_system::StreamId;
 
 use super::reading::read;
 
@@ -26,7 +24,7 @@ impl Between {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let (start, end) = (&self.start, &self.end);
         let opening = read(start, inputs)?;
@@ -111,12 +109,8 @@ impl Between {
         }
         let spans = intersection_spans(&normalize(spans), observed.as_slice());
 
-        let timeline = TimeIntervalSequence::from_parts(
-            Attribute::name(format!("between({start}, {end})")),
-            (0, 0),
-            spans,
-            observed,
-        );
+        let timeline =
+            TimeIntervalSequence::from_parts(format!("between({start}, {end})"), spans, observed);
         Ok(match opened {
             Some(from) => timeline.opened_at(from),
             None => timeline,

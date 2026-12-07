@@ -19,7 +19,7 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Input, IntervalError, Kind, Pattern, Processor, Sequence,
+    Condition, Events, Extent, Formula, Input, IntervalError, DType, Pattern, Processor, Sequence,
     TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -341,8 +341,8 @@ fn stream(id: &str, sequence: Json) -> Json {
     json!({"stream": id, "sequence": sequence})
 }
 
-fn points(kind: &str, events: Json) -> Json {
-    json!({"type": kind, "attribute": {"name": "x"}, "events": events})
+fn points(dtype: &str, events: Json) -> Json {
+    json!({"type": dtype, "attribute": {"name": "x"}, "events": events})
 }
 
 fn system_of(streams: Vec<Json>, processors: Vec<Json>) -> Json {
@@ -653,8 +653,8 @@ fn processor_of(output: &str, formula: Json) -> Json {
 fn with_inputs(processor: Processor) -> Processor {
     processor
         .with_input("timeline", Input::Timeline)
-        .with_input("floats", Input::Points(Kind::Float))
-        .with_input("log", Input::Points(Kind::Text))
+        .with_input("floats", Input::Points(DType::Float))
+        .with_input("log", Input::Points(DType::Text))
 }
 
 // ----------------------------------------------------------- JSON Schema
@@ -684,7 +684,7 @@ fn a_saved_system_and_processor_reproduce_a_derived_result() {
     let again = derive(&round_trip(&processor), &world).unwrap();
 
     assert_eq!(again, derived);
-    assert!(matches!(derived, Sequence::TimeInterval(_)));
+    assert!(matches!(derived, Sequence::Interval(_)));
 }
 
 // ------------------------------------------------------------- the README

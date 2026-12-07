@@ -30,10 +30,8 @@ impl TimeIntervalSequence {
     /// # Errors
     ///
     /// When the timeline ends with an open span, `span` must end at or before
-    /// the instant it was (re-)opened, whichever way the inputs are cut into
-    /// calls or updates: the error is the one an [update] holding both the
-    /// start and the span gives. Nothing is changed when it returns one of
-    /// these:
+    /// the instant it was (re-)opened. Nothing is changed when it returns one
+    /// of these:
     ///
     /// - [`IntervalError::AfterOpenSpan`] when `span` starts after that
     ///   instant: only the last span may be open;
@@ -66,12 +64,10 @@ impl TimeIntervalSequence {
     ///
     /// [`active_duration`]: TimeIntervalSequence::active_duration
     /// [`start_at`]: TimeIntervalSequence::start_at
-    /// [update]: crate::stream_system::Update
     pub fn insert(&mut self, span: TimeIntervalEvent<()>) -> Result<(), IntervalError> {
         if let Some(open) = self.open.filter(|open| span.end() > open.since) {
-            // The error an update holding both the start and the span gives:
-            // in time order, a span starting at the open instant or before
-            // comes first, and the start is then before its end.
+            // A span starting at the open instant or before is taken as coming
+            // first, and the start is then before its end.
             return Err(if span.start() > open.since {
                 IntervalError::AfterOpenSpan {
                     open: open.since,

@@ -761,6 +761,26 @@
         }
       ]
     },
+    "DType": {
+      "oneOf": [
+        {
+          "const": "bool",
+          "type": "string"
+        },
+        {
+          "const": "integer",
+          "type": "string"
+        },
+        {
+          "const": "float",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "type": "string"
+        }
+      ]
+    },
     "Events": {
       "oneOf": [
         {
@@ -781,7 +801,7 @@
             "changes": {
               "properties": {
                 "stream": {
-                  "$ref": "#/$defs/StreamId"
+                  "type": "string"
                 }
               },
               "required": [
@@ -803,7 +823,7 @@
           "additionalProperties": false,
           "properties": {
             "state": {
-              "$ref": "#/$defs/StreamId"
+              "type": "string"
             }
           },
           "required": [
@@ -959,33 +979,13 @@
           "additionalProperties": false,
           "properties": {
             "points": {
-              "$ref": "#/$defs/Kind"
+              "$ref": "#/$defs/DType"
             }
           },
           "required": [
             "points"
           ],
           "type": "object"
-        }
-      ]
-    },
-    "Kind": {
-      "oneOf": [
-        {
-          "const": "bool",
-          "type": "string"
-        },
-        {
-          "const": "integer",
-          "type": "string"
-        },
-        {
-          "const": "float",
-          "type": "string"
-        },
-        {
-          "const": "text",
-          "type": "string"
         }
       ]
     },
@@ -1035,7 +1035,7 @@
       "properties": {
         "condition": true,
         "stream": {
-          "$ref": "#/$defs/StreamId"
+          "type": "string"
         },
         "type": {
           "enum": [
@@ -1083,15 +1083,12 @@
           "type": "object"
         }
       ]
-    },
-    "StreamId": {
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "format": {
-      "const": 2
+      "const": 3
     },
     "formula": {
       "$ref": "#/$defs/Recipe"
@@ -1106,7 +1103,7 @@
             "$ref": "#/$defs/Input"
           },
           "stream": {
-            "$ref": "#/$defs/StreamId"
+            "type": "string"
           }
         },
         "required": [
@@ -1118,7 +1115,7 @@
       "type": "array"
     },
     "output": {
-      "$ref": "#/$defs/StreamId"
+      "type": "string"
     }
   },
   "required": [

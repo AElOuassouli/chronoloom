@@ -9,12 +9,11 @@ use std::borrow::Cow;
 
 use schemars::{json_schema, JsonSchema, Schema, SchemaGenerator};
 
+use crate::primitives::DType;
 use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
-use crate::sequences::Kind;
 
 use super::DocumentValue;
-use crate::stream_system::StreamId;
 
 impl JsonSchema for Pattern {
     fn schema_name() -> Cow<'static, str> {
@@ -22,33 +21,33 @@ impl JsonSchema for Pattern {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let stream = generator.subschema_for::<StreamId>();
-        // A tag is the saved name of a kind.
-        let tag = |kind: Kind| serde_json::to_value(kind).expect("a kind is saved as its name");
-        let typed = |kind: Kind, condition: Schema| {
+        let stream = generator.subschema_for::<String>();
+        // A tag is the saved name of a dtype.
+        let tag = |dtype: DType| serde_json::to_value(dtype).expect("a dtype is saved as its name");
+        let typed = |dtype: DType, condition: Schema| {
             json_schema!({
                 "properties": {
-                    "type": {"const": tag(kind)},
+                    "type": {"const": tag(dtype)},
                     "condition": condition
                 }
             })
         };
         macro_rules! variants_with {
             ([] $($variant:ident($type:ty),)*) => {
-                [$(typed(Kind::$variant, generator.subschema_for::<Condition<DocumentValue<$type>>>()),)*]
+                [$(typed(DType::$variant, generator.subschema_for::<Condition<DocumentValue<$type>>>()),)*]
             };
         }
-        let variants = crate::sequences::point_kinds!(variants_with,);
+        let variants = crate::sequences::dtypes!(variants_with,);
         macro_rules! tags_with {
             ([] $($variant:ident($type:ty),)*) => {
-                [$(tag(Kind::$variant),)*]
+                [$(tag(DType::$variant),)*]
             };
         }
-        let tags = crate::sequences::point_kinds!(tags_with,);
+        let tags = crate::sequences::dtypes!(tags_with,);
 
         json_schema!({
             "description": "The points of a member whose value satisfies a condition, over \
-                            one of the kinds of the format",
+                            one of the dtypes of the format",
             "type": "object",
             "properties": {
                 "stream": stream,
@@ -68,17 +67,17 @@ impl JsonSchema for Processor {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let id = generator.subschema_for::<ProcessorId>();
-        let stream = generator.subschema_for::<StreamId>();
+        let stream = generator.subschema_for::<String>();
         let output = generator.subschema_for::<Recipe>();
         let input = generator.subschema_for::<Input>();
 
         json_schema!({
-            "description": "A processor: one recipe, its id, the id of the output stream it produces, \
+            "description": "A processor: one recipe, its id, the label of the output stream it produces, \
                             the formula that produces it, and optionally what it \
                             expects of the inputs it reads",
             "type": "object",
             "properties": {
-                "format": {"const": 2},
+                "format": {"const": 3},
                 "id": id,
                 "output": stream,
                 "inputs": {

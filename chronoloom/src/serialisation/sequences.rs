@@ -4,9 +4,8 @@
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use crate::sequences::attribute::Attribute;
 use crate::sequences::interval::normalization::normalize;
-use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
+use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence, Unit};
 
 use super::point_values::{
     DocumentForm, DocumentValue, DocumentValueRef, StandaloneValue, StandaloneValueRef,
@@ -16,7 +15,10 @@ use super::{Document, Format};
 /// The body of a point sequence, with the document's own fields.
 #[derive(Deserialize)]
 pub(super) struct PointsBody<T> {
-    attribute: Attribute,
+    label: String,
+    /// Missing when the sequence has no unit.
+    #[serde(default)]
+    unit: Option<Unit>,
     #[serde(default)]
     observed: Extent,
     events: Vec<TimePointEvent<T>>,
@@ -25,7 +27,9 @@ pub(super) struct PointsBody<T> {
 /// A point sequence borrowed for writing, its events written as `E` is.
 #[derive(Serialize)]
 pub(super) struct PointsBodyRef<'a, E> {
-    attribute: &'a Attribute,
+    label: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<Unit>,
     observed: &'a Extent,
     events: E,
 }
@@ -35,7 +39,8 @@ impl<'a, T> PointsBodyRef<'a, StandaloneEvents<'a, T>> {
     /// [`StandaloneValue`] writes them.
     pub(super) fn standalone(sequence: &'a TimePointSequence<T>) -> Self {
         Self {
-            attribute: sequence.attribute(),
+            label: sequence.label(),
+            unit: sequence.unit(),
             observed: sequence.observed(),
             events: StandaloneEvents(sequence.as_slice()),
         }
@@ -46,7 +51,8 @@ impl<'a, T> PointsBodyRef<'a, DocumentEvents<'a, T>> {
     /// The sequence, its values written in their [`DocumentForm`].
     pub(super) fn in_document_form(sequence: &'a TimePointSequence<T>) -> Self {
         Self {
-            attribute: sequence.attribute(),
+            label: sequence.label(),
+            unit: sequence.unit(),
             observed: sequence.observed(),
             events: DocumentEvents(sequence.as_slice()),
         }
@@ -84,7 +90,8 @@ impl<T> PointsBody<StandaloneValue<T>> {
     /// The body with the values read as [`StandaloneValue`] unwrapped.
     fn into_standalone_values(self) -> PointsBody<T> {
         PointsBody {
-            attribute: self.attribute,
+            label: self.label,
+            unit: self.unit,
             observed: self.observed,
             events: self
                 .events
@@ -99,7 +106,8 @@ impl<T> PointsBody<DocumentValue<T>> {
     /// The body with the values read in their [`DocumentForm`] unwrapped.
     pub(super) fn into_values(self) -> PointsBody<T> {
         PointsBody {
-            attribute: self.attribute,
+            label: self.label,
+            unit: self.unit,
             observed: self.observed,
             events: self
                 .events
@@ -125,20 +133,19 @@ impl<T> PointsBody<T> {
             ));
         }
 
-        Ok(TimePointSequence::from_parts(
-            self.attribute,
-            events,
-            self.observed,
-        ))
+        let mut sequence = TimePointSequence::from_parts(self.label, events, self.observed);
+        sequence.set_unit(self.unit);
+        Ok(sequence)
     }
 }
 
 /// The body of a timeline, with the document's own fields.
 #[derive(Deserialize)]
 pub(super) struct IntervalsBody {
-    attribute: Attribute,
+    label: String,
+    /// Missing when the sequence has no unit.
     #[serde(default)]
-    transformation: (Timestamp, Timestamp),
+    unit: Option<Unit>,
     #[serde(default)]
     observed: Extent,
     /// `[start, end]` pairs, the end `null` for the open span.
@@ -148,8 +155,9 @@ pub(super) struct IntervalsBody {
 /// A timeline borrowed for writing.
 #[derive(Serialize)]
 pub(super) struct IntervalsBodyRef<'a> {
-    attribute: &'a Attribute,
-    transformation: (Timestamp, Timestamp),
+    label: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit: Option<Unit>,
     observed: &'a Extent,
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
@@ -157,8 +165,8 @@ pub(super) struct IntervalsBodyRef<'a> {
 impl<'a> IntervalsBodyRef<'a> {
     pub(super) fn new(timeline: &'a TimeIntervalSequence) -> Self {
         Self {
-            attribute: timeline.attribute(),
-            transformation: timeline.transformation(),
+            label: timeline.label(),
+            unit: timeline.unit(),
             observed: timeline.observed(),
             spans: written_spans(timeline),
         }
@@ -226,12 +234,8 @@ impl IntervalsBody {
             ));
         }
 
-        let mut timeline = TimeIntervalSequence::from_parts(
-            self.attribute,
-            self.transformation,
-            spans,
-            self.observed,
-        );
+        let mut timeline = TimeIntervalSequence::from_parts(self.label, spans, self.observed);
+        timeline.set_unit(self.unit);
         if let Some(start) = open_start {
             timeline.reopen(start);
         }

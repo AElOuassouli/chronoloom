@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::processing::ProcessError;
 use crate::processor::ProcessorId;
-use crate::stream_system::{RecordError, StreamId};
+use crate::stream_system::RecordError;
 
 /// Why a change to a stream system with processors was refused: the
 /// variants of the public `UpdateError` and the processor ones. Nothing
@@ -23,12 +23,12 @@ pub(crate) enum UpdateError {
     /// The stream is a derived stream, which is read-only.
     Derived {
         /// The id of the derived stream.
-        stream: StreamId,
+        stream: String,
     },
     /// The id is already a stream, a derived stream or a processor's output.
     Taken {
         /// The id in use.
-        stream: StreamId,
+        stream: String,
     },
     /// The system already holds a processor with the id.
     ProcessorTaken {
@@ -48,7 +48,7 @@ pub(crate) enum UpdateError {
     /// The stream is read by a processor, so it cannot be removed.
     Read {
         /// The stream that is read.
-        stream: StreamId,
+        stream: String,
         /// The id of a processor that reads it.
         by: ProcessorId,
     },

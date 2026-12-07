@@ -1,6 +1,5 @@
 //! A system shaped like a real sensor dataset: one building, sensors filed under
-//! id-like stream ids with their descriptions in the attributes. Each test checks
-//! one way such a dataset is built or used.
+//! their labels. Each test checks one way such a dataset is built or used.
 //!
 //! The clock is in seconds from the start of the recording, which spans
 //! `[0, 600)`.
@@ -10,11 +9,11 @@ use chronoloom::{
     TimePointSequence,
 };
 
-const MOTION: &str = "sensor-7f3a";
-const OCCUPANCY: &str = "sensor-2b91";
-const CROSSINGS: &str = "sensor-c04d";
-const FIRST_AGENT: &str = "agent-1";
-const SECOND_AGENT: &str = "agent-2";
+const MOTION: &str = "motion events";
+const OCCUPANCY: &str = "people counted";
+const CROSSINGS: &str = "door crossings";
+const FIRST_AGENT: &str = "agent 1 present";
+const SECOND_AGENT: &str = "agent 2 present";
 
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).unwrap()
@@ -46,7 +45,7 @@ fn timestamps<T>(sequence: &TimePointSequence<T>) -> Vec<i64> {
 /// Motion starts and ends are stated outright.
 fn motion_points() -> TimePointSequence<String> {
     TimePointSequence::from_events(
-        "motion events",
+        MOTION,
         text(&[
             (100, "motion_start"),
             (250, "motion_end"),
@@ -65,12 +64,12 @@ fn occupancy_points() -> TimePointSequence<i64> {
         .enumerate()
         .map(|(index, count)| TimePointEvent::new(60 * index as i64, *count))
         .collect();
-    TimePointSequence::from_events("people counted", events).with_observed(recording())
+    TimePointSequence::from_events(OCCUPANCY, events).with_observed(recording())
 }
 
 fn crossing_points() -> TimePointSequence<String> {
     TimePointSequence::from_events(
-        "door crossings",
+        CROSSINGS,
         text(&[
             (50, "in"),
             (50, "out"),
@@ -89,14 +88,14 @@ fn agent_timeline(label: &str, start: i64, end: i64) -> TimeIntervalSequence {
 /// One building, every sensor of a dataset at once.
 fn building() -> StreamSystem {
     let mut system = StreamSystem::batch();
-    system.insert_stream(MOTION, motion_points()).unwrap();
-    system.insert_stream(OCCUPANCY, occupancy_points()).unwrap();
-    system.insert_stream(CROSSINGS, crossing_points()).unwrap();
+    system.insert_stream(motion_points()).unwrap();
+    system.insert_stream(occupancy_points()).unwrap();
+    system.insert_stream(crossing_points()).unwrap();
     system
-        .insert_stream(FIRST_AGENT, agent_timeline("agent 1 present", 0, 300))
+        .insert_stream(agent_timeline(FIRST_AGENT, 0, 300))
         .unwrap();
     system
-        .insert_stream(SECOND_AGENT, agent_timeline("agent 2 present", 200, 500))
+        .insert_stream(agent_timeline(SECOND_AGENT, 200, 500))
         .unwrap();
     system
 }
@@ -126,8 +125,8 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
         .unwrap();
 
     // Every stream ends at the stop, whatever it observed before.
-    for id in system.stream_ids() {
-        let observed = system.get(id.as_str()).unwrap().observed();
+    for id in system.labels() {
+        let observed = system.get(id).unwrap().observed();
         assert!(observed.contains(stopped_at - 1), "{id} stops too early");
         assert!(!observed.contains(stopped_at), "{id} outlives the stop");
         assert_eq!(
@@ -153,23 +152,27 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
 }
 
 #[test]
-fn a_relabel_changes_only_the_description() {
+fn a_relabel_moves_the_stream_and_keeps_its_data() {
     let mut system = building();
 
     let data = timestamps(system.points::<String>(CROSSINGS).unwrap());
     system.relabel(CROSSINGS, "entrance traffic").unwrap();
 
-    // The id and data stay; only the description changes.
-    assert_eq!(system.get(CROSSINGS).unwrap().label(), "entrance traffic");
+    // The data stays; the stream is now under its new label.
+    assert!(system.get(CROSSINGS).is_none());
     assert_eq!(
-        timestamps(system.points::<String>(CROSSINGS).unwrap()),
+        system.get("entrance traffic").unwrap().label(),
+        "entrance traffic"
+    );
+    assert_eq!(
+        timestamps(system.points::<String>("entrance traffic").unwrap()),
         data
     );
 
     // A clone carries it all, and equality sees it.
     let copy = system.clone();
     assert_eq!(copy, system);
-    system.relabel(CROSSINGS, "door traffic").unwrap();
+    system.relabel("entrance traffic", "door traffic").unwrap();
     assert_ne!(copy, system);
 }
 
@@ -180,9 +183,8 @@ fn a_playback_window_slices_every_stream_and_keeps_what_describes_them() {
 
     let window = system.slice(100..400);
 
-    assert!(window.stream_ids().eq(system.stream_ids()));
-    for id in system.stream_ids() {
-        let id = id.as_str();
+    assert!(window.labels().eq(system.labels()));
+    for id in system.labels() {
         assert_eq!(
             window.get(id).unwrap().label(),
             system.get(id).unwrap().label(),
@@ -194,7 +196,7 @@ fn a_playback_window_slices_every_stream_and_keeps_what_describes_them() {
     }
 
     assert_eq!(
-        timestamps(window.points::<String>(MOTION).unwrap()),
+        timestamps(window.points::<String>("movement events").unwrap()),
         [100, 250]
     );
     assert_eq!(

@@ -1,4 +1,4 @@
-//! The `"type"` tag of a stream or a pattern, the name of a [`Kind`]: read as
+//! The `"type"` tag of a stream or a pattern, the name of a [`DType`]: read as
 //! text only (UTF-8 bytes included), and read for the error that names it.
 
 use core::fmt;
@@ -7,7 +7,7 @@ use core::marker::PhantomData;
 use serde::de::{self, value, DeserializeSeed, IntoDeserializer, MapAccess};
 use serde::{Deserialize, Deserializer};
 
-use crate::sequences::Kind;
+use crate::primitives::DType;
 
 /// The name of the field that tags a stream's sequence or a pattern.
 const TAG: &str = "type";
@@ -20,7 +20,7 @@ const TAG: &str = "type";
 /// so reads as the same text.
 ///
 /// `serde`'s derived reading of a tag also accepts the index of a variant, so
-/// a `"type"` of `0` would read as the first kind. Here each entry goes to `T`
+/// a `"type"` of `0` would read as the first dtype. Here each entry goes to `T`
 /// as `T` reads it, with the value of the `type` field checked to be text,
 /// refused naming the field otherwise, and passed on as text: the names `T`
 /// reads stay the only names, and an unknown name keeps `T`'s error, which
@@ -97,7 +97,7 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for TextTagMap<A> {
 }
 
 /// A key of a tagged body: text, or bytes that are not UTF-8.
-enum Key {
+pub(super) enum Key {
     Text(String),
     Bytes(Vec<u8>),
 }
@@ -192,28 +192,28 @@ pub(crate) struct TypeTag {
 }
 
 impl TypeTag {
-    /// Why the tag names no kind: the error of the deserialisation of [`Kind`],
-    /// which names the tag and the kinds it expects.
-    pub(crate) fn unknown_kind(&self) -> String {
-        let read: Result<Kind, value::Error> =
-            Kind::deserialize(self.name.as_str().into_deserializer());
+    /// Why the tag names no dtype: the error of the deserialisation of [`DType`],
+    /// which names the tag and the dtypes it expects.
+    pub(crate) fn unknown_dtype(&self) -> String {
+        let read: Result<DType, value::Error> =
+            DType::deserialize(self.name.as_str().into_deserializer());
         match read {
             Err(error) => error.to_string(),
-            Ok(kind) => format!("the kind `{kind}` has no reader"),
+            Ok(dtype) => format!("the dtype `{dtype}` has no reader"),
         }
     }
 }
 
-/// The value types of the listed kinds, by their Rust names.
+/// The value types of the listed dtypes, by their Rust names.
 macro_rules! value_types_with {
     ([] $($variant:ident($type:ty),)*) => {
         &[$(stringify!($type),)*]
     };
 }
 
-/// The value types of the kinds, `bool, i64, f64 and String`, for a message.
+/// The value types of the dtypes, `bool, i64, f64 and String`, for a message.
 pub(crate) fn supported_value_types() -> String {
-    let types: &[&str] = crate::sequences::point_kinds!(value_types_with,);
+    let types: &[&str] = crate::sequences::dtypes!(value_types_with,);
     match types.split_last() {
         Some((last, [])) => (*last).to_owned(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),

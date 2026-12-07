@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use crate::primitives::Timestamp;
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::Extent;
-use crate::sequences::{AnyPointSequence, Sequence};
-use crate::stream_system::StreamId;
+use crate::sequences::{DType, Sequence};
 
 /// Whether each point of a stream matches, in the stream's order, and where it
 /// was observed.
@@ -17,28 +16,29 @@ pub(super) struct Marks<'a> {
     pub(super) observed: &'a Extent,
 }
 
-/// The point sequence of `stream`.
+/// The point sequence of `stream`, with the dtype of its points.
 pub(super) fn points<'a>(
-    stream: &StreamId,
-    system: &'a BTreeMap<StreamId, Sequence>,
-) -> Result<&'a AnyPointSequence, ProcessError> {
-    match system.get(stream.as_str()) {
-        Some(Sequence::TimePoint(points)) => Ok(points),
-        Some(Sequence::TimeInterval(_)) => Err(ProcessError::NotPoints {
-            stream: stream.clone(),
+    stream: &str,
+    system: &'a BTreeMap<String, Sequence>,
+) -> Result<(&'a Sequence, DType), ProcessError> {
+    let sequence = system.get(stream);
+    match sequence.map(|sequence| (sequence, sequence.dtype())) {
+        Some((points, Some(dtype))) => Ok((points, dtype)),
+        Some((_, None)) => Err(ProcessError::NotPoints {
+            stream: stream.to_owned(),
         }),
         None => Err(ProcessError::UnknownStream {
-            stream: stream.clone(),
+            stream: stream.to_owned(),
         }),
     }
 }
 
 /// The error for a pattern whose condition is over another value type than
-/// `points` carries.
-pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessError {
+/// `dtype`, the dtype of the points it reads.
+pub(super) fn mismatch(pattern: &Pattern, dtype: DType) -> ProcessError {
     ProcessError::ValueTypeMismatch {
         stream: pattern.stream.clone(),
-        expected: crate::processing::value_type_name(points.kind()),
+        expected: crate::processing::value_type_name(dtype),
         found: pattern.condition.value_type_name(),
     }
 }
@@ -46,13 +46,13 @@ pub(super) fn mismatch(pattern: &Pattern, points: &AnyPointSequence) -> ProcessE
 /// Which points of the stream a pattern reads match, and where it was observed.
 pub(super) fn read<'a>(
     pattern: &Pattern,
-    system: &'a BTreeMap<StreamId, Sequence>,
+    system: &'a BTreeMap<String, Sequence>,
 ) -> Result<Marks<'a>, ProcessError> {
-    let points = points(&pattern.stream, system)?;
+    let (points, dtype) = points(&pattern.stream, system)?;
     let marks = pattern
         .condition
         .marks(points)
-        .ok_or_else(|| mismatch(pattern, points))?;
+        .ok_or_else(|| mismatch(pattern, dtype))?;
 
     Ok(Marks {
         points: marks,

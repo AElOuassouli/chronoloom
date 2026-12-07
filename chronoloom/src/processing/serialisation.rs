@@ -1,8 +1,8 @@
-//! A [`Pattern`] as data: its stream, the [`Kind`] of the values it reads, and
-//! its condition. The kinds are the closed set of the
+//! A [`Pattern`] as data: its stream, the [`DType`] of the values it reads, and
+//! its condition. The dtypes are the closed set of the
 //! [`serialisation`](crate::serialisation) module.
 //!
-//! [`Kind`]: crate::Kind
+//! [`DType`]: crate::DType
 
 use core::any::Any;
 
@@ -11,16 +11,15 @@ use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 use crate::serialisation::{
     supported_value_types, DocumentValue, DocumentValueRef, TextTagged, TypeTag,
 };
-use crate::stream_system::StreamId;
 
 use super::condition::{Condition, Pattern};
 
-/// Declare `ConditionRef` and `ConditionBody`, a condition tagged with the kind
-/// of the values it reads, one variant per listed kind, named as the
-/// [`Kind`](crate::Kind) variants and renamed as `Kind` is.
+/// Declare `ConditionRef` and `ConditionBody`, a condition tagged with the dtype
+/// of the values it reads, one variant per listed dtype, named as the
+/// [`DType`](crate::DType) variants and renamed as `DType` is.
 macro_rules! tagged_condition_with {
     ([] $($variant:ident($type:ty),)*) => {
-        /// The condition of a pattern, tagged with the kind of the values it
+        /// The condition of a pattern, tagged with the dtype of the values it
         /// reads, its constants written as the values of points are.
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case", rename = "Condition")]
@@ -29,7 +28,7 @@ macro_rules! tagged_condition_with {
         }
 
         impl<'a> ConditionRef<'a> {
-            /// The condition, or `None` when it reads values of no kind.
+            /// The condition, or `None` when it reads values of no dtype.
             fn of(any: &'a dyn Any) -> Option<Self> {
                 $(
                     if let Some(condition) = any.downcast_ref::<Condition<$type>>() {
@@ -42,7 +41,7 @@ macro_rules! tagged_condition_with {
         }
 
         /// The condition of a pattern read by its tag, or `Unsupported` for a
-        /// tag that names no kind.
+        /// tag that names no dtype.
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "snake_case")]
         enum ConditionBody {
@@ -53,8 +52,8 @@ macro_rules! tagged_condition_with {
 
         impl ConditionBody {
             /// The pattern on `stream`, or `stream` back for a tag that names
-            /// no kind.
-            fn into_pattern(self, stream: StreamId) -> Result<Pattern, StreamId> {
+            /// no dtype.
+            fn into_pattern(self, stream: String) -> Result<Pattern, String> {
                 match self {
                     $(Self::$variant { condition } => Ok(Pattern::new(
                         stream,
@@ -67,12 +66,12 @@ macro_rules! tagged_condition_with {
     };
 }
 
-crate::sequences::point_kinds!(tagged_condition_with,);
+crate::sequences::dtypes!(tagged_condition_with,);
 
 #[derive(Serialize)]
 #[serde(rename = "Pattern")]
 struct PatternRef<'a> {
-    stream: &'a StreamId,
+    stream: &'a String,
     #[serde(flatten)]
     condition: ConditionRef<'a>,
 }
@@ -102,7 +101,7 @@ impl Serialize for Pattern {
 
 #[derive(Deserialize)]
 struct PatternBody {
-    stream: StreamId,
+    stream: String,
     // The condition reads the tag without taking it, so it comes first; it
     // refuses a tag that is not text, naming the field.
     #[serde(flatten)]
@@ -136,7 +135,7 @@ impl<'de> Deserialize<'de> for Pattern {
             tag: Captured(tag),
         } = PatternBody::deserialize(deserializer)?;
 
-        let named = |stream: &StreamId, problem: String| {
+        let named = |stream: &String, problem: String| {
             de::Error::custom(format_args!("the pattern on `{stream}`: {problem}"))
         };
         let TextTagged(condition) = condition.map_err(|error| named(&stream, error))?;
@@ -144,7 +143,7 @@ impl<'de> Deserialize<'de> for Pattern {
         condition.into_pattern(stream).map_err(|stream| {
             de::Error::custom(format_args!(
                 "the pattern on `{stream}` reads an unsupported value type, its field `type`: {}",
-                tag.unknown_kind()
+                tag.unknown_dtype()
             ))
         })
     }

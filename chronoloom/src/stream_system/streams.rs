@@ -1,99 +1,87 @@
-//! The streams of a system, a map from stream id to sequence: recording an
-//! update into them, relabelling one, and cutting all of them to an extent or
-//! a window of time.
+//! The streams of a system, a map from label to sequence: recording a batch
+//! into them across streams, relabelling one, and cutting all of them to an
+//! extent or a window of time.
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
-use crate::primitives::Timestamp;
-use crate::sequences::interval::{sort_inputs, TimelineInput};
-use crate::sequences::Extent;
-use crate::sequences::Sequence;
-use crate::stream_system::{RecordError, StreamId};
+use crate::primitives::{Event, Timestamp};
+use crate::sequences::{Extent, Sequence};
+use crate::stream_system::RecordError;
 
-use super::update::Pending;
-use super::Update;
+/// The streams of a system, by label: each key equals its sequence's
+/// [`label`](Sequence::label).
+pub(crate) type Streams = BTreeMap<String, Sequence>;
 
-/// The streams of a system, by id.
-pub(crate) type Streams = BTreeMap<StreamId, Sequence>;
-
-/// Record every event in `update` into `streams`, all or nothing.
+/// Record `events` into `streams`, each list into the stream under its label,
+/// all or nothing across streams.
 ///
-/// Every push in the update is checked against its sequence before anything
-/// is recorded, so an update that fails leaves the streams exactly as they
-/// were. Each push of points then goes in through its sequence's `Extend`,
-/// which reorders only when the arrivals broke the time order, so an update of
-/// in-order events costs no sorting, and is cheaper than recording them one
-/// by one. The spans, starts and ends for one timeline, from every push to its
-/// id, are added together in time order (see [`Update`]).
+/// Every label is looked up first, then every list is checked against its
+/// sequence (as [`Sequence::record_batch`] checks it), and only then is every
+/// list recorded, so a batch that fails leaves the streams as they were.
 ///
 /// # Errors
 ///
-/// The first push, in push order, whose id is unknown or holds the other
-/// shape or value type, then the first timeline, in the order of its first
-/// push, that refuses its spans, starts or ends ([`RecordError::Timeline`]).
-pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(), RecordError> {
-    for (id, pending) in &update.chunks {
-        check(streams, id.as_str(), pending)?;
+/// [`RecordError::Unknown`] for the first label, in label order, the system
+/// holds no stream under, then [`RecordError::Refused`] for the first stream,
+/// in label order, that refuses its events.
+pub(crate) fn record_batch(
+    streams: &mut Streams,
+    events: BTreeMap<String, Vec<Event>>,
+) -> Result<(), RecordError> {
+    if let Some(label) = events.keys().find(|label| !streams.contains_key(*label)) {
+        return Err(RecordError::Unknown {
+            stream: label.clone(),
+        });
     }
 
-    let mut points = Vec::new();
-    let mut timelines: Vec<(StreamId, Vec<TimelineInput>)> = Vec::new();
-    for (id, pending) in update.chunks {
-        match pending {
-            Pending::Points(events) => points.push((id, events)),
-            Pending::Timeline(inputs) => {
-                match timelines.iter_mut().find(|(known, _)| *known == id) {
-                    Some((_, gathered)) => gathered.extend(inputs),
-                    None => timelines.push((id, inputs)),
-                }
+    let mut prepared = Vec::with_capacity(events.len());
+    for (label, list) in events {
+        let sequence = streams
+            .get(&label)
+            .expect("every label was looked up above");
+        match sequence.check_batch(list) {
+            Ok(ready) => prepared.push((label, ready)),
+            Err(error) => {
+                return Err(RecordError::Refused {
+                    stream: label,
+                    error,
+                })
             }
         }
     }
 
-    for (id, inputs) in &mut timelines {
-        sort_inputs(inputs);
+    for (label, ready) in prepared {
         streams
-            .get(id.as_str())
-            .and_then(Sequence::as_time_interval)
-            .expect("every push was checked against its sequence above")
-            .check_inputs(inputs)
-            .map_err(|error| RecordError::Timeline {
-                stream: id.as_str().to_owned(),
-                error,
-            })?;
+            .get_mut(&label)
+            .expect("every label was looked up above")
+            .apply(ready);
     }
-
-    for (id, events) in points {
-        let Some(Sequence::TimePoint(sequence)) = streams.get_mut(id.as_str()) else {
-            unreachable!("every push was checked against its sequence above");
-        };
-        events.record_into(sequence);
-    }
-    for (id, inputs) in timelines {
-        let Some(Sequence::TimeInterval(timeline)) = streams.get_mut(id.as_str()) else {
-            unreachable!("every push was checked against its sequence above");
-        };
-        timeline.add_inputs(inputs);
-    }
-
     Ok(())
 }
 
-/// Replace the attribute of the stream `id`, keeping its id and its data.
+/// Give the stream under `old` the label `new`, re-keying it.
 ///
 /// # Errors
 ///
-/// [`RecordError::Unknown`] if no stream is under `id`; nothing changes.
-pub(crate) fn relabel(
-    streams: &mut Streams,
-    id: &str,
-    attribute: impl Into<String>,
-) -> Result<(), RecordError> {
-    streams
-        .get_mut(id)
-        .ok_or_else(|| unknown(id))?
-        .set_label(attribute.into());
+/// [`RecordError::Unknown`] if no stream is under `old`, then
+/// [`RecordError::Duplicate`] if another stream is under `new`; nothing
+/// changes then. Relabelling a stream to its own label changes nothing.
+pub(crate) fn relabel(streams: &mut Streams, old: &str, new: String) -> Result<(), RecordError> {
+    if !streams.contains_key(old) {
+        return Err(RecordError::Unknown {
+            stream: old.to_owned(),
+        });
+    }
+    if old == new {
+        return Ok(());
+    }
+    if streams.contains_key(&new) {
+        return Err(RecordError::Duplicate { stream: new });
+    }
+    let mut sequence = streams.remove(old).expect("the stream was looked up above");
+    sequence.set_label(new.clone());
+    streams.insert(new, sequence);
     Ok(())
 }
 
@@ -101,46 +89,14 @@ pub(crate) fn relabel(
 /// the data outside it.
 pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
     for stream in streams.values_mut() {
-        match stream {
-            Sequence::TimePoint(points) => points.observe(extent),
-            Sequence::TimeInterval(timeline) => timeline.observe(extent),
-        }
+        stream.observe(extent);
     }
 }
 
-/// Every stream cut to `bounds`, each keeping its id and label.
+/// Every stream cut to `bounds`, each keeping its label.
 pub(super) fn slice(streams: &Streams, bounds: (Bound<Timestamp>, Bound<Timestamp>)) -> Streams {
     streams
         .iter()
-        .map(|(id, stream)| (id.clone(), stream.slice(bounds)))
+        .map(|(label, stream)| (label.clone(), stream.slice(bounds)))
         .collect()
-}
-
-/// Whether `pending` could be recorded into the stream `id`.
-fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordError> {
-    let stream = streams.get(id).ok_or_else(|| unknown(id))?;
-
-    match (stream, pending) {
-        (Sequence::TimePoint(points), Pending::Points(events)) => {
-            if events.fits(points) {
-                Ok(())
-            } else {
-                Err(RecordError::ValueTypeMismatch {
-                    stream: id.to_owned(),
-                    expected: points.kind(),
-                    found: events.kind(),
-                })
-            }
-        }
-        (Sequence::TimeInterval(_), Pending::Timeline(_)) => Ok(()),
-        _ => Err(RecordError::ShapeMismatch {
-            stream: id.to_owned(),
-        }),
-    }
-}
-
-fn unknown(id: &str) -> RecordError {
-    RecordError::Unknown {
-        stream: id.to_owned(),
-    }
 }

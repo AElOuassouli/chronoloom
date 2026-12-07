@@ -9,14 +9,14 @@ use crate::primitives::TimePointEvent;
 use super::TimePointSequence;
 
 impl<T> fmt::Display for TimePointSequence<T> {
-    /// How the sequence describes itself: what it is a record of.
+    /// How the sequence describes itself: its label.
     ///
     /// The events are not written — this says *what* the sequence is, not what
     /// is in it. Use [`Debug`] for that.
     ///
     /// [`Debug`]: core::fmt::Debug
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.attribute)
+        f.write_str(&self.label)
     }
 }
 

@@ -182,6 +182,11 @@ struct GuidePrimitives;
 #[doc = include_str!("../guide/sequences.md")]
 struct GuideSequences;
 
+/// Runs the examples of the guide's chapter on set algebra.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/set-algebra.md")]
+struct GuideSetAlgebra;
+
 /// Runs the examples of the guide's chapter on moving a timeline in time.
 #[cfg(doctest)]
 #[doc = include_str!("../guide/moving-in-time.md")]

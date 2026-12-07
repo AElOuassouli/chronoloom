@@ -226,10 +226,14 @@
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage: the guide, whose Concepts pages introduce the basic
-  concepts (time, primitives and events, sequences and the stream system),
+  concepts (primitives and events, with time, sequences and the stream
+  system),
   and links to the API reference of the latest release on
   docs.rs, to `chronoloompy` on PyPI and to the changelogs. The guide's
-  chapters are in `guide/`, and their examples run as doctests. Its logo is
+  chapters are in `guide/`, and their examples run as doctests; the site
+  publishes the core chapters (primitives, sequences, stream systems), and
+  set algebra, datasets and modes have chapters of their own in `guide/`
+  (`set-algebra.md`, `what-was-observed.md`, `not-here-yet.md`). Its logo is
   a pixel stopwatch, with the full wordmark across the top of the home page.
 
 ## Changed

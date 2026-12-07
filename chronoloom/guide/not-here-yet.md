@@ -28,3 +28,10 @@ What is open:
 - Openness of a derived timeline is decided operation by operation, so two
   formulas with the same spans and extent may differ in it, and
   `conjunctive_normal_form` may change it.
+
+## Modes
+
+A `StreamSystem` is in a mode, a `DatasetMode`: `Batch` (a dataset held whole)
+or `Live` (data still arriving). `StreamSystem::batch()` and
+`StreamSystem::live()` make an empty system in either, and `set_mode` switches
+it. Live mode is a placeholder for now: it behaves exactly as batch mode.

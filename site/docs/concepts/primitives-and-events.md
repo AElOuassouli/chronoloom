@@ -3,6 +3,12 @@
 Two time primitives place things in time: the time point and the interval. An event is either one, carrying
 data.
 
+## Time
+
+Time is discrete: an instant is an integer, a count of ticks, $T = \mathbb{Z}$, stored on 64 bits. Negative
+instants are ordinary. The tick is an arbitrary time unit that the caller chooses: a second, a millisecond, a day,
+one sample. The library never knows it: it only compares, shifts and subtracts instants.
+
 ## Time point
 
 A time point is an instant without a duration: one tick $t \in T$.

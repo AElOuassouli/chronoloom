@@ -5,8 +5,7 @@ layer:
 
 - [Concepts](../concepts/index.md): the basic concepts, in plain words with the notation beside them.
 - [Primitives](primitives.md): events at an instant or over a span, and the values they carry.
-- [Sequences](sequences.md): point sequences and timelines, under a label, with the instants they were observed
-  over.
+- [Sequences](sequences.md): point sequences and timelines, under a label.
 - [Stream systems](stream-systems.md): a stream system holds the sequences of one subject as one dataset.
 
 The crate's full guide, with the parts still being reworked, is in the repository:

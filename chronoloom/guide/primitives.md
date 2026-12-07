@@ -65,7 +65,7 @@ streams travelling together, three types carry it as data:
 - `Event` is an event of either shape: `Point(TimePointEvent<Value>)`, or
   `Interval { start, end }`, whose `end` is `None` while the interval is not
   closed yet. It is plain data and checks nothing: the sequence that records it
-  does (see [Recording events](recording-events.md)).
+  does.
 
 The `Temporal` trait reads where any event starts and ends, a point at its
 instant and an interval not closed yet with no end, so generic code takes

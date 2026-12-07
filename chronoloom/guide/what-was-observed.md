@@ -42,3 +42,46 @@ assert!(up.is_observed(42));
 `with_observed` sets the extent and cuts the data to it, and
 `StreamSystem::observe` narrows every member at once. Equality includes the
 extent; `covers_same` does not.
+
+## Datasets
+
+A `StreamSystem` describes a dataset: the recordings of one subject over a
+stretch of time. Each piece answers one question.
+
+- **Labels** say which sequence is which.
+- **The observed extent** says what was seen. A dataset that stopped early is
+  the stream system narrowed with `observe`: every stream ends at the same
+  instant, and after it `contains` and `is_observed` are both false.
+- **Value types** say what a point means: every point sequence of a system
+  carries one of the basic types `bool`, `i64`, `f64` or `String` (the
+  `PointValue` trait), so whatever reads the system knows what it reads.
+  `Sequence::dtype` names the type of a stream, and `PointValue::DTYPE` that of
+  a Rust type.
+- **`slice`** cuts every stream to a window of time, keeping labels, and
+  narrowing each extent to the window.
+
+```rust
+use chronoloom::{Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{TimePointEvent, TimePointSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::from_events("motion", vec![
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(40, "motion_end".to_owned()),
+])).unwrap();
+room.insert_stream(TimeIntervalSequence::from_spans("presence", vec![
+    TimeIntervalEvent::span(10, 40).unwrap(),
+])).unwrap();
+
+// The recording stopped at 50: nothing is known after it.
+room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))
+    .unwrap();
+assert!(!room.intervals("presence").unwrap().is_observed(60));
+
+// A playback window keeps labels.
+let window = room.slice(20..45);
+let presence = window.intervals("presence").unwrap();
+assert_eq!(presence[0].bounds(), (20, 40));
+assert!(presence.is_observed(44) && !presence.is_observed(45));
+assert_eq!(window.points::<String>("motion").map(|s| s.len()), Some(1));
+```

@@ -69,51 +69,6 @@ assert!(uptime.contains(12));
 ```
 
 Because the timeline is normalized, `len` counts the spans left after merging —
-not the number inserted — and two timelines are equal exactly when they have
-the same label and unit, cover the same instants over the same observed extent
-(see [What was observed](what-was-observed.md)) and are open in the same way
-(see [Open spans](open-spans.md)), however they were built. `covers_same` asks about the coverage alone, for timelines
-labelled differently.
-
-## Set algebra
-
-Two timelines combine with the usual set algebra. Both operands are borrowed and
-left untouched; each operation returns a new sequence. Since both are already
-ordered, each is a single pass over the two — linear, with no sorting.
-
-```rust
-use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
-
-let up = TimeIntervalSequence::from_spans("up", vec![
-    TimeIntervalEvent::span(0, 100).unwrap(),
-]);
-let maintenance = TimeIntervalSequence::from_spans("maintenance", vec![
-    TimeIntervalEvent::span(10, 20).unwrap(),
-    TimeIntervalEvent::span(30, 40).unwrap(),
-]);
-
-// Up, but not in maintenance.
-let serving = up.difference(&maintenance);
-let bounds: Vec<(i64, i64)> = serving.iter().map(|s| s.bounds()).collect();
-assert_eq!(bounds, [(0, 10), (20, 30), (40, 100)]);
-
-// Everything in maintenance happened while up — the same instants, under a
-// description the operation derived.
-let shared = up.intersection(&maintenance);
-assert!(shared.covers_same(&maintenance));
-assert_eq!(shared.label(), "up ∩ maintenance");
-
-// Both operands are untouched and still usable.
-assert!(up.union(&maintenance).covers_same(&up));
-```
-
-`symmetric_difference` is the XOR: the instants covered by exactly one of the
-two timelines.
-
-A set operation, `complement` and `transform` label their result out of their
-operands' labels, as `up ∩ maintenance` above: `A ∪ B`, `A ∩ B`, `A \ B`,
-`A △ B`, `¬A` and `A[alpha, beta]`. An operand is written in parentheses when
-its label holds a space outside parentheses and square brackets, or when its
-brackets are unbalanced, and a transformed complement is written `(¬A)[1, 2]`.
-A set operation keeps the unit when both operands have the same one, and gives
-none otherwise.
+not the number inserted — and two timelines are equal only when they have the
+same label and unit and cover the same instants, however they were built.
+`covers_same` asks about the coverage alone, for timelines labelled differently.

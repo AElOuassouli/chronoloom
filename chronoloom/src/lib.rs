@@ -4,7 +4,8 @@
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
 //! derive timelines from events over a recording held whole. This page names
-//! the types; the README walks through examples.
+//! the types; the README walks through examples, and the
+//! [project site](https://aelouassouli.github.io/chronoloom/) states the model.
 //!
 //! The library is three layers, each usable alone and each built on the one
 //! beneath it: primitives (events and values), sequences, and stream systems.

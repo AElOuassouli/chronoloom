@@ -29,6 +29,14 @@ time, what was observed, open spans and recording events; stream systems and
 their modes; then the processors evaluated over a system, cleaning a stream,
 and saving and loading.
 
+The [project site](https://aelouassouli.github.io/chronoloom/) states the
+model in short definitions (time, events, timelines, the observed extent and
+the three-valued algebra), draws the `overview` example as a figure, and hosts
+the API reference of the latest release. The example runs with
+`cargo run --example overview`: a system of two point sequences and two
+timelines recorded in one batch, then the instants the room ran with its door
+shut, read as active, inactive and unknown.
+
 ## Primitives
 
 Two event shapes make up the vocabulary, both generic over the value they carry

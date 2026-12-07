@@ -2,8 +2,8 @@
 
 ## Sequence
 
-A sequence is a series of events ordered by time, all with the same primitive: all time points, or all intervals.
-It has a label, a name that says what it records, such as `temperature` or `door_open`.
+A sequence is a series of events ordered by time that share one attribute, one time primitive
+(all time points, or all intervals) and one value type. Its attribute says what it records, such as the temperature or "door open".
 
 ## Time points
 
@@ -13,6 +13,9 @@ instant; they keep the order they were added in.
 
 ## Intervals
 
-The intervals of a sequence carry no value: they say when what the label names holds, such as when the door was
-open. The sequence keeps them in time order, and intervals that overlap or touch merge into one, so $[0, 5)$ and
-$[5, 9)$ become $[0, 9)$.
+In a sequence of intervals, each interval means that the sequence's attribute, a state, is active over it: its
+value is true, such as "door open" during the time the door was open. Since every interval carries that same
+value, it is implicit and not stored. The sequence keeps its intervals in time order, and intervals that overlap
+or touch merge into one, so $[0, 5)$ and $[5, 9)$ become $[0, 9)$.
+
+A sequence of intervals, one state over time, is what the guide and the home page call a *timeline*.

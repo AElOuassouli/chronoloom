@@ -1,7 +1,7 @@
 # Primitives and events
 
-Two time primitives place things in time: the time point and the interval. An event is either one, carrying a
-value.
+Two time primitives place things in time: the time point and the interval. An event is either one, carrying
+data.
 
 ## Time point
 
@@ -65,6 +65,7 @@ end.</figcaption>
 
 ## Event
 
-An event is a time point or an interval that carries a value: a measurement, a word, or nothing at all. A time
-point event is a pair $(t, v)$, an interval event a pair $([s, e), v)$. In a stream system the values of time
-points are of four types: boolean, integer, float and text.
+An event is a time point or an interval that carries data: an attribute and a value. The attribute says what is
+measured or which state is described, such as the temperature or "door open"; the value is the measurement, such
+as 21.5 degrees. A time point event is a pair $(t, v)$, an interval event a pair $([s, e), v)$, both under their
+attribute. In a stream system the values of time points are of four types: boolean, integer, float and text.

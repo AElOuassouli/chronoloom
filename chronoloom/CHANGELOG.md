@@ -226,8 +226,8 @@
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage: the guide, whose Concepts pages introduce the basic
-  concepts (time, primitives and events, sequences, the stream system and the
-  algebra), and links to the API reference of the latest release on
+  concepts (time, primitives and events, sequences and the stream system),
+  and links to the API reference of the latest release on
   docs.rs, to `chronoloompy` on PyPI and to the changelogs. The guide's
   chapters are in `guide/`, and their examples run as doctests.
 

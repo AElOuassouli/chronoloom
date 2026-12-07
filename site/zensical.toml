@@ -26,7 +26,6 @@ nav = [
         { "Primitives and events" = "concepts/primitives-and-events.md" },
         { "Sequences" = "concepts/sequences.md" },
         { "Stream system" = "concepts/stream-system.md" },
-        { "Algebra" = "concepts/algebra.md" },
       ] },
       { "Primitives" = "guide/primitives.md" },
       { "Sequences" = "guide/sequences.md" },

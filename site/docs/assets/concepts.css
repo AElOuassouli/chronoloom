@@ -12,14 +12,19 @@
   --concepts-interval: #8fa3c7;
 }
 
+/* Every figure has the same width, whatever its caption: the theme's figure
+   takes the width of its content (fit-content), so a short caption would
+   shrink its drawing. The drawings share one viewBox, so they also share one
+   scale, and they shrink with the page on narrow screens. */
 .md-typeset .concepts-figure {
+  width: 100%;
+  max-width: 28rem;
   margin: 1rem 0;
 }
 
 .md-typeset .concepts-figure svg {
   display: block;
   width: 100%;
-  max-width: 28rem;
   height: auto;
 }
 

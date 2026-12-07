@@ -226,6 +226,9 @@
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, as the
   crate's homepage.
+- A guide on the project site, its chapters in `guide/` and their examples
+  run as doctests. It holds the README's sections from the introduction to
+  recording events, which the README no longer has.
 
 ## Removed
 

@@ -11,6 +11,15 @@ extra_css = ["assets/palette.css", "assets/home.css"]
 nav = [
   { "Home" = "index.md" },
   { "Model" = "model.md" },
+  { "Guide" = [
+    { "Introduction" = "guide/index.md" },
+    { "Primitives" = "guide/primitives.md" },
+    { "Sequences" = "guide/sequences.md" },
+    { "Moving a timeline in time" = "guide/moving-in-time.md" },
+    { "What was observed" = "guide/what-was-observed.md" },
+    { "Open spans" = "guide/open-spans.md" },
+    { "Recording events" = "guide/recording-events.md" },
+  ] },
   { "Rust API" = "rust/chronoloom/index.html" },
   { "Python" = "https://pypi.org/project/chronoloompy/" },
 ]

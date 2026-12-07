@@ -4,8 +4,10 @@
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
 //! derive timelines from events over a recording held whole. This page names
-//! the types; the README walks through examples, and the
-//! [project site](https://aelouassouli.github.io/chronoloom/) states the model.
+//! the types; the README and the
+//! [guide](https://aelouassouli.github.io/chronoloom/guide/) on the
+//! [project site](https://aelouassouli.github.io/chronoloom/) walk through
+//! examples, and the site states the model.
 //!
 //! The library is three layers, each usable alone and each built on the one
 //! beneath it: primitives (events and values), sequences, and stream systems.
@@ -162,6 +164,44 @@
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+// The guide's chapters, compiled and run the same way, one struct per chapter.
+// The project site displays them without their hidden lines.
+
+/// Runs the examples of the guide's introduction.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/index.md")]
+struct GuideIntroduction;
+
+/// Runs the examples of the guide's chapter on primitives.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/primitives.md")]
+struct GuidePrimitives;
+
+/// Runs the examples of the guide's chapter on sequences.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/sequences.md")]
+struct GuideSequences;
+
+/// Runs the examples of the guide's chapter on moving a timeline in time.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/moving-in-time.md")]
+struct GuideMovingInTime;
+
+/// Runs the examples of the guide's chapter on what was observed.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/what-was-observed.md")]
+struct GuideWhatWasObserved;
+
+/// Runs the examples of the guide's chapter on open spans.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/open-spans.md")]
+struct GuideOpenSpans;
+
+/// Runs the examples of the guide's chapter on recording events.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/recording-events.md")]
+struct GuideRecordingEvents;
 
 mod operator;
 pub mod primitives;

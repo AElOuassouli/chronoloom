@@ -1,10 +1,8 @@
 //! The data an update brings to a stream system.
 
-use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use crate::sequences::interval::TimelineInput;
-use crate::sequences::PendingPoints;
-
-use crate::sequences::{Holds, PointValue};
+use crate::primitives::{Event, IntervalError, TimeIntervalEvent, TimePointEvent, Timestamp};
+use crate::sequences::interval::Bounds;
+use crate::sequences::{Holds, PointValue, TimeIntervalSequence};
 use crate::stream_system::StreamId;
 
 /// Points, and spans, starts and ends of spans, to record into the streams of a
@@ -85,9 +83,11 @@ impl Update {
         stream: impl Into<StreamId>,
         events: impl IntoIterator<Item = TimePointEvent<T>>,
     ) -> &mut Self {
-        let events: Vec<TimePointEvent<T>> = events.into_iter().collect();
-        self.chunks
-            .push((stream.into(), Pending::Points(T::into_pending(events))));
+        let events = events
+            .into_iter()
+            .map(|event| Event::Point(event.map(T::into_value)))
+            .collect();
+        self.chunks.push((stream.into(), Pending::Events(events)));
 
         self
     }
@@ -98,7 +98,14 @@ impl Update {
         stream: impl Into<StreamId>,
         spans: impl IntoIterator<Item = TimeIntervalEvent<()>>,
     ) -> &mut Self {
-        self.timeline(stream, spans.into_iter().map(TimelineInput::Span))
+        let events = spans.into_iter().map(|span| Event::Interval {
+            start: span.start(),
+            end: Some(span.end()),
+        });
+        self.chunks
+            .push((stream.into(), Pending::Events(events.collect())));
+
+        self
     }
 
     /// Add starts for the timeline for `stream`: each opens a span at its
@@ -108,7 +115,13 @@ impl Update {
         stream: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
-        self.timeline(stream, instants.into_iter().map(TimelineInput::Start))
+        let events = instants
+            .into_iter()
+            .map(|start| Event::Interval { start, end: None });
+        self.chunks
+            .push((stream.into(), Pending::Events(events.collect())));
+
+        self
     }
 
     /// Add ends for the timeline for `stream`: each closes the open span at its
@@ -118,16 +131,8 @@ impl Update {
         stream: impl Into<StreamId>,
         instants: impl IntoIterator<Item = Timestamp>,
     ) -> &mut Self {
-        self.timeline(stream, instants.into_iter().map(TimelineInput::End))
-    }
-
-    fn timeline(
-        &mut self,
-        stream: impl Into<StreamId>,
-        inputs: impl Iterator<Item = TimelineInput>,
-    ) -> &mut Self {
         self.chunks
-            .push((stream.into(), Pending::Timeline(inputs.collect())));
+            .push((stream.into(), Pending::Ends(instants.into_iter().collect())));
 
         self
     }
@@ -148,17 +153,88 @@ impl Update {
 }
 
 /// The events one push carried, waiting to be recorded.
+///
+/// An end needs the instant the span it closes was opened at, which only the
+/// timeline it is recorded into knows, so ends wait apart until then (see
+/// [`timeline_intervals`]).
 #[derive(Debug)]
 pub(crate) enum Pending {
-    Points(PendingPoints),
-    Timeline(Vec<TimelineInput>),
+    Events(Vec<Event>),
+    Ends(Vec<Timestamp>),
 }
 
 impl Pending {
     fn len(&self) -> usize {
         match self {
-            Self::Points(events) => events.len(),
-            Self::Timeline(inputs) => inputs.len(),
+            Self::Events(events) => events.len(),
+            Self::Ends(instants) => instants.len(),
         }
     }
+}
+
+/// The spans, starts and ends an update brings to `timeline`, as the
+/// intervals that record them in the order they are recorded in, or the first
+/// refusal in that order, without changing the timeline.
+///
+/// The order is the update's (see [`Update`]): by instant, a span by its start
+/// and an end by its own instant, and at one instant an end, then a span, then
+/// a start. An end becomes the interval from the instant the span it closes
+/// was (re-)opened, read from a copy of the [spans it can reach] as the
+/// intervals before it leave it.
+///
+/// # Errors
+///
+/// The refusal of [`TimeIntervalSequence::insert`], [`start_at`] or
+/// [`end_at`] the first interval in that order meets.
+///
+/// [spans it can reach]: TimeIntervalSequence::reachable_tail
+/// [`end_at`]: TimeIntervalSequence::end_at
+/// [`start_at`]: TimeIntervalSequence::start_at
+pub(crate) fn timeline_intervals(
+    timeline: &TimeIntervalSequence,
+    intervals: Vec<Bounds>,
+    ends: Vec<Timestamp>,
+) -> Result<Vec<Bounds>, IntervalError> {
+    /// One piece of the update, with its place in time order.
+    enum Edge {
+        End(Timestamp),
+        Span(Timestamp, Timestamp),
+        Start(Timestamp),
+    }
+    let order = |edge: &Edge| match *edge {
+        Edge::End(at) => (at, 0),
+        Edge::Span(start, _) => (start, 1),
+        Edge::Start(at) => (at, 2),
+    };
+
+    let mut edges: Vec<Edge> = ends.into_iter().map(Edge::End).collect();
+    edges.extend(intervals.into_iter().map(|(start, end)| match end {
+        Some(end) => Edge::Span(start, end),
+        None => Edge::Start(start),
+    }));
+    edges.sort_by_key(order);
+    let Some(from) = edges.first().map(|edge| order(edge).0) else {
+        return Ok(Vec::new());
+    };
+
+    let mut tail = timeline.reachable_tail(from);
+    edges
+        .into_iter()
+        .map(|edge| match edge {
+            Edge::Span(start, end) => {
+                tail.insert(TimeIntervalEvent::span(start, end)?)?;
+                Ok((start, Some(end)))
+            }
+            Edge::Start(at) => {
+                tail.start_at(at)?;
+                Ok((at, None))
+            }
+            Edge::End(at) => {
+                let since = tail.open_since().map(|(since, _)| since);
+                tail.end_at(at)?;
+                let since = since.expect("`end_at` accepts an end only while a span is open");
+                Ok((since, Some(at)))
+            }
+        })
+        .collect()
 }

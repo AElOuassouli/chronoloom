@@ -74,19 +74,21 @@
 //! [`StreamSystem`]: crate::StreamSystem
 
 mod dtypes;
+mod errors;
 pub mod extent;
 pub mod interval;
-mod pending_points;
+mod recording;
 mod sequence;
 mod sequence_slice;
 pub mod time_point;
 mod unit;
 
 pub use crate::primitives::{DType, PointValue};
-pub(crate) use dtypes::{dtyped_enum_with, dtypes, match_dtype_with, Holds};
+pub(crate) use dtypes::{dtypes, Holds};
+pub use errors::SequenceError;
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
-pub(crate) use pending_points::PendingPoints;
+pub(crate) use recording::Prepared;
 pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

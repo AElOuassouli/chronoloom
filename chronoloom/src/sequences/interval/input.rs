@@ -1,68 +1,81 @@
-//! Adding a batch of spans, starts and ends to a timeline in time order, all
-//! or nothing.
+//! Recording intervals into a timeline: one at a time, or a batch in time
+//! order, all or nothing.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 use super::TimeIntervalSequence;
 
-/// One piece of data for a timeline: a whole span, or a start or an end as it
-/// happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TimelineInput {
-    Span(TimeIntervalEvent<()>),
-    Start(Timestamp),
-    End(Timestamp),
-}
+/// The bounds of an interval to record: its start, and its end, `None` while
+/// it is not closed.
+pub(crate) type Bounds = (Timestamp, Option<Timestamp>);
 
-impl TimelineInput {
-    /// Where the input goes in time order: by instant (a span by its start),
-    /// and at one instant an end before a span before a start, so an end and a
-    /// start at one instant re-open the span, and a span starting where an
-    /// open span ends follows it.
-    fn order(&self) -> (Timestamp, u8) {
-        match self {
-            Self::End(at) => (*at, 0),
-            Self::Span(span) => (span.start(), 1),
-            Self::Start(at) => (*at, 2),
-        }
-    }
-}
-
-/// Put `inputs` in the time order they are applied in. Stable, so inputs at
-/// one instant and of one kind keep their order.
-pub(crate) fn sort_inputs(inputs: &mut [TimelineInput]) {
-    inputs.sort_by_key(TimelineInput::order);
+/// Put `intervals` in the time order they are recorded in: by start, and at
+/// one start an interval not closed before one with an end, so `{5, None}`
+/// then `{5, Some(8)}` opens a span and closes it. Stable, so intervals with
+/// one start and of one kind keep their order.
+pub(crate) fn sort_intervals(intervals: &mut [Bounds]) {
+    intervals.sort_by_key(|&(start, end)| (start, end.is_some()));
 }
 
 impl TimeIntervalSequence {
-    /// Add one input, refusing it as [`insert`], [`start_at`] or [`end_at`]
-    /// would.
+    /// Record the interval from `start` to `end`, `None` while it is not
+    /// closed.
+    ///
+    /// - `end` `None` opens a span at `start`, as [`start_at`];
+    /// - `end` `Some` while a span is open and was (re-)opened at `start`
+    ///   closes it, as [`end_at`];
+    /// - any other `end` inserts the whole span, as [`insert`].
+    ///
+    /// ```
+    /// use chronoloom::primitives::IntervalError;
+    /// use chronoloom::sequences::TimeIntervalSequence;
+    ///
+    /// let mut up = TimeIntervalSequence::new("up");
+    /// up.record_interval(0, Some(5))?; // a whole span
+    /// up.record_interval(10, None)?; // opened at 10
+    /// assert_eq!(up.open_start(), Some(10));
+    ///
+    /// up.record_interval(10, Some(20))?; // closes the span opened at 10
+    /// assert!(!up.is_open());
+    /// let bounds: Vec<_> = up.iter().map(|span| span.bounds()).collect();
+    /// assert_eq!(bounds, [(0, 5), (10, 20)]);
+    ///
+    /// assert_eq!(
+    ///     up.record_interval(30, Some(30)),
+    ///     Err(IntervalError::EndNotAfterStart { start: 30, end: 30 }),
+    /// );
+    /// # Ok::<(), IntervalError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The error of [`start_at`], [`end_at`] or [`insert`], whichever records
+    /// the interval, and [`IntervalError::EndNotAfterStart`] for a whole span
+    /// with `end <= start`. Nothing is changed then.
     ///
     /// [`end_at`]: TimeIntervalSequence::end_at
     /// [`insert`]: TimeIntervalSequence::insert
     /// [`start_at`]: TimeIntervalSequence::start_at
-    fn add(&mut self, input: TimelineInput) -> Result<(), IntervalError> {
-        match input {
-            TimelineInput::Span(span) => self.insert(span),
-            TimelineInput::Start(at) => self.start_at(at),
-            TimelineInput::End(at) => self.end_at(at),
+    pub fn record_interval(
+        &mut self,
+        start: Timestamp,
+        end: Option<Timestamp>,
+    ) -> Result<(), IntervalError> {
+        match end {
+            None => self.start_at(start),
+            Some(end) if self.open.is_some_and(|open| open.since == start) => self.end_at(end),
+            Some(end) => self.insert(TimeIntervalEvent::span(start, end)?),
         }
     }
 
-    /// The first refusal that adding `inputs`, already in time order, would
-    /// meet, without changing the timeline.
+    /// A copy of the spans that recording from `from` on can reach, with the
+    /// open span, the extent, the label and the unit.
     ///
-    /// Every input applies at or after the earliest instant `from`, and can only
-    /// reach the spans that end at or after it: a span merges with the spans
-    /// ending at or after its start, and a start or an end reads only the last
-    /// span. So the inputs are tried on a copy of those spans alone.
-    pub(crate) fn check_inputs(&self, inputs: &[TimelineInput]) -> Result<(), IntervalError> {
-        let Some(first) = inputs.first() else {
-            return Ok(());
-        };
-        let from = first.order().0;
+    /// An interval starting at or after `from` can only reach the spans that
+    /// end at or after it: a span merges with the spans ending at or after its
+    /// start, and a start or an end reads only the last span.
+    pub(crate) fn reachable_tail(&self, from: Timestamp) -> Self {
         let reached = self.spans.partition_point(|span| span.end() < from);
-
         let mut tail = Self::from_parts(
             self.label.clone(),
             self.spans[reached..].to_vec(),
@@ -70,20 +83,38 @@ impl TimeIntervalSequence {
         );
         tail.open = self.open;
         tail.unit = self.unit;
-        inputs.iter().try_for_each(|input| tail.add(*input))
+        tail
     }
 
-    /// Add `inputs`, already in time order and accepted by [`check_inputs`].
+    /// The first refusal that recording `intervals`, in the order given,
+    /// would meet, without changing the timeline.
+    ///
+    /// Every interval applies at or after the earliest start `from`, so they
+    /// are tried on a copy of the [spans they can reach] alone.
+    ///
+    /// [spans they can reach]: TimeIntervalSequence::reachable_tail
+    pub(crate) fn check_intervals(&self, intervals: &[Bounds]) -> Result<(), IntervalError> {
+        let Some(from) = intervals.iter().map(|&(start, _)| start).min() else {
+            return Ok(());
+        };
+        let mut tail = self.reachable_tail(from);
+        intervals
+            .iter()
+            .try_for_each(|&(start, end)| tail.record_interval(start, end))
+    }
+
+    /// Record `intervals`, in the order given, accepted by
+    /// [`check_intervals`].
     ///
     /// # Panics
     ///
-    /// If an input is refused, which [`check_inputs`] rules out.
+    /// If an interval is refused, which [`check_intervals`] rules out.
     ///
-    /// [`check_inputs`]: TimeIntervalSequence::check_inputs
-    pub(crate) fn add_inputs(&mut self, inputs: Vec<TimelineInput>) {
-        for input in inputs {
-            self.add(input)
-                .expect("the inputs were checked before anything was recorded");
+    /// [`check_intervals`]: TimeIntervalSequence::check_intervals
+    pub(crate) fn add_intervals(&mut self, intervals: Vec<Bounds>) {
+        for (start, end) in intervals {
+            self.record_interval(start, end)
+                .expect("the intervals were checked before anything was recorded");
         }
     }
 }

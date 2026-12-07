@@ -1,9 +1,14 @@
 //! The streams of a stream system: ids, labels, recording and slicing.
 
+#[path = "common/random.rs"]
+mod common;
+
 use std::ops::Bound;
 
-use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
-use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence, Unit};
+use chronoloom::primitives::{Event, IntervalError, TimeIntervalEvent, TimePointEvent, Value};
+use chronoloom::sequences::{
+    DType, Extent, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+};
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamId};
 
@@ -855,4 +860,274 @@ fn observing_narrows_every_stream() {
         insert(&mut expected, "temperature", temperature);
         assert_eq!(system, expected);
     }
+}
+
+// Recording events into a sequence
+
+/// A point event carrying `value`.
+fn point(timestamp: i64, value: impl Into<Value>) -> Event {
+    Event::Point(TimePointEvent::new(timestamp, value.into()))
+}
+
+/// An interval event from `start`, ending at `end` when it is closed.
+fn interval(start: i64, end: Option<i64>) -> Event {
+    Event::Interval { start, end }
+}
+
+/// Record `values`, out of time order, into an empty point sequence of their
+/// type, and check they are read back in time order.
+fn records_out_of_order<T: PointValue + Into<Value>>(values: [T; 3]) {
+    let mut sequence = Sequence::from(TimePointSequence::<T>::new("values"));
+    let [first, second, third] = values;
+    let batch = [
+        point(30, third.clone()),
+        point(10, first.clone()),
+        point(20, second.clone()),
+    ];
+    sequence.record_batch(batch).unwrap();
+
+    let recorded: Vec<(i64, T)> = sequence
+        .as_time_point::<T>()
+        .expect("the sequence holds points of `T`")
+        .iter()
+        .map(|event| (event.timestamp(), event.value().clone()))
+        .collect();
+    assert_eq!(recorded, [(10, first), (20, second), (30, third)]);
+}
+
+#[test]
+fn record_batch_puts_points_of_every_dtype_in_time_order() {
+    records_out_of_order([true, false, true]);
+    records_out_of_order([1_i64, 2, 3]);
+    records_out_of_order([1.5_f64, 2.5, 3.5]);
+    records_out_of_order([String::from("a"), String::from("b"), String::from("c")]);
+}
+
+#[test]
+fn record_batch_appends_to_points_already_recorded() {
+    let mut sequence = Sequence::from(points("count", [(10, 1_i64), (40, 4)]));
+    sequence
+        .record_batch([point(20, 2_i64), point(50, 5_i64)])
+        .unwrap();
+    sequence.record_event(point(30, 3_i64)).unwrap();
+    assert_eq!(
+        sequence,
+        Sequence::from(points(
+            "count",
+            [(10, 1_i64), (20, 2), (30, 3), (40, 4), (50, 5)]
+        ))
+    );
+}
+
+#[test]
+fn a_point_of_another_dtype_refuses_the_whole_batch() {
+    let mut sequence = Sequence::from(points("count", [(10, 1_i64)]));
+    let before = sequence.clone();
+    assert_eq!(
+        sequence.record_batch([point(20, 2_i64), point(30, 3.0_f64), point(40, "four")]),
+        Err(SequenceError::DTypeMismatch {
+            expected: DType::Integer,
+            found: DType::Float,
+        })
+    );
+    assert_eq!(sequence, before);
+    assert_eq!(
+        sequence.record_event(point(20, true)),
+        Err(SequenceError::DTypeMismatch {
+            expected: DType::Integer,
+            found: DType::Bool,
+        })
+    );
+    assert_eq!(sequence, before);
+}
+
+#[test]
+fn an_event_of_the_other_shape_refuses_the_whole_batch() {
+    let mut count = Sequence::from(points("count", [(10, 1_i64)]));
+    let before = count.clone();
+    assert_eq!(
+        count.record_batch([point(20, 2_i64), interval(0, Some(5))]),
+        Err(SequenceError::ShapeMismatch)
+    );
+    assert_eq!(count, before);
+
+    let mut up = Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 5)]));
+    let before = up.clone();
+    assert_eq!(
+        up.record_batch([interval(10, Some(20)), point(30, 1_i64)]),
+        Err(SequenceError::ShapeMismatch)
+    );
+    assert_eq!(up, before);
+    assert_eq!(
+        up.record_event(point(30, 1_i64)),
+        Err(SequenceError::ShapeMismatch)
+    );
+    assert_eq!(up, before);
+
+    // The shape is checked before the intervals: the refused interval does
+    // not hide the point.
+    assert_eq!(
+        up.record_batch([interval(30, Some(30)), point(40, 1_i64)]),
+        Err(SequenceError::ShapeMismatch)
+    );
+    assert_eq!(up, before);
+}
+
+/// The bounds of the timeline inside `sequence`.
+fn sequence_bounds(sequence: &Sequence) -> Vec<(i64, i64)> {
+    common::bounds(sequence.as_time_interval().expect("a timeline"))
+}
+
+#[test]
+fn an_interval_opened_and_closed_at_one_start_gives_the_span() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_batch([interval(5, Some(8)), interval(5, None)])
+        .unwrap();
+    assert_eq!(sequence_bounds(&up), [(5, 8)]);
+    assert!(!up.as_time_interval().unwrap().is_open());
+}
+
+#[test]
+fn a_span_and_an_interval_opened_at_its_end_re_open_it() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_batch([interval(10, None), interval(0, Some(10))])
+        .unwrap();
+    let timeline = up.as_time_interval().unwrap();
+    assert_eq!(timeline.open_start(), Some(0));
+
+    // Closed after the instant it was re-opened at.
+    up.record_event(interval(10, Some(25))).unwrap();
+    assert_eq!(sequence_bounds(&up), [(0, 25)]);
+    assert!(!up.as_time_interval().unwrap().is_open());
+}
+
+#[test]
+fn an_interval_inside_an_open_span_is_refused() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_event(interval(0, None)).unwrap();
+    let before = up.clone();
+    assert_eq!(
+        up.record_batch([interval(5, Some(8))]),
+        Err(SequenceError::Interval(IntervalError::AfterOpenSpan {
+            open: 0,
+            start: 5
+        }))
+    );
+    assert_eq!(up, before);
+
+    // Closed in the same batch, at the open instant: the span closes first,
+    // so the interval after it merges into it.
+    up.record_batch([interval(5, Some(8)), interval(0, Some(20))])
+        .unwrap();
+    assert_eq!(sequence_bounds(&up), [(0, 20)]);
+}
+
+#[test]
+fn a_timeline_batch_refused_part_way_names_the_first_instant_in_time_order() {
+    let mut up = Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 5)]));
+    let before = up.clone();
+    // In time order: `[10, 20)` is accepted, the start at 30 opens a span,
+    // `[40, 45)` comes while it is open, then `[50, 50)` is not a span. The
+    // batch lists the later refusal first.
+    assert_eq!(
+        up.record_batch([
+            interval(50, Some(50)),
+            interval(40, Some(45)),
+            interval(30, None),
+            interval(10, Some(20)),
+        ]),
+        Err(SequenceError::Interval(IntervalError::AfterOpenSpan {
+            open: 30,
+            start: 40
+        }))
+    );
+    assert_eq!(up, before);
+}
+
+#[test]
+fn an_empty_batch_records_nothing() {
+    for sequence in [
+        Sequence::from(TimeIntervalSequence::from_spans("up", vec![span(0, 5)])),
+        Sequence::from(points("count", [(10, 1_i64)])),
+    ] {
+        let mut recorded = sequence.clone();
+        recorded.record_batch([]).unwrap();
+        assert_eq!(recorded, sequence);
+    }
+}
+
+#[test]
+fn sequence_errors_describe_themselves() {
+    let refused = SequenceError::Interval(IntervalError::NoOpenSpan { end: 3 });
+    assert_eq!(
+        refused.to_string(),
+        "the timeline refused: no span is open to end at (3)"
+    );
+    assert!(std::error::Error::source(&refused).is_some());
+
+    let mismatch = SequenceError::DTypeMismatch {
+        expected: DType::Integer,
+        found: DType::Text,
+    };
+    assert_eq!(
+        mismatch.to_string(),
+        "the sequence holds integer values, not text"
+    );
+    assert!(std::error::Error::source(&mismatch).is_none());
+    assert_eq!(
+        SequenceError::ShapeMismatch.to_string(),
+        "the sequence holds the other shape of event from the one recorded"
+    );
+}
+
+#[test]
+fn a_shuffled_timeline_batch_records_as_its_intervals_one_by_one_in_time_order() {
+    common::for_each_seed(common::property_cases(), |random, _| {
+        let mut timeline = TimeIntervalSequence::from_spans("up", common::spans(random, 6))
+            .with_observed(common::extent(random));
+        let mut opened = None;
+        if random.chance(1, 3) {
+            let after = timeline.last().map_or(0, |last| last.end());
+            let since = after + random.between(0, 4);
+            timeline.start_at(since).unwrap();
+            opened = Some(since);
+        }
+
+        // Starts, whole spans (some with an end not after the start), and
+        // ends of the span open at the time.
+        let mut batch = Vec::new();
+        for _ in 0..random.below(7) {
+            let start = random.between(-2, 66);
+            let end = match random.below(3) {
+                0 => None,
+                _ => Some(start + random.between(-1, 10)),
+            };
+            batch.push((start, end));
+        }
+        if let Some(since) = opened.filter(|_| random.chance(1, 2)) {
+            batch.push((since, Some(since + random.between(-1, 8))));
+        }
+        for index in (1..batch.len()).rev() {
+            let other = random.below(index as u64 + 1) as usize;
+            batch.swap(index, other);
+        }
+
+        let mut in_time_order = batch.clone();
+        in_time_order.sort_by_key(|&(start, end)| (start, end.is_some()));
+        let mut oracle = timeline.clone();
+        let expected = in_time_order
+            .iter()
+            .try_for_each(|&(start, end)| oracle.record_interval(start, end));
+
+        let mut sequence = Sequence::from(timeline.clone());
+        let result = sequence.record_batch(batch.iter().map(|&(start, end)| interval(start, end)));
+        match (result, expected) {
+            (Ok(()), Ok(())) => assert_eq!(sequence, Sequence::from(oracle), "{batch:?}"),
+            (Err(error), Err(first)) => {
+                assert_eq!(error, SequenceError::Interval(first), "{batch:?}");
+                assert_eq!(sequence, Sequence::from(timeline), "{batch:?}");
+            }
+            (got, expected) => panic!("{batch:?}: recorded {got:?}, expected {expected:?}"),
+        }
+    });
 }

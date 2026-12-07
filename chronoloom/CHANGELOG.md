@@ -2,6 +2,17 @@
 
 ## Added
 
+- A sequence records `Event`s alone, all or nothing:
+  `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
+  event's shape and dtype are checked first, then a timeline's intervals in
+  time order (by start, and at one start an interval not closed before one with
+  an end); nothing changes on any error. Points go in through one `Extend`, so
+  a batch of in-order points costs no sort. The refusal is a `SequenceError`:
+  `ShapeMismatch`, `DTypeMismatch { expected, found }`, or
+  `Interval(IntervalError)`, naming the first instant in time order that fails.
+- `TimeIntervalSequence::record_interval(start, end)`: `end` `None` opens a span
+  as `start_at`, an end for the span open since `start` closes it as `end_at`,
+  and any other end inserts the whole span as `insert`.
 - `Unit`, the unit the values of a sequence are in: `Seconds` or
   `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
   `Sequence` carries an optional one, `None` from every constructor, read with

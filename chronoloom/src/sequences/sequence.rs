@@ -240,12 +240,6 @@ impl Sequence {
         T::sequence_ref(self)
     }
 
-    /// The point sequence to record into, if this is one and its events carry
-    /// values of type `T`.
-    pub(crate) fn as_time_point_mut<T: PointValue>(&mut self) -> Option<&mut TimePointSequence<T>> {
-        T::sequence_mut(self)
-    }
-
     /// Recover the point sequence, or get `self` back unchanged when this is a
     /// timeline or its events do not carry values of type `T`.
     ///

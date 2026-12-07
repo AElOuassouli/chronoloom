@@ -2069,3 +2069,76 @@ fn equality_includes_the_unit_and_covers_same_does_not() {
     assert!(seconds.covers_same(&milliseconds));
     assert!(seconds.covers_same(&none));
 }
+
+#[test]
+fn record_interval_without_an_end_opens_a_span_as_start_at() {
+    let mut recorded = from_spans([(0, 5)]);
+    let mut started = recorded.clone();
+    recorded.record_interval(10, None).unwrap();
+    started.start_at(10).unwrap();
+    assert_eq!(recorded, started);
+    assert_eq!(recorded.open_start(), Some(10));
+
+    // Refused as `start_at` refuses it, and nothing changes.
+    let before = recorded.clone();
+    assert_eq!(
+        recorded.record_interval(12, None),
+        Err(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 12
+        })
+    );
+    assert_eq!(recorded, before);
+}
+
+#[test]
+fn record_interval_from_the_open_instant_closes_the_span_as_end_at() {
+    // Re-opened at 5: the open span starts at 0, and is closed from 5.
+    let mut recorded = from_spans([(0, 5)]);
+    recorded.start_at(5).unwrap();
+    let mut ended = recorded.clone();
+    recorded.record_interval(5, Some(8)).unwrap();
+    ended.end_at(8).unwrap();
+    assert_eq!(recorded, ended);
+    assert!(!recorded.is_open());
+    assert_eq!(bounds(&recorded), [(0, 8)]);
+
+    // An end at or before the open instant is refused as `end_at` refuses it.
+    let mut open = TimeIntervalSequence::new(ATTRIBUTE);
+    open.start_at(5).unwrap();
+    let before = open.clone();
+    assert_eq!(
+        open.record_interval(5, Some(5)),
+        Err(IntervalError::NoOpenSpan { end: 5 })
+    );
+    assert_eq!(open, before);
+}
+
+#[test]
+fn record_interval_otherwise_inserts_the_whole_span() {
+    let mut recorded = from_spans([(0, 5)]);
+    recorded.record_interval(3, Some(9)).unwrap();
+    assert_eq!(recorded, from_spans([(0, 9)]));
+
+    // An end not after the start is refused, and nothing changes.
+    for end in [9, 2] {
+        assert_eq!(
+            recorded.record_interval(9, Some(end)),
+            Err(IntervalError::EndNotAfterStart { start: 9, end })
+        );
+    }
+    assert_eq!(recorded, from_spans([(0, 9)]));
+
+    // While a span is open, a span from another instant is inserted, and
+    // refused as `insert` refuses it.
+    recorded.start_at(20).unwrap();
+    recorded.record_interval(12, Some(15)).unwrap();
+    assert_eq!(bounds(&recorded)[..2], [(0, 9), (12, 15)]);
+    assert_eq!(
+        recorded.record_interval(25, Some(30)),
+        Err(IntervalError::AfterOpenSpan {
+            open: 20,
+            start: 25
+        })
+    );
+}

@@ -17,7 +17,7 @@ mod slice;
 mod traits;
 mod transform;
 
-pub(crate) use self::input::{sort_inputs, TimelineInput};
+pub(crate) use self::input::{sort_intervals, Bounds};
 
 /// The spans during which one state was active, in canonical form.
 ///

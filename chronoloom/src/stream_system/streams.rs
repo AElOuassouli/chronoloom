@@ -5,13 +5,11 @@
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
-use crate::primitives::Timestamp;
-use crate::sequences::interval::{sort_inputs, TimelineInput};
-use crate::sequences::Extent;
-use crate::sequences::Sequence;
+use crate::primitives::{Event, Timestamp};
+use crate::sequences::{Extent, Prepared, Sequence, SequenceError};
 use crate::stream_system::{RecordError, StreamId};
 
-use super::update::Pending;
+use super::update::{timeline_intervals, Pending};
 use super::Update;
 
 /// The streams of a system, by id.
@@ -21,11 +19,11 @@ pub(crate) type Streams = BTreeMap<StreamId, Sequence>;
 ///
 /// Every push in the update is checked against its sequence before anything
 /// is recorded, so an update that fails leaves the streams exactly as they
-/// were. Each push of points then goes in through its sequence's `Extend`,
-/// which reorders only when the arrivals broke the time order, so an update of
-/// in-order events costs no sorting, and is cheaper than recording them one
-/// by one. The spans, starts and ends for one timeline, from every push to its
-/// id, are added together in time order (see [`Update`]).
+/// were. The events for one stream, from every push to its id, are then
+/// checked and recorded together through [`Sequence::check_batch`] and
+/// [`Sequence::apply`]: points go in through their sequence's `Extend`, which
+/// reorders only when the arrivals broke the time order, and the spans,
+/// starts and ends for one timeline in time order (see [`Update`]).
 ///
 /// # Errors
 ///
@@ -37,44 +35,51 @@ pub(crate) fn record_update(streams: &mut Streams, update: Update) -> Result<(),
         check(streams, id.as_str(), pending)?;
     }
 
-    let mut points = Vec::new();
-    let mut timelines: Vec<(StreamId, Vec<TimelineInput>)> = Vec::new();
+    let mut gathered: Vec<(StreamId, Vec<Event>, Vec<Timestamp>)> = Vec::new();
     for (id, pending) in update.chunks {
-        match pending {
-            Pending::Points(events) => points.push((id, events)),
-            Pending::Timeline(inputs) => {
-                match timelines.iter_mut().find(|(known, _)| *known == id) {
-                    Some((_, gathered)) => gathered.extend(inputs),
-                    None => timelines.push((id, inputs)),
-                }
+        let index = match gathered.iter().position(|(known, _, _)| *known == id) {
+            Some(index) => index,
+            None => {
+                gathered.push((id, Vec::new(), Vec::new()));
+                gathered.len() - 1
             }
+        };
+        let (_, events, ends) = &mut gathered[index];
+        match pending {
+            Pending::Events(more) => events.extend(more),
+            Pending::Ends(more) => ends.extend(more),
         }
     }
 
-    for (id, inputs) in &mut timelines {
-        sort_inputs(inputs);
-        streams
+    let mut prepared = Vec::with_capacity(gathered.len());
+    for (id, events, ends) in gathered {
+        let sequence = streams
             .get(id.as_str())
-            .and_then(Sequence::as_time_interval)
-            .expect("every push was checked against its sequence above")
-            .check_inputs(inputs)
-            .map_err(|error| RecordError::Timeline {
-                stream: id.as_str().to_owned(),
-                error,
-            })?;
+            .expect("every push was checked against its sequence above");
+        let ready = match sequence {
+            Sequence::Interval(timeline) => {
+                let intervals = events
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        Event::Interval { start, end } => Some((start, end)),
+                        Event::Point(_) => None,
+                    })
+                    .collect();
+                timeline_intervals(timeline, intervals, ends)
+                    .map(Prepared::Intervals)
+                    .map_err(SequenceError::Interval)
+            }
+            points => points.check_batch(events),
+        }
+        .map_err(|error| record_error(id.as_str(), error))?;
+        prepared.push((id, ready));
     }
 
-    for (id, events) in points {
-        let Some(sequence) = streams.get_mut(id.as_str()) else {
-            unreachable!("every push was checked against its sequence above");
-        };
-        events.record_into(sequence);
-    }
-    for (id, inputs) in timelines {
-        let Some(Sequence::Interval(timeline)) = streams.get_mut(id.as_str()) else {
-            unreachable!("every push was checked against its sequence above");
-        };
-        timeline.add_inputs(inputs);
+    for (id, ready) in prepared {
+        streams
+            .get_mut(id.as_str())
+            .expect("every push was checked against its sequence above")
+            .apply(ready);
     }
 
     Ok(())
@@ -117,22 +122,35 @@ pub(super) fn slice(streams: &Streams, bounds: (Bound<Timestamp>, Bound<Timestam
 fn check(streams: &Streams, id: &str, pending: &Pending) -> Result<(), RecordError> {
     let stream = streams.get(id).ok_or_else(|| unknown(id))?;
 
-    match (stream.dtype(), pending) {
-        (Some(expected), Pending::Points(events)) => {
-            if events.fits(stream) {
-                Ok(())
-            } else {
-                Err(RecordError::ValueTypeMismatch {
-                    stream: id.to_owned(),
-                    expected,
-                    found: events.dtype(),
-                })
-            }
+    let fits = |event: &Event| match (stream.dtype(), event) {
+        (Some(expected), Event::Point(point)) if point.value().dtype() != expected => {
+            Err(SequenceError::DTypeMismatch {
+                expected,
+                found: point.value().dtype(),
+            })
         }
-        (None, Pending::Timeline(_)) => Ok(()),
-        _ => Err(RecordError::ShapeMismatch {
-            stream: id.to_owned(),
-        }),
+        (Some(_), Event::Point(_)) | (None, Event::Interval { .. }) => Ok(()),
+        _ => Err(SequenceError::ShapeMismatch),
+    };
+    match pending {
+        Pending::Events(events) => events.iter().try_for_each(fits),
+        Pending::Ends(_) if stream.dtype().is_none() => Ok(()),
+        Pending::Ends(_) => Err(SequenceError::ShapeMismatch),
+    }
+    .map_err(|error| record_error(id, error))
+}
+
+/// `error`, met recording into the stream `id`, as a [`RecordError`].
+fn record_error(id: &str, error: SequenceError) -> RecordError {
+    let stream = id.to_owned();
+    match error {
+        SequenceError::ShapeMismatch => RecordError::ShapeMismatch { stream },
+        SequenceError::DTypeMismatch { expected, found } => RecordError::ValueTypeMismatch {
+            stream,
+            expected,
+            found,
+        },
+        SequenceError::Interval(error) => RecordError::Timeline { stream, error },
     }
 }
 

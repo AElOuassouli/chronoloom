@@ -4,9 +4,8 @@
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
 //! derive timelines from events over a recording held whole. This page names
-//! the types; the README and the
-//! [guide](https://aelouassouli.github.io/chronoloom/guide/) on the
-//! [project site](https://aelouassouli.github.io/chronoloom/) walk through
+//! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
+//! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! examples, and the site states the model.
 //!
 //! The library is three layers, each usable alone and each built on the one
@@ -202,6 +201,33 @@ struct GuideOpenSpans;
 #[cfg(doctest)]
 #[doc = include_str!("../guide/recording-events.md")]
 struct GuideRecordingEvents;
+
+/// Runs the examples of the guide's chapter on stream systems.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/stream-systems.md")]
+struct GuideStreamSystems;
+
+/// Runs the examples of the guide's chapter on processors.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/processors.md")]
+struct GuideProcessors;
+
+/// Runs the examples of the guide's chapter on cleaning a stream.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/cleaning-a-stream.md")]
+struct GuideCleaningAStream;
+
+/// Compiles the guide's chapter on saving and loading. Its examples need the
+/// `serde` feature, so they are ignored here and run as doctests of the
+/// `serialisation` module.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/saving-and-loading.md")]
+struct GuideSavingAndLoading;
+
+/// Checks the guide's chapter on what is not here yet, which has no examples.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/not-here-yet.md")]
+struct GuideNotHereYet;
 
 mod operator;
 pub mod primitives;

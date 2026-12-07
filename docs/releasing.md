@@ -65,7 +65,8 @@ tag.
 
 The first deploy needs a `chronoloom` release whose tag holds `site/` (with its
 uv project and `site/build.py`) and `examples/overview.rs`. Until then, the
-README keeps serving as the site.
+guide is read in `chronoloom/guide/` in the repository, and the README's links
+to the site do not resolve yet.
 
 The repository must deploy Pages from GitHub Actions, a one-time setting:
 Settings → Pages → Source: GitHub Actions.

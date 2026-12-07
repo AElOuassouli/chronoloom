@@ -1897,7 +1897,7 @@ fn the_schema_accepts_every_pattern_type_and_output_kind() {
     ));
 }
 
-// ------------------------------------------------------------- the README
+// -------------------------------------------------------------- the guide
 
 /// The lines of the first code block after `heading`, without the fences.
 fn first_block(lines: impl Iterator<Item = String>, heading: &str, fence: &str) -> Vec<String> {
@@ -1910,14 +1910,16 @@ fn first_block(lines: impl Iterator<Item = String>, heading: &str, fence: &str) 
 }
 
 #[test]
-fn the_readme_example_is_the_doctest_of_the_serialisation_module() {
-    let readme = include_str!("../README.md").lines().map(str::to_owned);
+fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
+    let guide = include_str!("../guide/saving-and-loading.md")
+        .lines()
+        .map(str::to_owned);
     let module = include_str!("../src/serialisation/mod.rs")
         .lines()
         .map(|line| line.strip_prefix("//!").unwrap_or(line))
         .map(|line| line.strip_prefix(' ').unwrap_or(line).to_owned());
 
-    let documented = first_block(readme, "## Saving and loading", "```rust,ignore");
+    let documented = first_block(guide, "# Saving and loading", "```rust,ignore");
     let tested = first_block(
         module,
         "Saving and loading: the `serde` form of sequences, systems and processors,",

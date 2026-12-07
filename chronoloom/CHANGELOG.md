@@ -227,8 +227,12 @@
 - The project site, <https://aelouassouli.github.io/chronoloom/>, as the
   crate's homepage.
 - A guide on the project site, its chapters in `guide/` and their examples
-  run as doctests. It holds the README's sections from the introduction to
-  recording events, which the README no longer has.
+  run as doctests.
+
+## Changed
+
+- The README's narrative moved to a guide on the project site; the README is
+  now a short introduction.
 
 ## Removed
 

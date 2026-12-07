@@ -9,7 +9,7 @@ documented and released the same way, by people and by coding agents.
 | --- | --- | --- |
 | Overview | [README.md](../README.md) | What the repository is, its two libraries, how to start |
 | Repository procedure | [docs/](.) | These conventions, [releasing](releasing.md) |
-| Library | `<library>/README.md`, `<library>/CHANGELOG.md` | What the library does, its invariants, its own changes |
+| Library | `<library>/README.md`, `<library>/CHANGELOG.md`, and for `chronoloom` its guide in `chronoloom/guide/`, published on the site | What the library does, its invariants, its own changes |
 | Site | [site/](../site) | A home page, the model, the guide and the API references; deployed from the newest `chronoloom` release |
 | Agent configuration (private) | `CLAUDE.md`, `.claude/`, `<library>/CLAUDE.md` | Workflow rules, per-technology conventions |
 
@@ -18,7 +18,10 @@ A fact lives in one place; the others link to it.
 The library READMEs are also the pages published on
 [crates.io](https://crates.io/crates/chronoloom) and
 [PyPI](https://pypi.org/project/chronoloompy/), so they are written for users of
-the library. Repository procedure goes in `docs/`, not in them.
+the library. Repository procedure goes in `docs/`, not in them. The README of
+`chronoloom` is short: what the library is, one example, and absolute links to
+the guide, the model and the API reference (crates.io resolves no relative
+link).
 
 Agent configuration is gitignored: it may point to these documents, but nothing
 tracked depends on it.
@@ -47,8 +50,8 @@ reaches `chronoloompy` only after a release; see
 
 Each library has its own `CHANGELOG.md`. A change goes in the changelog of the
 library it touches (both, if it spans both), under a `# Unreleased` heading at
-the top of the file, in `## Added`, `## Fixed` or `## Removed` subsections
-(only those that apply):
+the top of the file, in `## Added`, `## Changed`, `## Fixed` or `## Removed`
+subsections, in that order (only those that apply):
 
 ```markdown
 # Unreleased

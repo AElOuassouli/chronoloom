@@ -27,9 +27,11 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 The guide follows the layers: [primitives](primitives.md);
 [sequences](sequences.md), [moving a timeline in time](moving-in-time.md),
 [what was observed](what-was-observed.md), [open spans](open-spans.md) and
-[recording events](recording-events.md); stream systems and their modes; then
-the processors evaluated over a system, cleaning a stream, and saving and
-loading.
+[recording events](recording-events.md); [stream systems](stream-systems.md)
+and their modes; then the [processors](processors.md) evaluated over a system,
+[cleaning a stream](cleaning-a-stream.md), and
+[saving and loading](saving-and-loading.md). What the library does not do yet
+is in [not here yet](not-here-yet.md).
 
 The [project site](https://aelouassouli.github.io/chronoloom/) states the
 model in short definitions (time, events, timelines, the observed extent and

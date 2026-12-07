@@ -220,6 +220,9 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
+- A runnable `overview` example (`cargo run --example overview`): a system
+  of two point sequences and two timelines recorded in one batch, then
+  `running ∩ ¬door_open` read as active, inactive and unknown.
 
 ## Removed
 

@@ -58,6 +58,9 @@ test-rust: ## Run both crates' Rust tests
 	cargo test --manifest-path $(CORE_MANIFEST)
 	cargo test --manifest-path $(EXT_MANIFEST)
 
+site: ## Build the project site into site/_build
+	python3 site/build.py
+
 # Releases deliberately do NOT use for_each. The two libraries are versioned and
 # tagged independently, and a tag releases exactly one of them, so every target
 # here names its library. Each bumps the version, dates the changelog's
@@ -84,4 +87,4 @@ chronoloompy-release-major: ## Release chronoloompy: bump major, commit and tag
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
 
-.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help
+.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust site chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help

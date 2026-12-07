@@ -50,24 +50,35 @@
 <section id="model">
   <h2>Model</h2>
   <ol class="definitions">
-    <li><strong>Time.</strong> $T = \mathbb{Z}$: instants are integer ticks, in a unit the caller chooses; the
-    library only compares and subtracts them.</li>
+    <li><strong>Time.</strong> $T = \mathbb{Z}$ (64-bit: a shift past that range is an error): instants are
+    integer ticks, in a unit the caller chooses; the library compares, shifts and subtracts them.</li>
     <li><strong>Point event.</strong> $(t, v)$ with $t \in T$ and $v \in V_\tau$, for a dtype
     $\tau \in \{\text{bool}, \text{integer}, \text{float}, \text{text}\}$.</li>
     <li><strong>Interval.</strong> $[s, e) = \{t \in T : s \le t &lt; e\}$ with $s &lt; e$: half-open, so
-    $[0, 5)$ and $[5, 9)$ share no instant. An interval not closed yet is $[s, \infty)$: started, its end
-    unknown.</li>
+    $[0, 5)$ and $[5, 9)$ share no instant. An interval opened at $s$ and not closed yet has no known end: it is
+    active from $s$ over the maximal interval of the observed extent $O$ (definition 6, which says how the
+    opening cuts $O$) that holds $s$, and unknown after it.</li>
     <li><strong>Point sequence.</strong> A label $\ell$, an optional unit for its values, a dtype $\tau$, and
     point events of dtype $\tau$ ordered by $t$; events at one instant keep their arrival order.</li>
     <li><strong>Timeline.</strong> One state over time: the set $A \subseteq T$ of instants where it is active,
     stored as disjoint, non-touching intervals — touching or overlapping intervals merge.</li>
-    <li><strong>Observed extent.</strong> $O \subseteq T$, the instants a sequence was observed over. At $t$ a
-    timeline is <em>active</em> if $t \in A$, <em>inactive</em> if $t \in O \setminus A$, and <em>unknown</em>
-    if $t \notin O$.</li>
+    <li><strong>Observed extent.</strong> $O \subseteq T$, the instants a sequence was observed over, with
+    $A \subseteq O$; $O$ is all of $T$ unless set, and recorded events extend it. Opening an interval at $s$
+    cuts $O$ after the maximal interval of $O$ that holds $s$, since the interval may have ended in a later
+    gap; $O = T$ makes no claim about the future and is cut after $s$, so the open interval is known at $s$
+    only. At $t$ a timeline is <em>active</em> if $t \in A$, <em>inactive</em> if $t \in O \setminus A$, and
+    <em>unknown</em> if $t \notin O$: every instant is in exactly one of the three states.</li>
     <li><strong>Algebra.</strong> Union, intersection, difference, symmetric difference and complement
     $\neg A = O \setminus A$, evaluated in three-valued (Kleene) logic: a union is active wherever either operand
-    is known active. The transform $A[\alpha, \beta]$ maps every interval $[s, e)$ to
-    $[s + \alpha, e + \beta)$, then merges or drops what that makes touch or vanish.</li>
+    is known active. The transform $A[\alpha, \beta]$ maps every maximal interval $[s, e)$ of $A$ to
+    $[s + \alpha, e + \beta)$, then merges or drops what that makes touch or vanish. With the window
+    $W_t = \{u \in T : t - \max(\alpha, \beta) \le u \le t - \min(\alpha, \beta)\}$, closed at both ends,
+    widening ($\alpha \le \beta$) is active at $t$ where $A$ is active somewhere in $W_t$, and known
+    where $W_t$ holds an active instant or lies wholly inside $O$; narrowing ($\alpha &gt; \beta$) is active
+    where $A$ is active throughout $W_t$, and known where $W_t$ is wholly active or holds a known-inactive
+    instant. These are dilation and erosion, the bounded <em>once</em> and <em>historically</em> of metric
+    temporal logic, in strong Kleene logic, which here agrees with every completion of the unknown
+    instants.</li>
     <li><strong>Stream system.</strong> A finite map from labels to sequences, each label unique; its sequences
     may differ in shape (points or timeline), dtype and unit. A batch of events across sequences is recorded all
     or nothing.</li>

@@ -10,7 +10,7 @@ documented and released the same way, by people and by coding agents.
 | Overview | [README.md](../README.md) | What the repository is, its two libraries, how to start |
 | Repository procedure | [docs/](.) | These conventions, [releasing](releasing.md) |
 | Library | `<library>/README.md`, `<library>/CHANGELOG.md` | What the library does, its invariants, its own changes |
-| Site | [site/](../site) | What the project is for, its model, the API references; deployed from the newest `chronoloom` release |
+| Site | [site/](../site) | A home page, the model, the guide and the API references; deployed from the newest `chronoloom` release |
 | Agent configuration (private) | `CLAUDE.md`, `.claude/`, `<library>/CLAUDE.md` | Workflow rules, per-technology conventions |
 
 A fact lives in one place; the others link to it.
@@ -73,7 +73,7 @@ The root [makefile](../makefile) fans out to both libraries:
 | `make lint` | Lints and type-checks both libraries |
 | `make test` | Tests both libraries |
 | `make clean` | Removes build artifacts and caches |
-| `make site` | Builds the project site, with the `chronoloom` rustdoc, into `site/_build` |
+| `make site` | Builds the project site with Zensical, with the guide and the `chronoloom` rustdoc, into `site/_build`; needs uv |
 | `make fmt-rust`, `lint-rust`, `test-rust` | Rust-only slices, used by the git hooks |
 | `make <library>-release-fix\|minor\|major` | Cuts a release; see [releasing](releasing.md) |
 

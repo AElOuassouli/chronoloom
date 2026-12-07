@@ -54,15 +54,18 @@ published crate version is permanent and cannot be reused.
 
 After a successful `chronoloom` release, the
 [`pages`](../.github/workflows/pages.yml) workflow builds the project site from
-the new tag (`make site`: the page, the overview example and the rustdoc) and
-deploys it to GitHub Pages. A fix to the page alone does not need a release:
-run `pages` by hand with `ref` set to the branch or commit holding the fix;
-`site/` then comes from that ref, the example and the rustdoc from the newest
-`chronoloom-v*` tag, so the page must not describe API newer than that tag.
+the new tag and deploys it to GitHub Pages. It runs `site/build.py` through uv
+(`uv run --project site python site/build.py`, what `make site` runs): the
+Zensical pages of `site/`, the guide from `chronoloom/guide/`, the overview
+example and the rustdoc. A fix to the pages alone does not need a release: run
+`pages` by hand with `ref` set to the branch or commit holding the fix; `site/`
+then comes from that ref, the guide, the example and the rustdoc from the
+newest `chronoloom-v*` tag, so the pages must not describe API newer than that
+tag.
 
-The first deploy needs a `chronoloom` release whose tag holds `site/`,
-`make site` and `examples/overview.rs`. Until then, the README keeps serving
-as the site.
+The first deploy needs a `chronoloom` release whose tag holds `site/` (with its
+uv project and `site/build.py`) and `examples/overview.rs`. Until then, the
+README keeps serving as the site.
 
 The repository must deploy Pages from GitHub Actions, a one-time setting:
 Settings → Pages → Source: GitHub Actions.

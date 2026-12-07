@@ -122,6 +122,9 @@ venv.bak/
 
 # Project site build
 site/_build/
+site/docs/guide/
+site/.venv/
+site/zensical.generated.toml
 
 # mypy
 .mypy_cache/

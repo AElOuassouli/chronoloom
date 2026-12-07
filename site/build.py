@@ -1,14 +1,18 @@
 """Build the project site into site/_build.
 
-The page is site/index.html with two markers filled in: the overview example,
-HTML-escaped, and the version of the chronoloom crate. The chronoloom API
-documentation built by rustdoc goes under rust/. Run from the repository root:
+The site is a Zensical project, site/zensical.toml with its pages in site/docs.
+The build copies the chapters of chronoloom/guide into site/docs/guide, without
+the lines rustdoc hides, passes the version of the chronoloom crate to the
+templates as extra.version, runs Zensical, then puts the chronoloom API
+documentation built by rustdoc under rust/. Run from the repository root, in
+the uv project of site/:
 
-    python3 site/build.py
+    uv run --project site python site/build.py
 """
 
-import html
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,12 +22,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 BUILD = SITE / "_build"
+CONFIGURATION = SITE / "zensical.toml"
+# The tracked configuration with extra.version added; removed after the build.
+GENERATED_CONFIGURATION = SITE / "zensical.generated.toml"
+GUIDE_SOURCE = ROOT / "chronoloom" / "guide"
+GUIDE = SITE / "docs" / "guide"
 MANIFEST = ROOT / "chronoloom" / "Cargo.toml"
-EXAMPLE = "chronoloom/examples/overview.rs"
-EXAMPLE_MARKER = f"<!-- example: {EXAMPLE} -->"
-VERSION_MARKER = "<!-- version -->"
-# Copied as they are when present, besides index.html.
-ASSETS = ("style.css", "chronoloom.svg")
+
+# The opening or closing line of a fenced code block: its indentation, its
+# fence (three or more backticks or tildes) and its info string.
+FENCE = re.compile(r"^(?P<indent>\s*)(?P<fence>`{3,}|~{3,})\s*(?P<info>.*?)\s*$")
 
 REDIRECT = """<!DOCTYPE html>
 <html lang="en">
@@ -52,28 +60,104 @@ def crate_version() -> str:
     return version
 
 
-def fill(page: str, marker: str, content: str) -> str:
-    """Replace every `marker` in `page` with `content`.
+def is_rust(info: str) -> bool:
+    """Whether a fence's info string marks Rust: `rust`, or `rust,` and options."""
+    language = info.split(maxsplit=1)[0] if info else ""
+    return language == "rust" or language.startswith("rust,")
 
-    Raises:
-        BuildError: `page` holds no `marker`.
+
+def is_hidden(line: str) -> bool:
+    """Whether rustdoc hides this line of a Rust block: `#` alone or `# ` first.
+
+    `#[` and `#!` start attributes, which rustdoc shows.
     """
-    if marker not in page:
-        raise BuildError(f"site/index.html has no marker {marker}")
-    return page.replace(marker, content)
+    content = line.strip()
+    return content == "#" or content.startswith("# ")
 
 
-def write_page() -> None:
-    """Write index.html with its markers filled in, and the assets beside it."""
-    page = (SITE / "index.html").read_text(encoding="utf-8")
-    example = (ROOT / EXAMPLE).read_text(encoding="utf-8")
-    code = f'<pre><code class="language-rust">{html.escape(example)}</code></pre>'
-    page = fill(page, EXAMPLE_MARKER, code)
-    page = fill(page, VERSION_MARKER, html.escape(crate_version()))
-    (BUILD / "index.html").write_text(page, encoding="utf-8")
-    for asset in ASSETS:
-        if (SITE / asset).is_file():
-            shutil.copy2(SITE / asset, BUILD / asset)
+def strip_hidden_lines(text: str) -> str:
+    """`text` with the hidden lines of its Rust blocks dropped.
+
+    Every Rust block's opening fence is written as `rust`, without the options
+    rustdoc reads (`ignore`, `no_run`...), which the site does not know.
+    """
+    lines = []
+    # The fence of the open block, and whether that block is Rust.
+    opening: str | None = None
+    rust = False
+    for line in text.splitlines(keepends=True):
+        match = FENCE.match(line)
+        if opening is None:
+            if match is not None:
+                opening = match["fence"]
+                rust = is_rust(match["info"])
+                if rust:
+                    ending = line[len(line.rstrip("\r\n")) :]
+                    lines.append(f"{match['indent']}{opening}rust{ending}")
+                    continue
+        elif (
+            match is not None
+            and not match["info"]
+            and match["fence"][0] == opening[0]
+            and len(match["fence"]) >= len(opening)
+        ):
+            opening = None
+            rust = False
+        elif rust and is_hidden(line):
+            continue
+        lines.append(line)
+    return "".join(lines)
+
+
+def prepare_guide() -> None:
+    """Copy the guide's chapters into site/docs/guide, hidden lines dropped.
+
+    The folder is generated: cleared first. A missing or empty
+    chronoloom/guide gives an empty guide, not an error.
+    """
+    if GUIDE.exists():
+        shutil.rmtree(GUIDE)
+    chapters = sorted(GUIDE_SOURCE.glob("*.md")) if GUIDE_SOURCE.is_dir() else []
+    if not chapters:
+        return
+    GUIDE.mkdir(parents=True)
+    for chapter in chapters:
+        text = chapter.read_text(encoding="utf-8")
+        (GUIDE / chapter.name).write_text(strip_hidden_lines(text), encoding="utf-8")
+
+
+def write_configuration() -> None:
+    """Write the tracked configuration with the crate version as extra.version."""
+    text = CONFIGURATION.read_text(encoding="utf-8")
+    if "extra" in tomllib.loads(text).get("project", {}):
+        message = f"{CONFIGURATION} sets [project.extra], which the build writes"
+        raise BuildError(message)
+    # A JSON string is a valid TOML basic string.
+    version = json.dumps(crate_version())
+    generated = f"{text.rstrip()}\n\n[project.extra]\nversion = {version}\n"
+    GENERATED_CONFIGURATION.write_text(generated, encoding="utf-8")
+
+
+def write_pages() -> None:
+    """Build the site with Zensical, which writes site/_build."""
+    zensical = shutil.which("zensical")
+    if zensical is None:
+        message = "zensical is not installed or not on the PATH: run through uv"
+        raise BuildError(message)
+    try:
+        # Every argument is fixed here or found by shutil.which: none comes
+        # from input, which is what S603 guards against.
+        subprocess.run(
+            [zensical, "build", "--config-file", str(GENERATED_CONFIGURATION)],
+            check=True,
+            # Where the snippet paths of zensical.toml start.
+            cwd=SITE,
+        )
+    except subprocess.CalledProcessError as error:
+        status = error.returncode
+        raise BuildError(f"zensical build failed with exit status {status}") from error
+    if not (BUILD / "index.html").is_file():
+        raise BuildError(f"zensical build wrote no index.html in {BUILD}")
 
 
 def write_api_docs() -> None:
@@ -110,8 +194,13 @@ def main() -> int:
     try:
         if BUILD.exists():
             shutil.rmtree(BUILD)
-        BUILD.mkdir(parents=True)
-        write_page()
+        prepare_guide()
+        write_configuration()
+        try:
+            write_pages()
+        finally:
+            GENERATED_CONFIGURATION.unlink(missing_ok=True)
+        # After Zensical, which may clear site/_build before it writes.
         write_api_docs()
     except (BuildError, OSError, tomllib.TOMLDecodeError) as error:
         print(f"site build failed: {error}", file=sys.stderr)

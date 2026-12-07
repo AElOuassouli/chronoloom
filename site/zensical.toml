@@ -1,0 +1,55 @@
+# The project site. site/build.py builds it: it adds the guide and the crate
+# version, runs Zensical, then puts the rustdoc of chronoloom under rust/.
+[project]
+site_name = "chronoloom"
+site_description = "chronoloom: a Rust-based data stream processing library, with a Python API."
+docs_dir = "docs"
+site_dir = "_build"
+repo_url = "https://github.com/AElOuassouli/chronoloom"
+repo_name = "AElOuassouli/chronoloom"
+extra_css = ["assets/palette.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Model" = "model.md" },
+  { "Rust API" = "rust/chronoloom/index.html" },
+  { "Python" = "https://pypi.org/project/chronoloompy/" },
+]
+
+[project.theme]
+custom_dir = "overrides"
+logo = "assets/chronoloom.svg"
+favicon = "assets/chronoloom.svg"
+language = "en"
+features = [
+  "content.code.copy",
+  "navigation.tabs",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+pymdownx.arithmatex.generic = true
+pymdownx.highlight = {}
+# Relative to site/, where site/build.py runs Zensical: paths start at the
+# repository root, such as chronoloom/examples/overview.rs.
+pymdownx.snippets.base_path = [".."]
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true

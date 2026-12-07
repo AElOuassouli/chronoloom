@@ -58,8 +58,8 @@ test-rust: ## Run both crates' Rust tests
 	cargo test --manifest-path $(CORE_MANIFEST)
 	cargo test --manifest-path $(EXT_MANIFEST)
 
-site: ## Build the project site into site/_build
-	python3 site/build.py
+site: ## Build the project site into site/_build with Zensical (needs uv)
+	uv run --project site python site/build.py
 
 # Releases deliberately do NOT use for_each. The two libraries are versioned and
 # tagged independently, and a tag releases exactly one of them, so every target

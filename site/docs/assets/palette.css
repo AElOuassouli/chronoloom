@@ -1,0 +1,13 @@
+/* The chronoloom colours: amber for links and accents, slate for the header. */
+:root > * {
+  --md-primary-fg-color: #3c4a63;
+  --md-primary-fg-color--light: #56647e;
+  --md-primary-fg-color--dark: #2a3446;
+  --md-accent-fg-color: #b07424;
+  --md-typeset-a-color: #b07424;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #e0a85a;
+  --md-typeset-a-color: #e0a85a;
+}

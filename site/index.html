@@ -56,8 +56,8 @@
     $\tau \in \{\text{bool}, \text{integer}, \text{float}, \text{text}\}$.</li>
     <li><strong>Interval.</strong> $[s, e) = \{t \in T : s \le t &lt; e\}$ with $s &lt; e$: half-open, so
     $[0, 5)$ and $[5, 9)$ share no instant. An interval opened at $s$ and not closed yet has no known end: it is
-    active from $s$ over the maximal interval of the observed extent $O$ (definition 6, which says how the
-    opening cuts $O$) that holds $s$, and unknown after it.</li>
+    active from $s$ over the maximal interval holding $s$ of the observed extent $O$ once opening has cut it
+    (definition 6 describes the cut), and unknown after it.</li>
     <li><strong>Point sequence.</strong> A label $\ell$, an optional unit for its values, a dtype $\tau$, and
     point events of dtype $\tau$ ordered by $t$; events at one instant keep their arrival order.</li>
     <li><strong>Timeline.</strong> One state over time: the set $A \subseteq T$ of instants where it is active,
@@ -76,9 +76,9 @@
     widening ($\alpha \le \beta$) is active at $t$ where $A$ is active somewhere in $W_t$, and known
     where $W_t$ holds an active instant or lies wholly inside $O$; narrowing ($\alpha &gt; \beta$) is active
     where $A$ is active throughout $W_t$, and known where $W_t$ is wholly active or holds a known-inactive
-    instant. These are dilation and erosion, the bounded <em>once</em> and <em>historically</em> of metric
-    temporal logic, in strong Kleene logic, which here agrees with every completion of the unknown
-    instants.</li>
+    instant. These are dilation and erosion and, for non-negative shifts, the bounded <em>once</em> and
+    <em>historically</em> of metric temporal logic, in strong Kleene logic, which here agrees with every
+    completion of the unknown instants.</li>
     <li><strong>Stream system.</strong> A finite map from labels to sequences, each label unique; its sequences
     may differ in shape (points or timeline), dtype and unit. A batch of events across sequences is recorded all
     or nothing.</li>

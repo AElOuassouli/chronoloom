@@ -64,7 +64,8 @@ binding only converts values and guards the memory NumPy reads.
 
 The [project site](https://aelouassouli.github.io/chronoloom/) defines that
 model in short (time, events, timelines, the observed extent and the
-three-valued algebra); its definitions hold for the Python classes too.
+three-valued algebra); its definitions 1 to 3 and 5 to 7 hold for the Python
+classes too.
 
 ## Development
 

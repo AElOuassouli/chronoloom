@@ -160,10 +160,11 @@ inclusive — an event landing exactly on the instant is the answer.
 
 Every sequence carries a `label`, the first argument of its constructors: a
 plain string that says what it records and is its identity. `set_label`
-replaces it. A sequence may also name the `Unit` its values are in, `Seconds`
-or `Milliseconds`: it has none at first, and `unit` and `set_unit` read and
-replace it. A unit is a statement about the data: nothing converts between
-units.
+replaces it. A sequence may also name a `Unit`, `Seconds` or `Milliseconds`:
+the unit its values are in for a point sequence, a statement the caller
+attaches for a timeline, which holds no values. It has none at first, and
+`unit` and `set_unit` read and replace it. A unit is a statement about the
+data, never the unit of the instants: nothing converts between units.
 
 `TimeIntervalSequence` is the other shape: **one state over time**, as the spans
 during which it was active. Every span means the same thing, so there is no

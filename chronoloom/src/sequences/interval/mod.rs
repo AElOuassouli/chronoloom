@@ -180,10 +180,12 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// asks only the second half.
 ///
 /// A timeline may also name a [`Unit`], with [`set_unit`], as every sequence
-/// may: a unit is that of values, never of the instants, which `chronoloom`
-/// does not interpret. A new timeline has none. The set operations keep the unit when both operands have the same
-/// one, and give none otherwise; every other operation keeps it. Equality
-/// includes it, and [`covers_same`] does not.
+/// may. A timeline holds no values, so its unit is a statement the caller
+/// attaches, which `chronoloom` keeps, compares and carries through the set
+/// operations without interpreting it; it is never the unit of the instants.
+/// A new timeline has none. The set operations keep the unit when both
+/// operands have the same one, and give none otherwise; every other operation
+/// keeps it. Equality includes it, and [`covers_same`] does not.
 ///
 /// # What was observed
 ///

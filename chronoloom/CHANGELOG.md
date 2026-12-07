@@ -35,13 +35,14 @@
   when its label holds a space outside parentheses and square brackets, or
   when its brackets are unbalanced; a transformed complement is written
   `(¬A)[1, 2]`, and transforms are not folded: `A[1, 2][3, 4]`.
-- `Unit`, the unit the values of a sequence are in: `Seconds` or
-  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
-  `Sequence` carries an optional one, `None` from every constructor, read with
-  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
-  both operands have the same one, and give none otherwise; every other
-  operation keeps it. Equality includes it; `covers_same` does not. Nothing
-  converts between units.
+- `Unit`, the unit a sequence names: `Seconds` or `Milliseconds`, the unit
+  of the values of a point sequence and a statement the caller attaches to a
+  timeline, never the unit of the instants. Every `TimePointSequence`,
+  `TimeIntervalSequence` and `Sequence` carries an optional one, `None` from
+  every constructor, read with `unit()` and replaced with `set_unit(unit)`.
+  The set operations keep it when both operands have the same one, and give
+  none otherwise; every other operation keeps it. Equality includes it;
+  `covers_same` does not. Nothing converts between units.
 - A sequence records `Event`s alone, all or nothing:
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in

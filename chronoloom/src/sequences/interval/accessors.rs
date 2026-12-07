@@ -29,8 +29,10 @@ impl TimeIntervalSequence {
         self.label = label.into();
     }
 
-    /// The unit the timeline names, `None` when it does not say. As for every
-    /// sequence, it is the unit of values, never of the instants.
+    /// The unit the timeline names, `None` when it does not say. A timeline
+    /// holds no values: its unit is a statement the caller attaches, which the
+    /// crate keeps, compares and carries through the set operations without
+    /// interpreting it. It is never the unit of the instants.
     #[must_use]
     pub const fn unit(&self) -> Option<Unit> {
         self.unit

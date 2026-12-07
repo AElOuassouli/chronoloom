@@ -1,7 +1,8 @@
 //! A room: two point sequences and two timelines recorded in one batch, then
 //! the instants the room ran with its door shut.
 //!
-//! The figure on the project site (site/index.html) draws these values: change both together.
+//! The home page of the project site shows the lines between the `home` snippet markers, and its figure
+//! (site/overrides/home.html) draws these values: change them together.
 
 use std::collections::BTreeMap;
 
@@ -30,6 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     room.insert_stream(TimeIntervalSequence::new("running"))?;
     room.insert_stream(TimeIntervalSequence::new("door_open").with_observed(watched))?;
 
+    // --8<-- [start:home]
     let temperatures = vec![point(0, 20.0), point(5, 22.0), point(10, 21.0)];
     let log = vec![point(4, "door opened"), point(14, "door opened")];
     let running = vec![interval(2, Some(10)), interval(12, Some(24))];
@@ -52,6 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(TimeIntervalEvent::bounds)
         .collect();
     assert_eq!(spans, [(2, 4), (6, 10), (12, 14)]);
+    // --8<-- [end:home]
     // Active at 3, inactive at 5 (the door is open), unknown at 22 (the door is not watched).
     assert!(shut_and_running.contains(3) && shut_and_running.is_observed(3));
     assert!(!shut_and_running.contains(5) && shut_and_running.is_observed(5));

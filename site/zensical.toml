@@ -7,7 +7,7 @@ docs_dir = "docs"
 site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"
 repo_name = "AElOuassouli/chronoloom"
-extra_css = ["assets/palette.css"]
+extra_css = ["assets/palette.css", "assets/home.css"]
 nav = [
   { "Home" = "index.md" },
   { "Model" = "model.md" },
@@ -51,5 +51,9 @@ pymdownx.highlight = {}
 # Relative to site/, where site/build.py runs Zensical: paths start at the
 # repository root, such as chronoloom/examples/overview.rs.
 pymdownx.snippets.base_path = [".."]
+# The build fails when a snippet file is missing; a section (path:name) keeps
+# its lines without their common indentation.
+pymdownx.snippets.check_paths = true
+pymdownx.snippets.dedent_subsections = true
 pymdownx.superfences = {}
 pymdownx.tabbed.alternate_style = true

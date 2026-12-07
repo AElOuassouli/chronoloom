@@ -225,8 +225,8 @@
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
-  crate's homepage: the guide, the model in short definitions, and the API
-  reference of the latest release. The guide's chapters are in `guide/`, and
+  crate's homepage: the guide, the model in short definitions, and links to
+  the API reference of the latest release, on docs.rs. The guide's chapters are in `guide/`, and
   their examples run as doctests.
 
 ## Changed

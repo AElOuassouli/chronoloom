@@ -1,14 +1,15 @@
 # Builds the project site (site/, a Zensical project, with the chronoloom
-# guide and API documentation from rustdoc) and deploys it to GitHub Pages.
+# guide) and deploys it to GitHub Pages. The API references are links, to
+# docs.rs and PyPI, not built here.
 #
 #   chronoloom-v0.4.0  ->  cd-chronoloom succeeds  ->  this workflow  ->  Pages
 #
 # The site always describes the newest chronoloom release: the pages, the
-# guide, the overview example and the rustdoc are all built from the newest
-# chronoloom-v* tag, never from main, so the site never documents an API that
-# crates.io does not have yet. A page fix that should not wait for a release is
-# published by running this workflow by hand with `ref`: site/ then comes from
-# that ref, while the guide, the example and the rustdoc stay at the tag. The
+# guide, the overview example and the crate version are all taken from the
+# newest chronoloom-v* tag, never from main, so the site never documents an API
+# that crates.io does not have yet. A page fix that should not wait for a
+# release is published by running this workflow by hand with `ref`: site/ then
+# comes from that ref, while the guide and the example stay at the tag. The
 # build runs site/build.py through uv, in the uv project of site/, so it does
 # not depend on the tag's makefile.
 name: pages
@@ -32,9 +33,6 @@ concurrency:
 
 permissions:
   contents: read
-
-env:
-  CARGO_TERM_COLOR: always
 
 jobs:
   build:
@@ -79,13 +77,8 @@ jobs:
             git checkout "$commit" -- site
           fi
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: chronoloom
-
       - uses: astral-sh/setup-uv@v10
 
-      # The toolchain follows rust-toolchain.toml, installed on first use.
       - name: Build the site
         run: uv run --locked --project site python site/build.py
 

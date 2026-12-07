@@ -198,6 +198,31 @@ body:has(.home) {
   color: var(--home-text);
 }
 
+/* A card with a second link (a changelog) under its main one: links cannot nest. */
+
+.home .home-card--links:hover,
+.home .home-card--links:focus-within {
+  border-color: var(--home-accent);
+}
+
+.home .home-card-main {
+  display: block;
+  color: var(--home-text);
+  text-decoration: none;
+}
+
+.home .home-card-main:hover,
+.home .home-card-main:focus-visible {
+  color: var(--home-text);
+}
+
+.home .home-card-extra {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: var(--home-accent);
+  font-size: 0.8rem;
+}
+
 .home .home-card-title {
   display: block;
   margin-bottom: 0.35rem;

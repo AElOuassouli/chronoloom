@@ -233,6 +233,9 @@
 
 - The README's narrative moved to the guide; the README is now a short
   introduction with links to the site.
+- The crate's description no longer claims online processing: set algebra
+  over time points and intervals, events become timelines, and formulas run
+  over a recording.
 
 ## Removed
 

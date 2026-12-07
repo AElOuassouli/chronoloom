@@ -36,9 +36,9 @@ is in [not here yet](not-here-yet.md).
 This guide is published on the
 [project site](https://aelouassouli.github.io/chronoloom/), which also states
 the model in short definitions (time, events, sequences and timelines, the
-observed extent, the three-valued algebra and the stream system), draws the `overview` example as a figure, and
-hosts the API reference of the latest release. The
-[example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
-runs with `cargo run --example overview`: a system of two point sequences and two
-timelines recorded in one batch, then the instants the room ran with its door
-shut, read as active, inactive and unknown.
+observed extent, the three-valued algebra and the stream system), draws the
+`overview` example as a figure, and hosts the API reference of the latest
+release. The [example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
+runs with `cargo run --example overview`: a system of two point sequences and
+two timelines recorded in one batch, then the instants the room ran with its
+door shut, read as active, inactive and unknown.

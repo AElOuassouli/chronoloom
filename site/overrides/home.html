@@ -156,15 +156,23 @@
         <span class="home-card-text">The definitions: time, events, sequences and timelines, the observed
         extent, the three-valued algebra and the stream system.</span>
       </a>
-      <a class="home-card home-card--link" href="{{ 'rust/chronoloom/index.html' | url }}">
-        <span class="home-card-title">Rust API</span>
-        <span class="home-card-text">The reference of chronoloom {{ config.extra.version }}, built by
-        rustdoc.</span>
-      </a>
-      <a class="home-card home-card--link" href="https://pypi.org/project/chronoloompy/">
-        <span class="home-card-title">Python</span>
-        <span class="home-card-text">chronoloompy on PyPI.</span>
-      </a>
+      <div class="home-card home-card--links">
+        <a class="home-card-main" href="{{ 'rust/chronoloom/index.html' | url }}">
+          <span class="home-card-title">Rust API</span>
+          <span class="home-card-text">The reference of chronoloom {{ config.extra.version }}, built by
+          rustdoc.</span>
+        </a>
+        <a class="home-card-extra"
+          href="https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/CHANGELOG.md">Changelog</a>
+      </div>
+      <div class="home-card home-card--links">
+        <a class="home-card-main" href="https://pypi.org/project/chronoloompy/">
+          <span class="home-card-title">Python</span>
+          <span class="home-card-text">chronoloompy on PyPI.</span>
+        </a>
+        <a class="home-card-extra"
+          href="https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/CHANGELOG.md">Changelog</a>
+      </div>
     </div>
   </section>
 

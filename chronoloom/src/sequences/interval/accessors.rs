@@ -29,7 +29,8 @@ impl TimeIntervalSequence {
         self.label = label.into();
     }
 
-    /// The unit the timeline is in, `None` when it does not say.
+    /// The unit the timeline names, `None` when it does not say. As for every
+    /// sequence, it is the unit of values, never of the instants.
     #[must_use]
     pub const fn unit(&self) -> Option<Unit> {
         self.unit

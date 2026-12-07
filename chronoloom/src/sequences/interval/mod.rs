@@ -179,8 +179,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// coincided, so they are never equal — [`covers_same`] is the question that
 /// asks only the second half.
 ///
-/// A timeline may also say what [`Unit`] it is in, with [`set_unit`]; a new one
-/// has none. The set operations keep the unit when both operands have the same
+/// A timeline may also name a [`Unit`], with [`set_unit`], as every sequence
+/// may: a unit is that of values, never of the instants, which `chronoloom`
+/// does not interpret. A new timeline has none. The set operations keep the unit when both operands have the same
 /// one, and give none otherwise; every other operation keeps it. Equality
 /// includes it, and [`covers_same`] does not.
 ///
@@ -260,7 +261,7 @@ pub struct TimeIntervalSequence {
     observed: Extent,
     /// The open last span, `None` when every span is closed.
     open: Option<OpenSpan>,
-    /// The unit the timeline is in, `None` when it does not say.
+    /// The unit the timeline names, `None` when it does not say.
     unit: Option<Unit>,
 }
 

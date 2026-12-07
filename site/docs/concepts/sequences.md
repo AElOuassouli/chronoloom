@@ -2,8 +2,8 @@
 
 ## Sequence
 
-A sequence is a series of events ordered by time that share one attribute, one time primitive
-(all time points, or all intervals) and one value type. Its attribute says what it records, such as the temperature or "door open".
+A sequence is a series of events ordered by time that share one attribute, one time primitive (all time points,
+or all intervals) and one value type. Its attribute says what it records, such as the temperature or "door open".
 
 ## Time points
 

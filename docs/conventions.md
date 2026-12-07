@@ -20,8 +20,8 @@ The library READMEs are also the pages published on
 [PyPI](https://pypi.org/project/chronoloompy/), so they are written for users of
 the library. Repository procedure goes in `docs/`, not in them. The README of
 `chronoloom` is short: what the library is, one example, and absolute links to
-the guide, the model and the API reference (crates.io resolves no relative
-link).
+the guide, its Concepts (the model) and the API reference (crates.io resolves
+no relative link).
 
 Agent configuration is gitignored: it may point to these documents, but nothing
 tracked depends on it.

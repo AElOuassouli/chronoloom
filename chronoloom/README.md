@@ -41,9 +41,9 @@ assert_eq!(both.label(), "running ∩ watched");
 
 - The [guide](https://aelouassouli.github.io/chronoloom/guide/) walks through
   the library, from its primitives to processors and saving and loading.
-- The [model](https://aelouassouli.github.io/chronoloom/concepts/) states it in
-  short definitions: time, events, sequences and timelines, the observed
-  extent, the three-valued algebra and the stream system.
+- Its [Concepts](https://aelouassouli.github.io/chronoloom/concepts/) state the
+  model in short definitions: time, events, sequences and timelines, the
+  observed extent, the three-valued algebra and the stream system.
 - The Rust API is on [docs.rs](https://docs.rs/chronoloom).
 - The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
   runs with `cargo run --example overview`.

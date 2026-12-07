@@ -57,7 +57,7 @@ After a successful `chronoloom` release, the
 the new tag and deploys it to GitHub Pages. It runs `site/build.py` through uv
 (`uv run --locked --project site python site/build.py`, as `make site` does):
 the Zensical pages of `site/`, the guide from `chronoloom/guide/` and the
-overview example. The site links the API references, on docs.rs and PyPI,
+home example. The site links the API references, on docs.rs and PyPI,
 which publish them with each release. A fix to the pages alone does not need a
 release: run `pages` by hand with `ref` set to the branch or commit holding the
 fix; `site/` then comes from that ref, the guide and the example from the
@@ -65,7 +65,7 @@ newest `chronoloom-v*` tag, so the pages must not describe API newer than that
 tag.
 
 The first deploy needs a `chronoloom` release whose tag holds `site/` (with its
-uv project and `site/build.py`) and `examples/overview.rs`. Until then, the
+uv project and `site/build.py`) and `examples/home.rs`. Until then, the
 guide is read in `chronoloom/guide/` in the repository, and the README's links
 to the site do not resolve yet.
 

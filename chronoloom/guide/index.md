@@ -39,9 +39,9 @@ This guide is published on the
 [project site](https://aelouassouli.github.io/chronoloom/). There, its
 [Concepts](https://aelouassouli.github.io/chronoloom/concepts/) introduce the
 basic concepts (time, primitives and events, sequences and the stream
-system), the home page draws the `overview` example as a figure, and the API
+system), the home page draws the `home` example as a figure, and the API
 reference of the latest
-release is linked on docs.rs. The [example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
+release is linked on docs.rs. The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
 runs with `cargo run --example overview`: a system of two point sequences and
 two timelines recorded in one batch, then the instants the room ran with its
 door shut, read as active, inactive and unknown.

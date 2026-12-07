@@ -224,6 +224,9 @@
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
+- A runnable `home` example (`cargo run --example home`), the one the site's
+  home page shows and draws: a temperature and two timelines recorded in one
+  batch, then read back at one instant.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage: the guide, whose Concepts pages introduce the basic
   concepts (primitives and events, with time, sequences and the stream

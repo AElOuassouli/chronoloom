@@ -5,7 +5,7 @@
 #   chronoloom-v0.4.0  ->  cd-chronoloom succeeds  ->  this workflow  ->  Pages
 #
 # The site always describes the newest chronoloom release: the pages, the
-# guide, the overview example and the crate version are all taken from the
+# guide, the home example and the crate version are all taken from the
 # newest chronoloom-v* tag, never from main, so the site never documents an API
 # that crates.io does not have yet. A page fix that should not wait for a
 # release is published by running this workflow by hand with `ref`: site/ then

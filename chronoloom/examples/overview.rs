@@ -1,8 +1,8 @@
 //! A room: two point sequences and two timelines recorded in one batch, then
 //! the instants the room ran with its door shut.
 //!
-//! The home page of the project site shows the lines between the `home` snippet markers, and its figure
-//! (site/overrides/home.html) draws these values: change them together.
+//! The crate README and the guide link this example; the home page of the project site shows
+//! examples/home.rs instead.
 
 use std::collections::BTreeMap;
 

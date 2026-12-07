@@ -73,7 +73,7 @@ md_in_html = {}
 pymdownx.arithmatex.generic = true
 pymdownx.highlight = {}
 # Relative to site/, where site/build.py runs Zensical: paths start at the
-# repository root, such as chronoloom/examples/overview.rs.
+# repository root, such as chronoloom/examples/home.rs.
 pymdownx.snippets.base_path = [".."]
 # The build fails when a snippet file is missing; a section (path:name) keeps
 # its lines without their common indentation.

@@ -13,7 +13,6 @@
   --home-bar: #3c4a63;
   --home-point: #b07424;
   --home-instant: #a34a3a;
-  --home-hatch: #8a8780;
 }
 
 [data-md-color-scheme="slate"] {
@@ -27,7 +26,6 @@
   --home-bar: #8fa3c7;
   --home-point: #e0a85a;
   --home-instant: #e58a76;
-  --home-hatch: #8a8780;
 }
 
 /* The page background, behind the theme's content. */
@@ -285,42 +283,8 @@ body:has(.home) {
   fill: var(--home-point);
 }
 
-.figure-tick line {
-  stroke: var(--home-point);
-  stroke-width: 2;
-}
-
 .figure-bar rect {
   fill: var(--home-bar);
-}
-
-.figure-result rect {
-  fill: var(--home-point);
-}
-
-.figure-open {
-  fill: url(#figure-fade);
-}
-
-.figure-fade-start {
-  stop-color: var(--home-bar);
-  stop-opacity: 1;
-}
-
-.figure-fade-end {
-  stop-color: var(--home-bar);
-  stop-opacity: 0.1;
-}
-
-.figure-unknown rect {
-  fill: url(#figure-hatch);
-  stroke: var(--home-hatch);
-  stroke-width: 1;
-}
-
-.figure-hatch-line {
-  stroke: var(--home-hatch);
-  stroke-width: 2;
 }
 
 .figure-axis line {

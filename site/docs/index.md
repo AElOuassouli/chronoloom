@@ -10,5 +10,5 @@ the hero's code, in its code panel. The lines come from the `home` section of
 the compiled example. -->
 
 ```rust
---8<-- "chronoloom/examples/overview.rs:home"
+--8<-- "chronoloom/examples/home.rs:home"
 ```

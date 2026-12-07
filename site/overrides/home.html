@@ -2,7 +2,7 @@
 
 {#
   The home page. site/docs/index.md selects this template; its content, the
-  hero's code excerpt from chronoloom/examples/overview.rs, goes in the code
+  hero's code excerpt from chronoloom/examples/home.rs, goes in the code
   panel. The colours and layout are in docs/assets/home.css.
 #}
 {% block content %}
@@ -20,8 +20,8 @@
       <h1 id="home-headline">Points and intervals on one time axis.</h1>
       <p class="home-pitch">A system observed over time is described by data streams of different natures:
       instantaneous measurements and states with a duration, each with its own type, rate and unit. chronoloom
-      puts them on one time axis, under operations whose semantics are exact: what a boundary includes, how
-      simultaneous events are ordered, and what is known where data are missing.</p>
+      puts them on one time axis, under operations whose semantics are exact: what a boundary includes and how
+      simultaneous events are ordered.</p>
       <p class="home-actions">
         <a class="home-button home-button--primary" href="{{ 'guide/' | url }}">Read the guide</a>
         <a class="home-button" href="https://docs.rs/chronoloom/">Rust API reference</a>
@@ -35,29 +35,18 @@
 
   <section class="home-example" aria-labelledby="home-example-title">
     <h2 id="home-example-title">The example, drawn</h2>
-    <p>A room: a temperature, a log, and two timelines, <code>running</code> and <code>door_open</code>, the door
-    watched from 0 to 20 only. One batch records them all, then the example reads
-    <code>running ∩ ¬door_open</code> at three instants. It is <code>cargo run --example overview</code> in the
-    repository, and running it checks every value shown.</p>
+    <p>A room: a temperature and two timelines, <code>running</code> and <code>door_open</code>. One batch
+    records them all, then the example reads them back at 5 seconds. It is <code>cargo run --example home</code>
+    in the repository, and running it checks every value read.</p>
+    {# The values of chronoloom/examples/home.rs: change them together. #}
     <figure class="home-figure">
       <div class="home-figure-scroll">
-      <svg viewBox="0 0 640 235" role="img" aria-label="The example's four sequences and their intersection on one time axis from 0 to 26 seconds. temperature: 20.0 at 0, 22.0 at 5, 21.0 at 10. log: door opened at 4 and at 14. running: active from 2 to 10 and from 12 to 24. door_open: active from 4 to 6 and from 14 on, not closed, observed from 0 to 20 only. running and not door_open: active from 2 to 4, 6 to 10 and 12 to 14, unknown from 20 to 24. Dashed lines mark the instants read: 3 active, 5 inactive, 22 unknown." xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <pattern id="figure-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line class="figure-hatch-line" x1="0" y1="0" x2="0" y2="6"/>
-          </pattern>
-          <linearGradient id="figure-fade" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" class="figure-fade-start"/>
-            <stop offset="1" class="figure-fade-end"/>
-          </linearGradient>
-        </defs>
+      <svg viewBox="0 0 640 165" role="img" aria-label="The example's three sequences on one time axis from 0 to 26 seconds. temperature: 20.0 at 0, 22.0 at 5, 21.0 at 10. running: active from 2 to 10 and from 12 to 24. door_open: active from 4 to 6 and from 14 to 17. A dashed line marks the instant read, 5: 22.0, running, the door open from 4 to 6." xmlns="http://www.w3.org/2000/svg">
         <!-- x = 160 + 18 t -->
         <g class="figure-label">
           <text x="150" y="44" text-anchor="end">temperature</text>
-          <text x="150" y="79" text-anchor="end">log</text>
-          <text x="150" y="114" text-anchor="end">running</text>
-          <text x="150" y="149" text-anchor="end">door_open</text>
-          <text x="150" y="184" text-anchor="end">running ∩ ¬door_open</text>
+          <text x="150" y="79" text-anchor="end">running</text>
+          <text x="150" y="114" text-anchor="end">door_open</text>
         </g>
         <g class="figure-point">
           <circle cx="160" cy="40" r="4"/>
@@ -69,61 +58,39 @@
           <text x="256" y="35">22.0</text>
           <text x="346" y="35">21.0</text>
         </g>
-        <g class="figure-tick">
-          <line x1="232" y1="68" x2="232" y2="82"/>
-          <line x1="412" y1="68" x2="412" y2="82"/>
-        </g>
-        <g class="figure-note">
-          <text x="236" y="79">door opened</text>
-          <text x="416" y="79">door opened</text>
-        </g>
         <g class="figure-bar">
-          <rect x="196" y="103" width="144" height="14"/>
-          <rect x="376" y="103" width="216" height="14"/>
-          <rect x="232" y="138" width="36" height="14"/>
-        </g>
-        <g class="figure-result">
-          <rect x="196" y="173" width="36" height="14"/>
-          <rect x="268" y="173" width="72" height="14"/>
-          <rect x="376" y="173" width="36" height="14"/>
-        </g>
-        <rect class="figure-open" x="412" y="138" width="108" height="14"/>
-        <g class="figure-unknown">
-          <rect x="520" y="138" width="108" height="14"/>
-          <rect x="520" y="173" width="72" height="14"/>
+          <rect x="196" y="68" width="144" height="14"/>
+          <rect x="376" y="68" width="216" height="14"/>
+          <rect x="232" y="103" width="36" height="14"/>
+          <rect x="412" y="103" width="54" height="14"/>
         </g>
         <g class="figure-axis">
-          <line x1="160" y1="205" x2="628" y2="205"/>
-          <line x1="160" y1="205" x2="160" y2="210"/>
-          <line x1="250" y1="205" x2="250" y2="210"/>
-          <line x1="340" y1="205" x2="340" y2="210"/>
-          <line x1="430" y1="205" x2="430" y2="210"/>
-          <line x1="520" y1="205" x2="520" y2="210"/>
-          <line x1="610" y1="205" x2="610" y2="210"/>
+          <line x1="160" y1="135" x2="628" y2="135"/>
+          <line x1="160" y1="135" x2="160" y2="140"/>
+          <line x1="250" y1="135" x2="250" y2="140"/>
+          <line x1="340" y1="135" x2="340" y2="140"/>
+          <line x1="430" y1="135" x2="430" y2="140"/>
+          <line x1="520" y1="135" x2="520" y2="140"/>
+          <line x1="610" y1="135" x2="610" y2="140"/>
         </g>
         <g class="figure-note" text-anchor="middle">
-          <text x="160" y="224">0</text>
-          <text x="250" y="224">5</text>
-          <text x="340" y="224">10</text>
-          <text x="430" y="224">15</text>
-          <text x="520" y="224">20</text>
-          <text x="610" y="224">25 s</text>
+          <text x="160" y="154">0</text>
+          <text x="250" y="154">5</text>
+          <text x="340" y="154">10</text>
+          <text x="430" y="154">15</text>
+          <text x="520" y="154">20</text>
+          <text x="610" y="154">25 s</text>
         </g>
         <g class="figure-instant">
-          <line x1="214" y1="20" x2="214" y2="205"/>
-          <line x1="250" y1="20" x2="250" y2="205"/>
-          <line x1="556" y1="20" x2="556" y2="205"/>
+          <line x1="250" y1="20" x2="250" y2="135"/>
         </g>
         <g class="figure-label">
-          <text x="211" y="14" text-anchor="end">active</text>
-          <text x="253" y="14">inactive</text>
-          <text x="556" y="14" text-anchor="middle">unknown</text>
+          <text x="250" y="14" text-anchor="middle">read at 5</text>
         </g>
       </svg>
       </div>
-      <figcaption>The example's values on one time axis. Bars are active spans; hatching marks where a timeline is
-      unknown (<code>door_open</code> is not observed after 20); the door's last opening, not closed, fades to the
-      edge of what was observed. Dashed lines are the three instants the example reads.</figcaption>
+      <figcaption>The example's values on one time axis. Dots are the temperature readings, bars the active spans
+      of each timeline. The dashed line is the instant the example reads.</figcaption>
     </figure>
   </section>
 

@@ -5,21 +5,29 @@ dependencies unless you ask for the optional `serde` feature. Events become
 timelines, timelines combine with set operations, and formulas run over a
 recording held whole.
 
-What it holds today: two event shapes and two sequence types, one for points
-and one for timelines; the instants a sequence was observed over, so that
-"inactive" and "unknown" differ; a `Processor`, a set of formulas that turns points into
-timelines and timelines into new ones; a `StreamSystem` that holds sequences
-under their labels as one dataset, which a processor is evaluated over, its point sequences
-carrying `bool`, `i64`, `f64` or `String` values. Behind features, systems and processors save and load, and a
-processor has a JSON Schema.
+The library is three layers, each usable on its own and each built on the one
+beneath it:
+
+- **Primitives**: events at an instant or over a span, and values of a few
+  basic types. Two intervals intersect or unite with no sequence around them.
+- **Sequences**: a point sequence or a timeline, under a label, with the
+  instants it was observed over, so that "inactive" and "unknown" differ.
+  Timelines combine with set operations, and a sequence records events all or
+  nothing.
+- **Stream systems**: a `StreamSystem` holds sequences under their labels as
+  one dataset, and records events into them by label.
+
+Over a stream system, a `Processor` is a formula that turns points into
+timelines and timelines into new ones. Behind features, systems and processors
+save and load, and a processor has a JSON Schema.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
 intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 
-The document goes from the parts to the whole: events and sequences, the
-algebra on timelines, what was observed, timelines fed as things happen, streams
-and the processors that derive one from another, cleaning a stream, the modes of
-a `StreamSystem`, and saving and loading.
+The document follows the layers: primitives; sequences, moving a timeline in
+time, what was observed, open spans and recording events; stream systems and
+their modes; then the processors evaluated over a system, cleaning a stream,
+and saving and loading.
 
 ## Primitives
 
@@ -47,7 +55,7 @@ assert_eq!(phase.duration(), 60);
 assert!(TimeIntervalEvent::span(5, 5).is_err());
 ```
 
-## Operations on a pair of intervals
+### Operations on a pair of intervals
 
 Two `TimeIntervalEvent`s can be intersected — the span where both are active —
 or united — the spans covered by either, merged when nothing separates them.
@@ -72,6 +80,41 @@ assert_eq!(a.union(&far).len(), 2);
 Both work on the time dimension only: they accept intervals carrying different
 kinds of value, consume neither, and return valueless spans. Reattach a value
 with `map` if the result needs to mean something.
+
+### Values and events of any type
+
+The event types are generic over their value, which suits code that knows the
+type. Where the type is known at run time only, as with the events of many
+streams travelling together, three types carry it as data:
+
+- `DType` names a value type: `Bool`, `Integer`, `Float` or `Text`, for `bool`,
+  `i64`, `f64` and `String`, the types a point sequence of a stream system
+  carries. It is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm.
+- `Value` is a value of any of them. It converts with the standard traits:
+  `From` a `bool`, `i64`, `f64`, `String` or `&str`, and `TryFrom` back,
+  failing with a `ValueTypeError` that names both dtypes.
+- `Event` is an event of either shape: `Point(TimePointEvent<Value>)`, or
+  `Interval { start, end }`, whose `end` is `None` while the interval is not
+  closed yet. It is plain data and checks nothing: the sequence that records it
+  does (see Recording events).
+
+The `Temporal` trait reads where any event starts and ends, a point at its
+instant and an interval not closed yet with no end, so generic code takes
+events of either shape.
+
+```rust
+use chronoloom::{DType, Event, Temporal, TimePointEvent, Value};
+
+let reading = Value::from(21.5);
+assert_eq!(reading.dtype(), DType::Float);
+assert_eq!(f64::try_from(reading.clone()), Ok(21.5));
+assert!(i64::try_from(reading.clone()).is_err());
+
+let point = Event::Point(TimePointEvent::new(10, reading));
+let open = Event::Interval { start: 3, end: None };
+assert_eq!((point.start(), point.end()), (10, Some(10)));
+assert_eq!((open.start(), open.end()), (3, None));
+```
 
 ## Sequences
 
@@ -107,6 +150,13 @@ assert_eq!(readings.nearest(28).map(|e| e.timestamp()), Some(30));
 `before` and `after` answer the same question one-sidedly, and both bounds are
 inclusive — an event landing exactly on the instant is the answer.
 
+Every sequence carries a `label`, the first argument of its constructors: a
+plain string that says what it records and is its identity. `set_label`
+replaces it. A sequence may also name the `Unit` its values are in, `Seconds`
+or `Milliseconds`: it has none at first, and `unit` and `set_unit` read and
+replace it. A unit is a statement about the data: nothing converts between
+units.
+
 `TimeIntervalSequence` is the other shape: **one state over time**, as the spans
 during which it was active. Every span means the same thing, so there is no
 per-span value. Overlapping and touching spans merge as they arrive, keeping the
@@ -130,11 +180,11 @@ assert!(uptime.contains(12));
 ```
 
 Because the timeline is normalized, `len` counts the spans left after merging —
-not the number inserted — and two timelines of the same state are equal exactly
-when they cover the same instants over the same observed extent (see What was
-observed) and are open in the same way (see Open spans), however they were
-built. `covers_same` asks about the coverage alone,
-for timelines that describe themselves differently.
+not the number inserted — and two timelines are equal exactly when they have
+the same label and unit, cover the same instants over the same observed extent
+(see What was observed) and are open in the same way (see Open spans), however
+they were built. `covers_same` asks about the coverage alone, for timelines
+labelled differently.
 
 Two timelines combine with the usual set algebra. Both operands are borrowed and
 left untouched; each operation returns a new sequence. Since both are already
@@ -169,10 +219,11 @@ assert!(up.union(&maintenance).covers_same(&up));
 `symmetric_difference` is the XOR: the instants covered by exactly one of the
 two timelines.
 
-What a sequence describes is its `label`, a plain string that is also its
-identity: one given outright, like `up`, or a default label a set operation, a
-`transform` or a `complement` writes out of its operands' labels, as in
-`up ∩ maintenance` above. `set_label` replaces it.
+A set operation, `complement` and `transform` label their result out of their
+operands' labels, as `up ∩ maintenance` above: `A ∪ B`, `A ∩ B`, `A \ B`,
+`A △ B`, `¬A` and `A[alpha, beta]`, an operand whose label holds a space outside
+brackets written in parentheses. A set operation keeps the unit when both operands have the same
+one, and gives none otherwise.
 
 ## Moving a timeline in time
 
@@ -355,13 +406,185 @@ assert_eq!(either[0].bounds(), (15, 25));
 assert!(!uptime.complement().is_open());
 ```
 
-## Streams and processors
+## Recording events
+
+A `Sequence` is a sequence of either shape whose value type is known at run
+time only: one variant per dtype (`Bool`, `Integer`, `Float` and `Text`, each
+holding a `TimePointSequence` of its type) and `Interval` for a timeline.
+`Sequence::from` wraps a typed sequence, `dtype` names its value type (`None`
+for a timeline), and `as_time_point::<T>`, `as_time_interval` and
+`into_time_point::<T>` give the typed one back.
+
+A `Sequence` records `Event`s: `record_event` one, `record_batch` many, all or
+nothing. Every event is checked before any is recorded, and a refusal is a
+`SequenceError`: `ShapeMismatch` for a point into a timeline or an interval
+into a point sequence, `DTypeMismatch` for a value of another dtype, and
+`Interval` when the timeline refuses an interval, naming the instant. Points go
+in through the sequence's `Extend`, which sorts only when they arrived out of
+order.
+
+A timeline records the intervals of a batch in time order, whatever order they
+come in: by start, and at one start an interval not closed before one with an
+end, so `{5, None}` and `{5, Some(8)}` open a span and close it. Each goes in as
+`TimeIntervalSequence::record_interval` records one interval on a typed
+timeline: an interval with no end opens a span as `start_at` does, an end for
+the span open since that start closes it as `end_at` does, and any other
+interval is inserted whole, as `insert` does, an end at or before its start
+refused.
+
+```rust
+use chronoloom::{DType, Event, Sequence, SequenceError, TimeIntervalSequence};
+use chronoloom::{TimePointEvent, TimePointSequence, Value};
+
+let mut door = Sequence::from(TimeIntervalSequence::new("door"));
+
+// At one start, the interval not closed goes first: opened at 20, closed at 25.
+door.record_batch([
+    Event::Interval { start: 20, end: Some(25) },
+    Event::Interval { start: 20, end: None },
+])?;
+assert_eq!(door.as_time_interval().unwrap()[0].bounds(), (20, 25));
+
+// Opened at 40, so a span inside it is refused, and the whole batch with it.
+let before = door.clone();
+let refused = door.record_batch([
+    Event::Interval { start: 40, end: None },
+    Event::Interval { start: 45, end: Some(50) },
+]);
+assert!(matches!(refused, Err(SequenceError::Interval(_))));
+assert_eq!(door, before);
+
+// A point sequence takes values of its own dtype only.
+let mut temperature = Sequence::from(TimePointSequence::<f64>::new("temperature"));
+temperature.record_event(Event::Point(TimePointEvent::new(10, Value::from(21.5))))?;
+assert_eq!(
+    temperature.record_event(Event::Point(TimePointEvent::new(11, Value::from("hot")))),
+    Err(SequenceError::DTypeMismatch { expected: DType::Float, found: DType::Text }),
+);
+assert_eq!(temperature.len(), 1);
+# Ok::<(), SequenceError>(())
+```
+
+## Stream systems
+
+A `StreamSystem` holds the sequences of one subject, its streams, each a
+`Sequence` under its label. A label is held once: `insert_stream` refuses a
+sequence whose label the system already holds (`RecordError::Duplicate`), and
+`relabel(old, new)` moves a stream to a new label, changing its sequence's
+label with it, refusing an unknown `old` or a `new` another stream holds.
+`remove_stream` takes a stream out, `get`, `points::<T>` and `intervals` read
+one by label, and `labels` lists them in label order. The system lends no
+sequence out mutably, so a stream's label is always the one it is held under.
+
+The system records by label and delegates to its sequences:
+`record_stream_event(label, event)` records as `Sequence::record_event` does,
+and `record_batch` takes the events of many streams, a `BTreeMap` from label to
+events, and records each list as `Sequence::record_batch` does, all or nothing
+across streams. If a label is unknown, or any stream refuses its events, no
+stream changes. The `RecordError` names the stream: `Unknown`, or `Refused`
+holding the stream's `SequenceError`.
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::{DType, Event, RecordError, SequenceError, StreamSystem, Value};
+use chronoloom::{TimeIntervalSequence, TimePointEvent, TimePointSequence};
+
+let point = |at: i64, value: Value| Event::Point(TimePointEvent::new(at, value));
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::<String>::new("motion")).unwrap();
+room.insert_stream(TimeIntervalSequence::new("door")).unwrap();
+
+// A label is held once.
+assert_eq!(
+    room.insert_stream(TimeIntervalSequence::new("door")),
+    Err(RecordError::Duplicate { stream: "door".to_owned() }),
+);
+room.relabel("door", "front door").unwrap();
+assert_eq!(room.labels().collect::<Vec<_>>(), ["front door", "motion"]);
+assert_eq!(room.get("front door").unwrap().label(), "front door");
+
+room.record_batch(BTreeMap::from([
+    ("motion".to_owned(), vec![point(10, Value::from("start")), point(25, Value::from("end"))]),
+    ("front door".to_owned(), vec![Event::Interval { start: 40, end: Some(50) }]),
+])).unwrap();
+assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
+
+// The door is a timeline, so points for it refuse the whole batch.
+let wrong = BTreeMap::from([
+    ("motion".to_owned(), vec![point(30, Value::from("start"))]),
+    ("front door".to_owned(), vec![point(30, Value::from("open"))]),
+]);
+assert!(room.record_batch(wrong).is_err());
+assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
+
+// The motion stream holds text, so numbers for it are refused too.
+assert_eq!(
+    room.record_stream_event("motion", point(30, Value::from(1.5))),
+    Err(RecordError::Refused {
+        stream: "motion".to_owned(),
+        error: SequenceError::DTypeMismatch { expected: DType::Text, found: DType::Float },
+    })
+);
+```
+
+### Datasets
+
+A `StreamSystem` describes a dataset: the recordings of one subject over a
+stretch of time. Each piece answers one question.
+
+- **Labels** say which sequence is which.
+- **The observed extent** says what was seen. A dataset that stopped early is
+  the stream system narrowed with `observe`: every stream ends at the same
+  instant, and after it `contains` and `is_observed` are both false.
+- **Value types** say what a point means: every point sequence of a system
+  carries one of the basic types `bool`, `i64`, `f64` or `String` (the
+  `PointValue` trait), so whatever reads the system knows what it reads.
+  `Sequence::dtype` names the type of a stream, and `PointValue::DTYPE` that of
+  a Rust type.
+- **`slice`** cuts every stream to a window of time, keeping labels, and
+  narrowing each extent to the window.
+
+```rust
+use chronoloom::{Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{TimePointEvent, TimePointSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::from_events("motion", vec![
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(40, "motion_end".to_owned()),
+])).unwrap();
+room.insert_stream(TimeIntervalSequence::from_spans("presence", vec![
+    TimeIntervalEvent::span(10, 40).unwrap(),
+])).unwrap();
+
+// The recording stopped at 50: nothing is known after it.
+room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))
+    .unwrap();
+assert!(!room.intervals("presence").unwrap().is_observed(60));
+
+// A playback window keeps labels.
+let window = room.slice(20..45);
+let presence = window.intervals("presence").unwrap();
+assert_eq!(presence[0].bounds(), (20, 40));
+assert!(presence.is_observed(44) && !presence.is_observed(45));
+assert_eq!(window.points::<String>("motion").map(|s| s.len()), Some(1));
+```
+
+### Modes
+
+A `StreamSystem` is in a mode, a `DatasetMode`: `Batch` (a dataset held whole)
+or `Live` (data still arriving). `StreamSystem::batch()` and
+`StreamSystem::live()` make an empty system in either, and `set_mode` switches
+it. Live mode is a placeholder for now: it behaves exactly as batch mode.
+
+## Processors
 
 Sensors report transitions as point events, or values that cross a threshold.
-Turning them into a timeline does not happen on the sequence types, which hold
-data, extent and the set algebra and nothing else. It happens in a
-`StreamSystem`, which holds sequences under their labels, and a `Processor`
-evaluated over it. A `Processor` is one recipe: an id of its own (a
+Turning them into a timeline is not the business of a sequence, which holds
+data, extent and the set algebra and nothing else, nor of a stream system,
+which holds and records streams: it is a `Processor` evaluated over a
+`StreamSystem`. A `Processor` is one recipe: an id of its own (a
 `ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
 `Events` formula, which gives points), and the name of the one output it
 produces; `Processor::new(id, output, recipe)` builds one from either. A `Formula` is data: it can be
@@ -520,16 +743,11 @@ assert!(rewriting.check().is_err());
 assert!(rewriting.evaluate(&StreamSystem::batch()).is_err());
 ```
 
-A stream that a processor reads is fed events through
-`StreamSystem::record_stream_event` and `StreamSystem::record_batch`: points,
-and for a timeline whole spans, or a span opened (an interval without an end)
-and closed later (an interval from the same start with its end). A timeline
-records the intervals of one batch in time order, and a batch a stream refuses
-records nothing. A processor reads a timeline whose
-last span is open, and its output is open where it is ongoing because the
-stream it reads is (see Open spans): `State`, `And` and `Or` follow the set
-operations and `Between` gives an open span as above, while `Not`, `Shift`,
-`While` and `Occurs` give closed ones.
+A processor reads a timeline whose last span is open, as recording an interval
+with no end leaves it (see Recording events), and its output is open where it
+is ongoing because the stream it reads is (see Open spans): `State`, `And` and
+`Or` follow the set operations and `Between` gives an open span as above, while
+`Not`, `Shift`, `While` and `Occurs` give closed ones.
 
 ```rust
 use chronoloom::{Event, Formula, Processor, StreamSystem, TimeIntervalSequence};
@@ -598,11 +816,7 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 
 A processor may say what it expects of the streams it reads, with
 `Processor::with_input(id, Input)`: a timeline, or points of a value type named
-by its `DType`. `DType` is the value type as data: `Bool`, `Integer`, `Float` or
-`Text`, for `bool`, `i64`, `f64` and `String`. It is one type, at the crate
-root and in `primitives`, `sequences` and `processing`, and it is `#[non_exhaustive]`, so a
-`match` on it needs a wildcard arm.
-`Processor::validate` then lists every problem without a system, in a stable
+by its `DType` (see Values and events of any type). `Processor::validate` then lists every problem without a system, in a stable
 order (the cycle first, then the reads of the formula), and evaluating it over a
 `StreamSystem` refuses a stream that contradicts a declaration. Without declarations, a
 processor reads each stream as its formula reads it.
@@ -622,59 +836,6 @@ assert_eq!(processor.validate().unwrap_err().len(), 1);
 let mut system = StreamSystem::batch();
 system.insert_stream(TimePointSequence::<i64>::new("temperature")).unwrap();
 assert!(processor.evaluate(&system).is_err());
-```
-
-### Datasets
-
-A `StreamSystem` with the pieces above describes a dataset: the recordings of
-one subject over a stretch of time. Each piece answers one question.
-
-- **Labels** say which sequence is which: a system holds each sequence under
-  its label, and refuses a second sequence with a label it holds.
-- **The observed extent** says what was seen. A dataset that stopped early is
-  the stream system narrowed with `observe`: every stream ends at the same instant, and
-  after it `contains` and `is_observed` are both false.
-- **Value types** say what a point means: every point sequence of a system
-  carries one of the basic types `bool`, `i64`, `f64` or `String` (the
-  `PointValue` trait), so whatever reads the system knows what it reads.
-  `Sequence` has one variant per `DType`, and `Sequence::dtype` names it (a
-  timeline has none), and `PointValue::DTYPE` does for a type.
-- **A `Processor`** turns raw readings into timelines, so one dataset (a
-  `StreamSystem`) holds the readings and the states derived from them.
-- **`slice`** cuts every stream to a window of time, keeping labels,
-  and narrowing each extent to the window.
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Extent, Formula, Pattern};
-use chronoloom::{TimeIntervalEvent, TimePointEvent, TimePointSequence};
-
-let motion = TimePointSequence::from_events("motion", vec![
-    TimePointEvent::new(10, "motion_start".to_owned()),
-    TimePointEvent::new(40, "motion_end".to_owned()),
-]);
-
-let mut room = StreamSystem::batch();
-room.insert_stream(motion).unwrap();
-let presence = Processor::new("presence", "presence", Formula::between(
-    Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
-    Pattern::new("motion", Condition::Equals("motion_end".to_owned())),
-));
-let mut output = presence.evaluate(&room).unwrap();
-output.set_label("presence");
-room.insert_stream(output).unwrap();
-
-// The recording stopped at 50: nothing is known after it.
-room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))
-    .unwrap();
-assert!(!room.intervals("presence").unwrap().is_observed(60));
-
-// A playback window keeps labels.
-let window = room.slice(20..45);
-let presence = window.intervals("presence").unwrap();
-assert_eq!(presence[0].bounds(), (20, 40));
-assert!(presence.is_observed(44) && !presence.is_observed(45));
-assert_eq!(window.points::<String>("motion").map(|s| s.len()), Some(1));
 ```
 
 ## Cleaning a stream
@@ -711,55 +872,6 @@ assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 assert_eq!(room.points::<String>("motion.clean").unwrap().len(), 1);
 ```
 
-## Modes
-
-A `StreamSystem` is two things: a mode and its streams by label. The mode, a `DatasetMode`, is `Batch` (a dataset
-held whole) or `Live` (data still arriving): `StreamSystem::batch()` and
-`StreamSystem::live()` make an empty system in either, and `set_mode` switches
-it. Live mode is a placeholder for now: it behaves exactly as batch mode.
-
-In either mode, `record_batch`, events by label, records all or nothing: if a
-label is unknown, or any stream refuses what the batch brings it (another
-shape or value type, an interval its timeline refuses), no stream changes. The
-`RecordError` says which stream refused and, through the `SequenceError` it
-holds, why; for another value type, it names the `DType` the stream holds and
-the one it was brought.
-
-```rust
-use std::collections::BTreeMap;
-
-use chronoloom::{DType, Event, RecordError, SequenceError, StreamSystem, Value};
-use chronoloom::{TimeIntervalSequence, TimePointEvent, TimePointSequence};
-
-let point = |at: i64, value: Value| Event::Point(TimePointEvent::new(at, value));
-let mut room = StreamSystem::live();
-room.insert_stream(TimePointSequence::<String>::new("motion")).unwrap();
-room.insert_stream(TimeIntervalSequence::new("door")).unwrap();
-
-room.record_batch(BTreeMap::from([
-    ("motion".to_owned(), vec![point(10, Value::from("start")), point(25, Value::from("end"))]),
-    ("door".to_owned(), vec![Event::Interval { start: 40, end: Some(50) }]),
-])).unwrap();
-assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
-
-// The door is a timeline, so points for it refuse the whole batch.
-let wrong = BTreeMap::from([
-    ("motion".to_owned(), vec![point(30, Value::from("start"))]),
-    ("door".to_owned(), vec![point(30, Value::from("open"))]),
-]);
-assert!(room.record_batch(wrong).is_err());
-assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
-
-// The motion stream holds text, so numbers for it are refused too.
-assert_eq!(
-    room.record_stream_event("motion", point(30, Value::from(1.5))),
-    Err(RecordError::Refused {
-        stream: "motion".to_owned(),
-        error: SequenceError::DTypeMismatch { expected: DType::Text, found: DType::Float },
-    })
-);
-```
-
 ## Saving and loading
 
 Behind the `serde` feature, which is off by default and adds the `serde`
@@ -770,8 +882,10 @@ run as doctests of the `serialisation` module. A `TimePointSequence`, a
 `TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
 documents that start with a format version, `{ "format": 3, .. }`; what is nested
 in them carries none, and a reader refuses any version it does not know.
-A system is saved as its mode (`"mode": "batch"` or `"live"`) and its streams,
-each a sequence document whose label is its key; a processor is a document of its own.
+A sequence is saved with its `label` and, when it has one, its `unit`
+(`"unit": "milliseconds"`; the key is left out when there is none). A system is
+saved as its mode (`"mode": "batch"` or `"live"`) and its streams, each a
+sequence document whose label is its key; a processor is a document of its own.
 
 ```rust,ignore
 use chronoloom::{
@@ -871,6 +985,10 @@ assert!(schema["properties"]["inputs"].is_object());
 
 What is open:
 
+- Two intervals intersect and unite, and nothing more: there are no Allen
+  relations (before, meets, overlaps and so on) between them.
+- A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
+  nothing converts values between units or prints a value with its unit.
 - A `StreamSystem` runs no processors: each is evaluated once over the data
   the system holds, with `Processor::evaluate`, and its output inserted by
   hand. Nothing is re-evaluated as data arrives, in either mode: there is no
@@ -884,8 +1002,8 @@ What is open:
   is closed, known up to the end of the extent: nested negations of an open
   timeline lose that it is ongoing.
 - A start forgets the runs of the extent after its own, so a timeline fed a
-  start and an end across a gap of an extent set beforehand, as in a
-  `StreamSystem`, is not `Between` over the same points: over
+  start and an end across a gap of an extent set beforehand (`with_observed`,
+  `observe`), is not `Between` over the same points: over
   `[0, 20) ∪ [30, 60)`, a start at 10 and an end at 40 give `[10, 40)`
   observed over `[0, 40)`, the gap active and `[40, 60)` unknown, where
   `Between` gives `[10, 20) ∪ [30, 40)` with the gap unknown and `[40, 60)`

@@ -61,15 +61,17 @@
 //! assert_eq!(window.len(), 1);
 //! ```
 //!
-//! # In a stream system
+//! # Either shape, typed at run time
 //!
-//! A [`StreamSystem`] holds each stream as a [`Sequence`]: a timeline, or a
-//! point sequence of one of the [`PointValue`] types, `bool`, `i64`, `f64` and
-//! `String`, each its own variant, so point sequences of different value
-//! types sit side by side. [`DType`], from
-//! [`primitives`], is the data form of those types, for declaring,
-//! comparing and storing one without a type parameter.
+//! A [`Sequence`] is a timeline, or a point sequence of one of the
+//! [`PointValue`] types, `bool`, `i64`, `f64` and `String`, each its own
+//! variant, so point sequences of different value types sit side by side.
+//! [`DType`], from [`primitives`], is the data form of those types, for
+//! declaring, comparing and storing one without a type parameter. A
+//! `Sequence` records [`Event`]s all or nothing, on its own; a
+//! [`StreamSystem`] holds each of its streams as one.
 //!
+//! [`Event`]: crate::primitives::Event
 //! [`primitives`]: crate::primitives
 //! [`StreamSystem`]: crate::StreamSystem
 

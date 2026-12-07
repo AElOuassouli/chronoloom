@@ -22,13 +22,12 @@ impl fmt::Display for TimeIntervalSequence {
 }
 
 impl PartialEq for TimeIntervalSequence {
-    /// Two timelines are equal when they describe the same thing in the same
-    /// unit, cover the
-    /// same instants over the same extent, and are both closed or both open,
-    /// from the same start, since the same instant and with the same spans
-    /// recorded across it.
+    /// Two timelines are equal when they have the same label and unit, cover
+    /// the same instants over the same extent, and are both closed or both
+    /// open, from the same start, since the same instant and with the same
+    /// spans recorded across it.
     ///
-    /// The description counts because it is part of what a timeline *is*: `up`
+    /// The label counts because it is part of what a timeline *is*: `up`
     /// and `reachable` are two states, even on a day they happened to coincide.
     /// [`covers_same`] is the other half on its own, and the one the set-algebra
     /// identities are stated with.

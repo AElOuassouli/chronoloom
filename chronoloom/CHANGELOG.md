@@ -2,43 +2,6 @@
 
 ## Added
 
-- A `StreamSystem` holds its sequences by label, and records by delegating to
-  them. `insert_stream(sequence)` files a sequence under its label and refuses
-  one it already holds (`RecordError::Duplicate`), and `relabel(old, new)`
-  moves a stream to a new label (`Unknown` for `old`, `Duplicate` for a `new`
-  another stream holds; the same label is a no-op).
-  `record_stream_event(label, event)` records one event as
-  `Sequence::record_event` does, and `record_batch(events)`, a
-  `BTreeMap<String, Vec<Event>>`, records each list as
-  `Sequence::record_batch` does, all or nothing across streams: the first
-  unknown label in label order, then the first refusing stream in label
-  order, is the error, and nothing changes. `labels()` lists the labels in
-  label order.
-- `RecordError::Duplicate { stream }` and `RecordError::Refused { stream,
-  error }`, whose `error` is the `SequenceError` of the stream that refused,
-  and its `source`.
-- Saved, a system's `streams` are sequence documents, each keyed by its
-  `label`; loading refuses a label that appears twice, naming it.
-
-- A sequence records `Event`s alone, all or nothing:
-  `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
-  event's shape and dtype are checked first, then a timeline's intervals in
-  time order (by start, and at one start an interval not closed before one with
-  an end); nothing changes on any error. Points go in through one `Extend`, so
-  a batch of in-order points costs no sort. The refusal is a `SequenceError`:
-  `ShapeMismatch`, `DTypeMismatch { expected, found }`, or
-  `Interval(IntervalError)`, naming the first instant in time order that fails.
-- `TimeIntervalSequence::record_interval(start, end)`: `end` `None` opens a span
-  as `start_at`, an end for the span open since `start` closes it as `end_at`,
-  and any other end inserts the whole span as `insert`.
-- `Unit`, the unit the values of a sequence are in: `Seconds` or
-  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
-  `Sequence` carries an optional one, `None` from every constructor, read with
-  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
-  both operands have the same one, and give none otherwise; every other
-  operation keeps it. Equality includes it; `covers_same` does not. Saved, it is
-  the `unit` key of a sequence, `"seconds"` or `"milliseconds"`, left out when
-  there is none.
 - `Extent`, the instants a sequence was observed over, as normalized spans.
   Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
   to everything, so existing behaviour is unchanged. `observed()`,
@@ -108,7 +71,7 @@
 - The `processing` module, re-exported at the crate root. A `Formula` is data
   that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
-  a stream id and a `Condition` on the values of that stream, and evaluated
+  a stream's label and a `Condition` on the values of that stream, and evaluated
   three-valued with an extent. A `Shift` never fails, keeping bounds at the
   ends of time and saturating the others. A `Between` span that no end event
   closes is open (see open spans in derived timelines).
@@ -168,17 +131,23 @@
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
-  - Streams: `insert_stream` (under the sequence's label, refusing one held,
-    `RecordError::Duplicate`), `remove_stream` (which returns the removed
-    stream, `None` for an unknown label), `relabel(old, new)`, `get`,
-    `points`, `intervals`, `contains`, `len`, `is_empty` and `labels`.
-  - `record_stream_event(label, event)` and `record_batch(events)` (events by
-    label) record by delegating to `Sequence::record_event` and
-    `Sequence::record_batch`, all or nothing across streams:
-    `RecordError::Unknown` for an unknown label, `RecordError::Refused` with
-    the stream's `SequenceError` when a stream refuses its events.
-    `observe(&extent)` narrows every stream at once. Every changing method
-    returns `RecordError`, which is `#[non_exhaustive]`.
+  - Streams, each a sequence under its label, unique in the system:
+    `insert_stream(sequence)` files it under its label and refuses one
+    already held (`RecordError::Duplicate`); `relabel(old, new)` moves a
+    stream to a new label, refusing an unknown `old` (`Unknown`) or a `new`
+    another stream holds (`Duplicate`), its own label being a no-op;
+    `remove_stream` returns the removed stream, `None` for an unknown label;
+    `get`, `points`, `intervals`, `contains`, `len`, `is_empty`, and `labels`
+    in label order.
+  - `record_stream_event(label, event)` records one event as
+    `Sequence::record_event` does, and `record_batch(events)`, a
+    `BTreeMap<String, Vec<Event>>`, records each list as
+    `Sequence::record_batch` does, all or nothing across streams: the first
+    unknown label in label order (`RecordError::Unknown`), then the first
+    refusing stream in label order (`RecordError::Refused`, holding the
+    stream's `SequenceError` as its `error` and `source`), is the error, and
+    nothing changes. `observe(&extent)` narrows every stream at once. Every
+    changing method returns `RecordError`, which is `#[non_exhaustive]`.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.
@@ -190,10 +159,14 @@
   `Processor` are documents that start with `"format": 3` (`FORMAT_VERSION`),
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
+  - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
+    `"milliseconds"`, the key left out otherwise), its `observed` extent and
+    its events or spans.
   - A system is `{ "format": 3, "mode", "streams" }`, its mode `"batch"` or
-    `"live"`, with its streams in id order. A stream is its id, under
-    `stream`, and its tagged `sequence`; a pattern and a declared input name
-    the stream they read under `stream` too.
+    `"live"`, with its streams in label order, each a sequence document
+    tagged with its type and keyed by its `label`; a label that appears twice
+    is refused, naming it. A pattern and a declared input name the stream they
+    read under `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans and extents are normalized, a span that ends
@@ -202,9 +175,9 @@
     `Processor::check`. Point streams of a system and the patterns of a
     processor are tagged with the `DType` of their values, as a `DType` is saved
     (`bool`, `integer`, `float` or `text`), the same names a declared input
-    uses; any other tag is an error naming the tag and the stream id, and a
-    tag that is not text, a number included, an error naming the `type` field
-    and the stream id. A tag or a key given as UTF-8 bytes, as some formats
+    uses; any other tag is an error naming the tag and the stream's label, and
+    a tag that is not text, a number included, an error naming the `type`
+    field and the stream's label. A tag or a key given as UTF-8 bytes, as some formats
     write strings, reads as the same text.
     A system is saved without processors, and a `processors` field in a system
     document is ignored on load. A float is a JSON number when finite, and a NaN,
@@ -231,23 +204,29 @@
   `A △ B`, `¬A` and `A[alpha, beta]` (`A` for `[0, 0]`), an operand whose label
   holds a space outside brackets written in parentheses, and transforms not
   folded: `A[1, 2][3, 4]`.
-- Format 3: a sequence document carries `"label": "<text>"` in place of
-  `"attribute"` and `"transformation"`; a format 2 document is refused.
+- A sequence records `Event`s alone, all or nothing:
+  `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
+  event's shape and dtype are checked first, then a timeline's intervals in
+  time order (by start, and at one start an interval not closed before one with
+  an end); nothing changes on any error. Points go in through one `Extend`, so
+  a batch of in-order points costs no sort. The refusal is a `SequenceError`:
+  `ShapeMismatch`, `DTypeMismatch { expected, found }`, or
+  `Interval(IntervalError)`, naming the first instant in time order that fails.
+- `TimeIntervalSequence::record_interval(start, end)`: `end` `None` opens a span
+  as `start_at`, an end for the span open since `start` closes it as `end_at`,
+  and any other end inserts the whole span as `insert`.
+- `Unit`, the unit the values of a sequence are in: `Seconds` or
+  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
+  `Sequence` carries an optional one, `None` from every constructor, read with
+  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
+  both operands have the same one, and give none otherwise; every other
+  operation keeps it. Equality includes it; `covers_same` does not. Nothing
+  converts between units.
 
 ## Removed
 
-- `StreamId`, `Update` and `UpdateError`, with `StreamSystem::update`,
-  `stream_ids` and `streams`: a stream is found by its sequence's label,
-  recorded into with `record_stream_event` and `record_batch`, and listed with
-  `labels`. Every changing method of a `StreamSystem` returns `RecordError`.
-- `RecordError::ShapeMismatch`, `ValueTypeMismatch` and `Timeline`: the
-  `SequenceError` inside `RecordError::Refused` carries them.
-- `insert_stream` no longer replaces a stream: it refuses a label already held.
-- A system accepts a timeline's intervals in `Event` order (by start, and at
-  one instant a start before a span), no longer in `Update`'s order (an end,
-  then a span, then a start), so some batches accepted before are refused, and
-  the reverse.
-- A saved system's stream is no longer `{"stream": id, "sequence": ..}`.
+- `RecordError::ShapeMismatch` and `ValueTypeMismatch`: the `SequenceError`
+  inside `RecordError::Refused` carries them.
 - `Attribute` and `SetOperation`, with `attribute()` and `set_attribute()` on
   the sequences and `Sequence::attribute()`: a sequence is described by its
   `label`.
@@ -257,10 +236,12 @@
   (`Bool`, `Integer`, `Float`, `Text`, each holding a `TimePointSequence` of
   its value type) and `Interval` for a timeline, in place of `TimePoint` and
   `TimeInterval`. `Sequence::into_time_point::<T>()` replaces
-  `AnyPointSequence::downcast`. Saved documents are unchanged.
-- `SequenceSystem`, the `sequence_system` module and their `serde` support:
-  a `StreamSystem` holds, records into and reads the streams. `RecordError`
-  stays at the crate root and is also in `stream_system`.
+  `AnyPointSequence::downcast`, and `Sequence::dtype()` replaces
+  `AnyPointSequence::value_type_name()`.
+- `SequenceSystem` and the `sequence_system` module: a `StreamSystem` holds,
+  records into and reads the streams. Its `insert_stream` refuses a label
+  already held, where `SequenceSystem::insert` replaced the sequence.
+  `RecordError` stays at the crate root and is also in `stream_system`.
 - `sequence_system::Batch`, the recording buffer, and `Batch` at the crate
   root: a system records a `BTreeMap` of events by label with
   `StreamSystem::record_batch`.

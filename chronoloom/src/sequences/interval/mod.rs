@@ -81,7 +81,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
-/// call or update or in the same update; a span ending at or before it is
+/// call or batch or in the same [`record_batch`]; a span ending at or before it is
 /// accepted, and merges into the open span when it touches it. A start at the end of
 /// the last span re-opens it: the two read as one span, but [`end_at`] refuses
 /// an end at or before the start, so the span recorded before is never cut.
@@ -153,7 +153,8 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// operands' labels: `A ∪ B`, `A ∩ B`, `A \ B` and `A △ B` for the set
 /// operations, `¬A` for the [`complement`], and `A[alpha, beta]` for a
 /// [`transform`], `A` itself for `[0, 0]`. An operand whose label holds a
-/// space outside parentheses and square brackets is grouped, so the result
+/// space outside parentheses and square brackets, or whose brackets are
+/// unbalanced, is grouped, so the result
 /// reads one way: `(A ∪ B) ∩ C`, and so is a complement under a transform,
 /// `(¬A)[1, 2]`. The label is a description, not a recipe:
 /// a chain of one operation is grouped too, `(A ∪ B) ∪ C`, and the result can
@@ -234,6 +235,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// [`symmetric_difference`]: TimeIntervalSequence::symmetric_difference
 /// [`union`]: TimeIntervalSequence::union
 /// [`insert`]: TimeIntervalSequence::insert
+/// [`record_batch`]: crate::sequences::Sequence::record_batch
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
 /// [`len`]: TimeIntervalSequence::len

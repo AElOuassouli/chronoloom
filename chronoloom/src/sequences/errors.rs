@@ -11,7 +11,7 @@ use crate::primitives::{DType, IntervalError};
 ///
 /// [`Sequence`]: crate::sequences::Sequence
 /// [`Sequence::record_batch`]: crate::sequences::Sequence::record_batch
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SequenceError {
     /// A point was recorded into a timeline, or an interval into a point

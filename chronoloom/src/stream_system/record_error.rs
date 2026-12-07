@@ -13,7 +13,7 @@ use crate::sequences::SequenceError;
 ///
 /// [`insert_stream`]: crate::StreamSystem::insert_stream
 /// [`StreamSystem`]: crate::StreamSystem
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecordError {
     /// The system holds no stream labelled `stream`.

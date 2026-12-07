@@ -8,7 +8,7 @@ mod streams;
 #[path = "common/time_order.rs"]
 mod time_order;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::error::Error as _;
 
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
@@ -348,6 +348,59 @@ fn record_errors_describe_themselves_and_their_source() {
         refused.source().map(ToString::to_string),
         Some(SequenceError::ShapeMismatch.to_string())
     );
+}
+
+#[test]
+fn sequence_and_record_errors_are_hash_keys() {
+    let sequence_errors = [
+        SequenceError::ShapeMismatch,
+        SequenceError::DTypeMismatch {
+            expected: DType::Text,
+            found: DType::Integer,
+        },
+        SequenceError::Interval(IntervalError::AfterOpenSpan {
+            open: 10,
+            start: 20,
+        }),
+    ];
+    let distinct: HashSet<SequenceError> = sequence_errors
+        .iter()
+        .cloned()
+        .chain(sequence_errors.iter().cloned())
+        .collect();
+    assert_eq!(distinct.len(), sequence_errors.len());
+    for error in &sequence_errors {
+        assert!(distinct.contains(error));
+    }
+
+    let record_errors = [
+        RecordError::Unknown {
+            stream: "window".to_owned(),
+        },
+        RecordError::Duplicate {
+            stream: "window".to_owned(),
+        },
+        RecordError::Refused {
+            stream: "window".to_owned(),
+            error: SequenceError::ShapeMismatch,
+        },
+        RecordError::Refused {
+            stream: "window".to_owned(),
+            error: SequenceError::Interval(IntervalError::AfterOpenSpan {
+                open: 10,
+                start: 20,
+            }),
+        },
+    ];
+    let distinct: HashSet<RecordError> = record_errors
+        .iter()
+        .cloned()
+        .chain(record_errors.iter().cloned())
+        .collect();
+    assert_eq!(distinct.len(), record_errors.len());
+    for error in &record_errors {
+        assert!(distinct.contains(error));
+    }
 }
 
 /// What the `up` timeline of [`up_system`] is observed over: one run holding

@@ -24,7 +24,7 @@
   instant the span was (re-)opened, and `end_at(i64::MAX)` closes it too. A
   start at the end of the last span re-opens it, reading as one span with it,
   and an end at or before that start is refused, on the sequence as in one or
-  several updates, so the span recorded before is never cut. A start grows the
+  several batches (`record_batch`), so the span recorded before is never cut. A start grows the
   observed extent by its own instant only and an end grows it to the closed
   span, so a start then an end cover what inserting the whole span covers, and
   over one run of the extent give the same timeline, extent included.
@@ -42,9 +42,9 @@
   saved timeline keep the span open and cut the runs after its own the same
   way; `with_observed(Extent::everything())` cuts it at the open instant.
 - `insert` now returns a `Result`. While a span is open it refuses a span
-  ending after the instant the span was opened, with the error an update
-  holding both the start and the span gives, so the result does not depend on
-  how updates are cut: `IntervalError::StartBeforeLastEnd` for a span starting
+  ending after the instant the span was opened, with the error a batch
+  (`record_batch`) holding both the start and the span gives, so the result
+  does not depend on how batches are cut: `IntervalError::StartBeforeLastEnd` for a span starting
   at or before that instant, `IntervalError::AfterOpenSpan` after it. `extend`
   skips the spans `insert` refuses.
 - Open spans in derived timelines: a result is open when it is ongoing because
@@ -202,8 +202,9 @@
   Set operations, `complement` and `transform` give their result a default
   label written out of their operands' labels: `A ∪ B`, `A ∩ B`, `A \ B`,
   `A △ B`, `¬A` and `A[alpha, beta]` (`A` for `[0, 0]`), an operand whose label
-  holds a space outside brackets written in parentheses, and transforms not
-  folded: `A[1, 2][3, 4]`.
+  holds a space outside parentheses and square brackets, or whose brackets are
+  unbalanced, written in parentheses, a transformed complement written
+  `(¬A)[1, 2]`, and transforms not folded: `A[1, 2][3, 4]`.
 - A sequence records `Event`s alone, all or nothing:
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in

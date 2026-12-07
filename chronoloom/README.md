@@ -222,7 +222,8 @@ two timelines.
 A set operation, `complement` and `transform` label their result out of their
 operands' labels, as `up ∩ maintenance` above: `A ∪ B`, `A ∩ B`, `A \ B`,
 `A △ B`, `¬A` and `A[alpha, beta]`, an operand whose label holds a space outside
-brackets written in parentheses. A set operation keeps the unit when both operands have the same
+parentheses and square brackets, or whose brackets are unbalanced, written in
+parentheses, and a transformed complement written `(¬A)[1, 2]`. A set operation keeps the unit when both operands have the same
 one, and gives none otherwise.
 
 ## Moving a timeline in time

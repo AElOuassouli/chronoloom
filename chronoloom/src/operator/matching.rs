@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 
 use super::reading::{mismatch, points};
 
@@ -21,7 +20,7 @@ impl Matching {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<Sequence, ProcessError> {
         let (points, dtype) = points(&self.pattern.stream, inputs)?;
         let mut matching = self

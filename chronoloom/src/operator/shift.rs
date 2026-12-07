@@ -6,7 +6,6 @@ use crate::primitives::Timestamp;
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 use super::plan::Node;
 
@@ -28,7 +27,7 @@ impl Shift {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         Ok(self
             .inner

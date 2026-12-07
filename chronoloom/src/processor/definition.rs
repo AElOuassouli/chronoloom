@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::operator::compile_recipe;
 use crate::processing::{self, Input, ProcessError, Recipe};
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 use crate::stream_system::StreamSystem;
 
 use super::ProcessorId;
@@ -60,16 +59,16 @@ use super::ProcessorId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Processor {
     id: ProcessorId,
-    output: StreamId,
+    output: String,
     recipe: Recipe,
-    declared: BTreeMap<StreamId, Input>,
+    declared: BTreeMap<String, Input>,
 }
 
 impl Processor {
     /// A processor, identified by `id`, producing `output` from `recipe`.
     pub fn new(
         id: impl Into<ProcessorId>,
-        output: impl Into<StreamId>,
+        output: impl Into<String>,
         recipe: impl Into<Recipe>,
     ) -> Self {
         Self {
@@ -82,7 +81,7 @@ impl Processor {
 
     /// Declare what the input `stream` must be.
     #[must_use]
-    pub fn with_input(mut self, stream: impl Into<StreamId>, input: Input) -> Self {
+    pub fn with_input(mut self, stream: impl Into<String>, input: Input) -> Self {
         self.declared.insert(stream.into(), input);
         self
     }
@@ -93,9 +92,9 @@ impl Processor {
         &self.id
     }
 
-    /// The id of the output.
+    /// The name of the output.
     #[must_use]
-    pub const fn output(&self) -> &StreamId {
+    pub fn output(&self) -> &str {
         &self.output
     }
 
@@ -108,10 +107,13 @@ impl Processor {
     /// Every stream the processor reads: the streams of its formula and the declared
     /// inputs.
     #[must_use]
-    pub fn inputs(&self) -> BTreeSet<&StreamId> {
+    pub fn inputs(&self) -> BTreeSet<&str> {
         let mut read = Vec::new();
         self.recipe.read_streams(&mut read);
-        read.into_iter().chain(self.declared.keys()).collect()
+        read.into_iter()
+            .chain(self.declared.keys())
+            .map(String::as_str)
+            .collect()
     }
 
     /// What the input `stream` was declared to be, if it was.
@@ -157,7 +159,7 @@ impl Processor {
             |stream| stream == &self.output,
             system.stream_map(),
         )?;
-        if self.inputs().contains(&self.output) {
+        if self.inputs().contains(self.output.as_str()) {
             return Err(ProcessError::Cycle {
                 streams: vec![self.output.clone()],
             });
@@ -166,7 +168,7 @@ impl Processor {
     }
 
     /// The inputs whose shape was declared.
-    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<StreamId, Input> {
+    pub(crate) const fn declared_inputs(&self) -> &BTreeMap<String, Input> {
         &self.declared
     }
 
@@ -178,7 +180,7 @@ impl Processor {
     /// otherwise the first [`ProcessError`] the recipe meets.
     pub(crate) fn run(
         &self,
-        system: &BTreeMap<StreamId, Sequence>,
+        system: &BTreeMap<String, Sequence>,
     ) -> Result<Sequence, ProcessError> {
         processing::check_declared(&self.declared, |stream| stream == &self.output, system)?;
         compile_recipe(&self.recipe).batch(system)

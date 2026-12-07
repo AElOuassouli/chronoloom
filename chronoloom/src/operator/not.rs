@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 use super::plan::Node;
 
@@ -23,7 +22,7 @@ impl Not {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         Ok(self.input.batch(inputs)?.complement())
     }

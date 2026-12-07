@@ -2,8 +2,6 @@
 
 use core::fmt;
 
-use crate::stream_system::StreamId;
-
 /// Why a formula, an output or a processor could not be evaluated.
 ///
 /// Evaluation reads a system and never changes it, and a processor applied to
@@ -15,26 +13,26 @@ pub enum ProcessError {
     /// The system records no sequence for `stream`.
     UnknownStream {
         /// The stream nothing is recorded for.
-        stream: StreamId,
+        stream: String,
     },
 
     /// A state formula read `stream`, which is a point sequence, not a timeline.
     NotATimeline {
         /// The point sequence that was read as a timeline.
-        stream: StreamId,
+        stream: String,
     },
 
     /// A pattern read `stream`, which is a timeline, not a point sequence.
     NotPoints {
         /// The timeline that was read as points.
-        stream: StreamId,
+        stream: String,
     },
 
     /// A pattern's condition is over another value type than the points of
     /// the stream it reads.
     ValueTypeMismatch {
         /// The point sequence the pattern reads.
-        stream: StreamId,
+        stream: String,
         /// The value type the stream's points carry.
         expected: &'static str,
         /// The value type the pattern's condition is over.
@@ -45,14 +43,14 @@ pub enum ProcessError {
     Cycle {
         /// The outputs on the cycle, in id order. A cycle of one
         /// is an output that reads itself.
-        streams: Vec<StreamId>,
+        streams: Vec<String>,
     },
 
     /// `stream` is declared as an input and is also an output of the processor,
     /// so every read of it reads the output and the declaration is dead.
     InputIsOutput {
         /// The stream that is both.
-        stream: StreamId,
+        stream: String,
     },
 
     /// `error` was found in the output filed under `output`; what
@@ -61,7 +59,7 @@ pub enum ProcessError {
     /// [`Processor::validate`]: crate::processor::Processor::validate
     InOutput {
         /// The id of the output.
-        output: StreamId,
+        output: String,
         /// What is wrong with it.
         error: Box<ProcessError>,
     },
@@ -90,7 +88,7 @@ impl fmt::Display for ProcessError {
                  but the condition is over `{found}`"
             ),
             Self::Cycle { streams } => {
-                let streams: Vec<&str> = streams.iter().map(StreamId::as_str).collect();
+                let streams: Vec<&str> = streams.iter().map(String::as_str).collect();
                 write!(
                     f,
                     "the outputs {} read each other in a circle",

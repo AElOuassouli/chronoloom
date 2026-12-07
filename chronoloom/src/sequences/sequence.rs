@@ -88,8 +88,8 @@ crate::sequences::dtypes!(
     /// ```
     ///
     /// There is deliberately no public mutable access to the sequence inside.
-    /// Events reach a sequence inside a stream system through an [`Update`]
-    /// instead, and its label changes through [`StreamSystem::relabel`].
+    /// Events reach a sequence inside a stream system through
+    /// [`StreamSystem::record_batch`] instead, and its label changes through [`StreamSystem::relabel`].
     ///
     /// Two sequences are equal when they are the same variant and the
     /// sequences inside are equal: sequences of different dtypes are never
@@ -102,7 +102,7 @@ crate::sequences::dtypes!(
     /// [`into_time_point`]: Sequence::into_time_point
     /// [`StreamSystem`]: crate::StreamSystem
     /// [`StreamSystem::relabel`]: crate::StreamSystem::relabel
-    /// [`Update`]: crate::Update
+    /// [`StreamSystem::record_batch`]: crate::StreamSystem::record_batch
     #[derive(Debug, Clone, PartialEq)]
 );
 

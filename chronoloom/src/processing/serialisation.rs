@@ -11,7 +11,6 @@ use serde::{de, ser, Deserialize, Deserializer, Serialize, Serializer};
 use crate::serialisation::{
     supported_value_types, DocumentValue, DocumentValueRef, TextTagged, TypeTag,
 };
-use crate::stream_system::StreamId;
 
 use super::condition::{Condition, Pattern};
 
@@ -54,7 +53,7 @@ macro_rules! tagged_condition_with {
         impl ConditionBody {
             /// The pattern on `stream`, or `stream` back for a tag that names
             /// no dtype.
-            fn into_pattern(self, stream: StreamId) -> Result<Pattern, StreamId> {
+            fn into_pattern(self, stream: String) -> Result<Pattern, String> {
                 match self {
                     $(Self::$variant { condition } => Ok(Pattern::new(
                         stream,
@@ -72,7 +71,7 @@ crate::sequences::dtypes!(tagged_condition_with,);
 #[derive(Serialize)]
 #[serde(rename = "Pattern")]
 struct PatternRef<'a> {
-    stream: &'a StreamId,
+    stream: &'a String,
     #[serde(flatten)]
     condition: ConditionRef<'a>,
 }
@@ -102,7 +101,7 @@ impl Serialize for Pattern {
 
 #[derive(Deserialize)]
 struct PatternBody {
-    stream: StreamId,
+    stream: String,
     // The condition reads the tag without taking it, so it comes first; it
     // refuses a tag that is not text, naming the field.
     #[serde(flatten)]
@@ -136,7 +135,7 @@ impl<'de> Deserialize<'de> for Pattern {
             tag: Captured(tag),
         } = PatternBody::deserialize(deserializer)?;
 
-        let named = |stream: &StreamId, problem: String| {
+        let named = |stream: &String, problem: String| {
             de::Error::custom(format_args!("the pattern on `{stream}`: {problem}"))
         };
         let TextTagged(condition) = condition.map_err(|error| named(&stream, error))?;

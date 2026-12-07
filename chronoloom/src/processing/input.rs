@@ -4,7 +4,6 @@ use core::any::type_name;
 use core::fmt;
 
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 
 use super::errors::ProcessError;
 use crate::primitives::DType;
@@ -45,18 +44,18 @@ impl Input {
 
     /// Whether `sequence`, the stream `stream`, is what the input
     /// declares.
-    pub(crate) fn check(&self, stream: &StreamId, sequence: &Sequence) -> Result<(), ProcessError> {
+    pub(crate) fn check(&self, stream: &str, sequence: &Sequence) -> Result<(), ProcessError> {
         match (self, sequence.dtype()) {
             (Self::Timeline, None) => Ok(()),
             (Self::Timeline, Some(_)) => Err(ProcessError::NotATimeline {
-                stream: stream.clone(),
+                stream: stream.to_owned(),
             }),
             (Self::Points(_), None) => Err(ProcessError::NotPoints {
-                stream: stream.clone(),
+                stream: stream.to_owned(),
             }),
             (Self::Points(dtype), Some(held)) if held != *dtype => {
                 Err(ProcessError::ValueTypeMismatch {
-                    stream: stream.clone(),
+                    stream: stream.to_owned(),
                     expected: value_type_name(held),
                     found: value_type_name(*dtype),
                 })

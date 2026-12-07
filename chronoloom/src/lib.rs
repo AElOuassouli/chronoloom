@@ -89,10 +89,10 @@
 //! # Stream systems
 //!
 //! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject by
-//! [`StreamId`]. A stream is a timeline or points of one [`PointValue`] type
+//! label. A stream is a timeline or points of one [`PointValue`] type
 //! (`bool`, `i64`, `f64` or `String`), whose [`DType`] names it as data. Live mode is a placeholder for now,
-//! behaving exactly as batch mode. An [`update`](StreamSystem::update) records
-//! into the streams, all or nothing. A recorded stream is never rewritten:
+//! behaving exactly as batch mode. [`StreamSystem::record_batch`] records
+//! into the streams, all or nothing across them. A recorded stream is never rewritten:
 //! cleaning one is evaluating a processor and inserting its output as a new
 //! stream. As a dataset, [`StreamSystem::observe`] and
 //! [`StreamSystem::slice`] narrow every stream to an extent or a window of time
@@ -166,6 +166,4 @@ pub use primitives::{
 pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, Recipe};
 pub use processor::{Processor, ProcessorId};
 pub use sequences::{Extent, SequenceError, TimeIntervalSequence, TimePointSequence, Unit};
-pub use stream_system::{
-    DatasetMode, PointValue, RecordError, Sequence, StreamId, StreamSystem, Update, UpdateError,
-};
+pub use stream_system::{DatasetMode, PointValue, RecordError, Sequence, StreamSystem};

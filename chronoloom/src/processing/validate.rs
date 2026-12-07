@@ -1,7 +1,5 @@
 //! Checking a processor against the inputs it declares, without a system.
 
-use crate::stream_system::StreamId;
-
 use super::condition::Pattern;
 use super::errors::ProcessError;
 use super::events::Events;
@@ -12,15 +10,15 @@ use crate::processor::Processor;
 
 /// What one leaf of an output reads.
 enum Read<'a> {
-    Timeline(&'a StreamId),
+    Timeline(&'a String),
     Points {
-        stream: &'a StreamId,
+        stream: &'a String,
         value_type: Option<&'static str>,
     },
 }
 
 impl Read<'_> {
-    const fn stream(&self) -> &StreamId {
+    const fn stream(&self) -> &String {
         match self {
             Self::Timeline(stream) | Self::Points { stream, .. } => stream,
         }
@@ -113,9 +111,9 @@ pub(crate) fn problems(
 
     let mut read = Vec::new();
     recipe.read_streams(&mut read);
-    if read.contains(&output) {
+    if read.iter().any(|stream| stream.as_str() == output) {
         problems.push(ProcessError::Cycle {
-            streams: vec![output.clone()],
+            streams: vec![output.to_owned()],
         });
         if stop_at_first {
             return Err(problems);
@@ -147,7 +145,7 @@ pub(crate) fn problems(
         };
         let found = problem.is_some();
         problems.extend(problem.map(|error| ProcessError::InOutput {
-            output: output.clone(),
+            output: output.to_owned(),
             error: Box::new(error),
         }));
         if stop_at_first && found {

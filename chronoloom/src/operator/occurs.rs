@@ -7,7 +7,6 @@ use crate::processing::{Pattern, ProcessError};
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 use super::reading::read;
 
@@ -23,7 +22,7 @@ impl Occurs {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let marks = read(&self.pattern, inputs)?;
         let spans = marks

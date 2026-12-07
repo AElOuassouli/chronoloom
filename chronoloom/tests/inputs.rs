@@ -6,7 +6,7 @@
 mod update;
 
 use chronoloom::{
-    Condition, DType, Events, Formula, Input, Pattern, ProcessError, Processor, Recipe,
+    Condition, DType, Events, Formula, Input, Pattern, ProcessError, Processor, Recipe, Sequence,
     StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -171,26 +171,32 @@ fn check_reports_the_first_problem_validate_lists() {
 fn world() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "temperature",
-            TimePointSequence::from_events("temperature", vec![TimePointEvent::new(1, 2.0_f64)]),
-        )
+            vec![TimePointEvent::new(1, 2.0_f64)],
+        ))
         .unwrap();
     system
-        .insert_stream(
+        .insert_stream(TimeIntervalSequence::from_spans(
             "door",
-            TimeIntervalSequence::from_spans("door", vec![TimeIntervalEvent::span(0, 5).unwrap()]),
-        )
+            vec![TimeIntervalEvent::span(0, 5).unwrap()],
+        ))
         .unwrap();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "log",
-            TimePointSequence::from_events(
-                "log",
-                vec![TimePointEvent::new(2, String::from("boot"))],
-            ),
-        )
+            vec![TimePointEvent::new(2, String::from("boot"))],
+        ))
         .unwrap();
+    system
+}
+
+/// The world with `sequence` in place of the stream of its label.
+fn replaced(sequence: impl Into<Sequence>) -> StreamSystem {
+    let sequence = sequence.into();
+    let mut system = world();
+    system.remove_stream(sequence.label());
+    system.insert_stream(sequence).unwrap();
     system
 }
 
@@ -210,10 +216,7 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         })
     );
 
-    let mut flipped = world();
-    flipped
-        .insert_stream("door", TimePointSequence::<f64>::new("door"))
-        .unwrap();
+    let flipped = replaced(TimePointSequence::<f64>::new("door"));
     assert_eq!(
         update::run(&flipped, &processor).err(),
         Some(ProcessError::NotATimeline {
@@ -221,10 +224,7 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         })
     );
 
-    let mut flipped = world();
-    flipped
-        .insert_stream("temperature", TimeIntervalSequence::new("temperature"))
-        .unwrap();
+    let flipped = replaced(TimeIntervalSequence::new("temperature"));
     assert_eq!(
         update::run(&flipped, &processor).err(),
         Some(ProcessError::NotPoints {
@@ -232,19 +232,13 @@ fn a_stream_system_holds_its_streams_to_the_declarations() {
         })
     );
 
-    let mut integers = world();
-    integers
-        .insert_stream("temperature", TimePointSequence::<i64>::new("temperature"))
-        .unwrap();
+    let integers = replaced(TimePointSequence::<i64>::new("temperature"));
     assert!(matches!(
         update::run(&integers, &processor),
         Err(ProcessError::ValueTypeMismatch { stream, .. }) if stream.as_str() == "temperature"
     ));
 
-    let mut flags = world();
-    flags
-        .insert_stream("log", TimePointSequence::<bool>::new("log"))
-        .unwrap();
+    let flags = replaced(TimePointSequence::<bool>::new("log"));
     assert!(matches!(
         update::run(&flags, &processor),
         Err(ProcessError::ValueTypeMismatch { stream, .. }) if stream.as_str() == "log"
@@ -256,7 +250,7 @@ fn a_processor_without_declarations_reads_what_its_formula_reads() {
     let processor = [Processor::new("open", "open", Formula::state("door"))];
     let mut system = StreamSystem::batch();
     system
-        .insert_stream("door", TimeIntervalSequence::new("door"))
+        .insert_stream(TimeIntervalSequence::new("door"))
         .unwrap();
 
     assert!(update::run(&system, &processor).is_ok());
@@ -280,10 +274,7 @@ fn evaluating_a_processor_once_holds_the_system_to_the_declarations_and_stores_n
     );
     assert!(!system.contains("open"));
 
-    let mut flipped = world();
-    flipped
-        .insert_stream("door", TimePointSequence::<f64>::new("door"))
-        .unwrap();
+    let flipped = replaced(TimePointSequence::<f64>::new("door"));
     assert_eq!(
         processor.evaluate(&flipped),
         Err(ProcessError::NotATimeline {

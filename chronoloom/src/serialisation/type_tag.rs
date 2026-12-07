@@ -97,7 +97,7 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for TextTagMap<A> {
 }
 
 /// A key of a tagged body: text, or bytes that are not UTF-8.
-enum Key {
+pub(super) enum Key {
     Text(String),
     Bytes(Vec<u8>),
 }

@@ -2,15 +2,15 @@
 //! it: the processors, their evaluation order, and the changes that evaluate
 //! them again over the streams of a system, given as a map.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::primitives::Event;
 use crate::processing::ProcessError;
 use crate::processor::{Processor, ProcessorId};
 use crate::sequences::Extent;
 use crate::sequences::Sequence;
 use crate::stream_system::streams::{self, Streams};
-use crate::stream_system::Update;
-use crate::stream_system::{RecordError, StreamId};
+use crate::stream_system::RecordError;
 
 use super::order::{affected, evaluate, evaluation_order, producer, readers, Processors};
 use super::{Report, UpdateError};
@@ -33,34 +33,37 @@ pub(crate) struct Orchestration {
 }
 
 impl Orchestration {
-    /// Record `update` into `streams`, then evaluate again the processors that
+    /// Record `events` into `streams`, then evaluate again the processors that
     /// read what it changed, directly or through the output of a processor
     /// that changed.
     pub(crate) fn update(
         &self,
         streams: &mut Streams,
-        update: Update,
+        events: BTreeMap<String, Vec<Event>>,
     ) -> Result<Report, UpdateError> {
-        let ids: BTreeSet<StreamId> = update.chunks.iter().map(|(id, _)| id.clone()).collect();
+        let ids: BTreeSet<String> = events.keys().cloned().collect();
         if let Some(id) = ids.iter().find(|id| self.is_derived(id.as_str())) {
             return Err(UpdateError::Derived { stream: id.clone() });
         }
 
         self.change(streams, Some(ids), |streams| {
-            streams::record_update(streams, update)
+            streams::record_batch(streams, events)
         })
     }
 
-    /// Add or replace the stream under `id`, then evaluate again the
-    /// processors that read it.
+    /// Add the stream under its label, then evaluate again the processors
+    /// that read it.
     pub(crate) fn insert_stream(
         &self,
         streams: &mut Streams,
-        id: StreamId,
         sequence: Sequence,
     ) -> Result<Report, UpdateError> {
+        let id = sequence.label().to_owned();
         self.writable(&id)?;
         self.change(streams, Some(BTreeSet::from([id.clone()])), |streams| {
+            if streams.contains_key(&id) {
+                return Err(RecordError::Duplicate { stream: id });
+            }
             streams.insert(id, sequence);
             Ok(())
         })
@@ -73,7 +76,7 @@ impl Orchestration {
         streams: &mut Streams,
         id: &str,
     ) -> Result<Option<Sequence>, UpdateError> {
-        let id = StreamId::from(id);
+        let id = String::from(id);
         self.writable(&id)?;
         if let Some(by) = self.reader_of(id.as_str()) {
             let by = by.id().clone();
@@ -90,12 +93,12 @@ impl Orchestration {
         processor: Processor,
     ) -> Result<Report, UpdateError> {
         let id = processor.id().clone();
-        let output = processor.output().clone();
+        let output = processor.output().to_owned();
         let cycle = |streams| UpdateError::Process {
             processor: id.clone(),
             error: ProcessError::Cycle { streams },
         };
-        if processor.inputs().contains(&output) {
+        if processor.inputs().contains(output.as_str()) {
             return Err(cycle(vec![output]));
         }
         if self.processors.contains_key(&id) {
@@ -141,9 +144,9 @@ impl Orchestration {
             .get(id)
             .ok_or_else(|| UpdateError::UnknownProcessor { id: id.into() })?;
         let output = processor.output();
-        if let Some(reader) = self.reader_of(output.as_str()) {
+        if let Some(reader) = self.reader_of(output) {
             return Err(UpdateError::Read {
-                stream: output.clone(),
+                stream: output.to_owned(),
                 by: reader.id().clone(),
             });
         }
@@ -154,7 +157,7 @@ impl Orchestration {
             .expect("the processor was just found");
         self.order = evaluation_order(&self.processors)
             .expect("taking a processor out of an order without cycles leaves none");
-        streams.remove(processor.output().as_str());
+        streams.remove(processor.output());
         Ok(processor)
     }
 
@@ -165,7 +168,7 @@ impl Orchestration {
         id: &str,
         label: String,
     ) -> Result<(), UpdateError> {
-        let id = StreamId::from(id);
+        let id = String::from(id);
         self.writable(&id)?;
         Ok(streams::relabel(streams, id.as_str(), label)?)
     }
@@ -177,7 +180,7 @@ impl Orchestration {
         streams: &mut Streams,
         extent: &Extent,
     ) -> Result<Report, UpdateError> {
-        let derived: BTreeSet<StreamId> = self.derived(streams).cloned().collect();
+        let derived: BTreeSet<String> = self.derived(streams).cloned().collect();
         self.change(streams, None, |streams| {
             // Derived streams are left as they were, so that evaluating their
             // processors again compares the new outputs with the old ones.
@@ -195,7 +198,7 @@ impl Orchestration {
     pub(crate) fn derived<'a>(
         &'a self,
         streams: &'a Streams,
-    ) -> impl Iterator<Item = &'a StreamId> + 'a {
+    ) -> impl Iterator<Item = &'a String> + 'a {
         streams.keys().filter(|id| self.is_derived(id.as_str()))
     }
 
@@ -225,7 +228,7 @@ impl Orchestration {
     fn change(
         &self,
         streams: &mut Streams,
-        changed: Option<BTreeSet<StreamId>>,
+        changed: Option<BTreeSet<String>>,
         edit: impl FnOnce(&mut Streams) -> Result<(), RecordError>,
     ) -> Result<Report, UpdateError> {
         let mut edited = streams.clone();
@@ -241,9 +244,11 @@ impl Orchestration {
     }
 
     /// Refuse to write into `id` if it is derived or a processor's output.
-    fn writable(&self, id: &StreamId) -> Result<(), UpdateError> {
-        if self.is_derived(id.as_str()) {
-            return Err(UpdateError::Derived { stream: id.clone() });
+    fn writable(&self, id: &str) -> Result<(), UpdateError> {
+        if self.is_derived(id) {
+            return Err(UpdateError::Derived {
+                stream: id.to_owned(),
+            });
         }
         Ok(())
     }

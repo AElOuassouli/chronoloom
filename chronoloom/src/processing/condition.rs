@@ -6,7 +6,6 @@ use core::fmt;
 use crate::primitives::Timestamp;
 use crate::sequences::TimePointSequence;
 use crate::sequences::{PointValue, Sequence};
-use crate::stream_system::StreamId;
 
 /// What a point's value must satisfy, as data over the value type `T`.
 ///
@@ -334,7 +333,7 @@ fn matching_with<T: PointValue>(
 /// [`Display`]: core::fmt::Display
 /// [`ProcessError::ValueTypeMismatch`]: super::ProcessError::ValueTypeMismatch
 pub struct Pattern {
-    pub(crate) stream: StreamId,
+    pub(crate) stream: String,
     pub(crate) condition: Box<dyn ErasedCondition>,
 }
 
@@ -342,7 +341,7 @@ impl Pattern {
     /// The points of `stream` whose value satisfies `condition`.
     #[must_use]
     pub fn new<T: PointValue + PartialOrd>(
-        stream: impl Into<StreamId>,
+        stream: impl Into<String>,
         condition: Condition<T>,
     ) -> Self {
         Self {
@@ -353,7 +352,7 @@ impl Pattern {
 
     /// The id of the stream the pattern reads.
     #[must_use]
-    pub const fn stream(&self) -> &StreamId {
+    pub const fn stream(&self) -> &String {
         &self.stream
     }
 

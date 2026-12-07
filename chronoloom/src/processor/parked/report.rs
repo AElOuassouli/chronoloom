@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::stream_system::StreamId;
-
 /// What a change to a stream system did to its derived streams.
 ///
 /// An `update`, `insert_stream` or `add_processor` evaluates again only the processors that
@@ -14,14 +12,14 @@ use crate::stream_system::StreamId;
 /// output differs (a processor that reads only unchanged outputs does not run), so a host can tell "unchanged" from "not looked at".
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Report {
-    pub(super) changed: BTreeSet<StreamId>,
-    pub(super) evaluated: BTreeSet<StreamId>,
+    pub(super) changed: BTreeSet<String>,
+    pub(super) evaluated: BTreeSet<String>,
 }
 
 impl Report {
     /// The derived streams whose content changed, appeared or disappeared.
     #[must_use]
-    pub(crate) const fn changed(&self) -> &BTreeSet<StreamId> {
+    pub(crate) const fn changed(&self) -> &BTreeSet<String> {
         &self.changed
     }
 
@@ -29,7 +27,7 @@ impl Report {
     /// not their content changed. A processor whose inputs all came out
     /// unchanged is not among them.
     #[must_use]
-    pub(crate) const fn evaluated(&self) -> &BTreeSet<StreamId> {
+    pub(crate) const fn evaluated(&self) -> &BTreeSet<String> {
         &self.evaluated
     }
 

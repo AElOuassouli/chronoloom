@@ -4,7 +4,6 @@ use core::fmt;
 use std::collections::BTreeMap;
 
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 
 use super::errors::ProcessError;
 use super::events::Events;
@@ -34,13 +33,13 @@ impl Recipe {
     /// As the formula and the events.
     pub(crate) fn evaluate(
         &self,
-        system: &BTreeMap<StreamId, Sequence>,
+        system: &BTreeMap<String, Sequence>,
     ) -> Result<Sequence, ProcessError> {
         compile_recipe(self).batch(system)
     }
 
     /// Every stream the output reads, with repeats.
-    pub(crate) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a StreamId>) {
+    pub(crate) fn read_streams<'a>(&'a self, streams: &mut Vec<&'a String>) {
         match self {
             Self::Timeline(formula) => formula.read_streams(streams),
             Self::Points(events) => events.read_streams(streams),
@@ -72,9 +71,9 @@ impl fmt::Display for Recipe {
 /// The streams of `system` are what the declared `inputs` say, none being an
 /// output.
 pub(crate) fn check_declared(
-    inputs: &BTreeMap<StreamId, Input>,
-    is_output: impl Fn(&StreamId) -> bool,
-    system: &BTreeMap<StreamId, Sequence>,
+    inputs: &BTreeMap<String, Input>,
+    is_output: impl Fn(&String) -> bool,
+    system: &BTreeMap<String, Sequence>,
 ) -> Result<(), ProcessError> {
     for (stream, input) in inputs {
         if is_output(stream) {

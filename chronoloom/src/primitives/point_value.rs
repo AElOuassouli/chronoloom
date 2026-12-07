@@ -23,10 +23,10 @@ use super::dtype::DType;
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
 ///
 /// let mut system = StreamSystem::batch();
-/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+/// system.insert_stream(TimePointSequence::from_events("log", vec![
 ///     TimePointEvent::new(10, String::from("boot")),
 /// ]))?;
-/// # Ok::<(), chronoloom::UpdateError>(())
+/// # Ok::<(), chronoloom::RecordError>(())
 /// ```
 ///
 /// A value type of one's own, or even a `&str`, is refused:
@@ -38,7 +38,7 @@ use super::dtype::DType;
 /// struct Reading(f64);
 ///
 /// let mut system = StreamSystem::batch();
-/// system.insert_stream("sensor", TimePointSequence::from_events("sensor", vec![
+/// system.insert_stream(TimePointSequence::from_events("sensor", vec![
 ///     TimePointEvent::new(10, Reading(21.5)),
 /// ]));
 /// ```
@@ -47,7 +47,7 @@ use super::dtype::DType;
 /// use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
 ///
 /// let mut system = StreamSystem::batch();
-/// system.insert_stream("log", TimePointSequence::from_events("log", vec![
+/// system.insert_stream(TimePointSequence::from_events("log", vec![
 ///     TimePointEvent::new(10, "boot"),
 /// ]));
 /// ```

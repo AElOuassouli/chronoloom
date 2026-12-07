@@ -1,18 +1,20 @@
-//! A [`StreamSystem`] as a document: its mode and its streams in id order.
+//! A [`StreamSystem`] as a document: its mode and its streams in label order,
+//! each a sequence document whose `label` is its key in the system.
 
 use core::fmt;
 use std::collections::BTreeSet;
 
-use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use serde::de::{self, value, DeserializeSeed, IntoDeserializer, MapAccess};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 use crate::stream_system::{DatasetMode, StreamSystem};
 
 use super::point_values::DocumentValue;
 use super::sequences::{
     DocumentEvents, IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef,
 };
+use super::type_tag::Key;
 use super::{stream_error, Document, Format, TextTagged};
 
 /// Declare `SequenceRef`, a sequence tagged with the dtype of its points, one
@@ -49,21 +51,14 @@ macro_rules! sequence_ref_with {
 crate::sequences::dtypes!(sequence_ref_with,);
 
 #[derive(Serialize)]
-#[serde(rename = "Stream")]
-struct StreamRef<'a> {
-    stream: &'a StreamId,
-    sequence: SequenceRef<'a>,
-}
-
-#[derive(Serialize)]
 struct SystemBodyRef<'a> {
     mode: DatasetMode,
-    streams: Vec<StreamRef<'a>>,
+    streams: Vec<SequenceRef<'a>>,
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the mode and the streams, each point stream tagged with its
-    /// [`DType`] (`bool`, `integer`, `float` or `text`).
+    /// Saves the mode and the streams in label order, each point stream
+    /// tagged with its [`DType`] (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
     ///
@@ -71,11 +66,8 @@ impl Serialize for StreamSystem {
     /// saved.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let streams = self
-            .streams()
-            .map(|id| StreamRef {
-                stream: id,
-                sequence: SequenceRef::of(self.get(id.as_str()).expect("every stream is held")),
-            })
+            .labels()
+            .map(|label| SequenceRef::of(self.get(label).expect("every label is held")))
             .collect();
 
         Document {
@@ -119,27 +111,18 @@ macro_rules! sequence_body_with {
 
 crate::sequences::dtypes!(sequence_body_with,);
 
-/// A stream of a system document: its id and its sequence.
+/// A stream of a system document: its tagged sequence, and its label as
+/// read, to name the stream in an error.
 struct StreamBody {
-    stream: StreamId,
+    label: String,
     sequence: SequenceBody,
 }
 
-/// The fields of a [`StreamBody`]; any other field is ignored.
-#[derive(Deserialize)]
-#[serde(field_identifier, rename_all = "snake_case")]
-enum StreamField {
-    Stream,
-    Sequence,
-    #[serde(other)]
-    Other,
-}
-
 impl<'de> Deserialize<'de> for StreamBody {
-    /// Reads the id and the sequence, a sequence that is refused naming the
-    /// id wherever the id comes in the map.
+    /// Reads the tagged sequence; a sequence that is refused is refused naming
+    /// its label, wherever the label comes in the map.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_struct("Stream", &["stream", "sequence"], StreamVisitor)
+        deserializer.deserialize_map(StreamVisitor)
     }
 }
 
@@ -149,51 +132,95 @@ impl<'de> de::Visitor<'de> for StreamVisitor {
     type Value = StreamBody;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a stream: its id, `stream`, and its `sequence`")
+        formatter.write_str("a stream: a sequence tagged by its `type`, with its `label`")
     }
 
-    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<StreamBody, A::Error> {
-        let mut stream: Option<StreamId> = None;
-        let mut sequence: Option<Result<SequenceBody, A::Error>> = None;
-        // A sequence that is refused is reported once the id is read, wherever
-        // it comes in the map; an error after it reports the sequence's.
-        let read = (|| {
-            while let Some(field) = map.next_key()? {
-                match field {
-                    StreamField::Stream if stream.is_some() => {
-                        return Err(de::Error::duplicate_field("stream"));
-                    }
-                    StreamField::Stream => stream = Some(map.next_value()?),
-                    StreamField::Sequence if sequence.is_some() => {
-                        return Err(de::Error::duplicate_field("sequence"));
-                    }
-                    StreamField::Sequence => {
-                        let read = map.next_value::<TextTagged<SequenceBody>>();
-                        sequence = Some(read.map(|TextTagged(body)| body));
-                    }
-                    StreamField::Other => {
-                        map.next_value::<de::IgnoredAny>()?;
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<StreamBody, A::Error> {
+        let mut labelled = LabelledMap {
+            map,
+            label: None,
+            label_next: false,
+        };
+        let read = TextTagged::<SequenceBody>::deserialize(value::MapAccessDeserializer::new(
+            &mut labelled,
+        ));
+        if read.is_err() {
+            labelled.find_label();
+        }
+        match (read, labelled.label) {
+            (Ok(TextTagged(sequence)), Some(label)) => Ok(StreamBody { label, sequence }),
+            (Ok(_), None) => Err(de::Error::missing_field("label")),
+            (Err(error), Some(label)) => Err(de::Error::custom(stream_error(label, error))),
+            (Err(error), None) => Err(error),
+        }
+    }
+}
+
+/// The entries of a stream's map, passed on as they are, the value of its
+/// `label` field kept as it goes by. When reading the map fails before the
+/// label went by, the rest of it is read for the label, so that the error can
+/// name the stream wherever its label comes.
+struct LabelledMap<A> {
+    map: A,
+    label: Option<String>,
+    /// Whether the key just read is `label`.
+    label_next: bool,
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for LabelledMap<A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, A::Error> {
+        let Some(key) = self.map.next_key::<Key>()? else {
+            return Ok(None);
+        };
+        match key {
+            Key::Text(key) => {
+                self.label_next = key == "label";
+                seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(key))
+            }
+            Key::Bytes(key) => {
+                self.label_next = false;
+                seed.deserialize(value::BytesDeserializer::<A::Error>::new(&key))
+            }
+        }
+        .map(Some)
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, A::Error> {
+        if !core::mem::take(&mut self.label_next) {
+            return self.map.next_value_seed(seed);
+        }
+        let label: String = self.map.next_value()?;
+        self.label = Some(label.clone());
+        seed.deserialize(IntoDeserializer::<A::Error>::into_deserializer(label))
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        self.map.size_hint()
+    }
+}
+
+impl<'de, A: MapAccess<'de>> LabelledMap<A> {
+    /// Read the rest of the map for the label, if it has not gone by yet,
+    /// stopping at anything that cannot be read.
+    fn find_label(&mut self) {
+        while self.label.is_none() {
+            match self.map.next_key::<Key>() {
+                Ok(Some(Key::Text(key))) if key == "label" => {
+                    self.label = self.map.next_value().ok();
+                    return;
+                }
+                Ok(Some(_)) => {
+                    if self.map.next_value::<de::IgnoredAny>().is_err() {
+                        return;
                     }
                 }
+                Ok(None) | Err(_) => return,
             }
-            Ok(())
-        })();
-
-        let named = |error: A::Error| match &stream {
-            Some(id) => de::Error::custom(stream_error(id, error)),
-            None => error,
-        };
-        match (read, sequence) {
-            (_, Some(Err(error))) => Err(named(error)),
-            (Err(error), _) => Err(error),
-            (Ok(()), None) => Err(match &stream {
-                Some(id) => de::Error::custom(stream_error(id, "missing field `sequence`")),
-                None => de::Error::missing_field("stream"),
-            }),
-            (Ok(()), Some(Ok(sequence))) => Ok(StreamBody {
-                stream: stream.ok_or_else(|| de::Error::missing_field("stream"))?,
-                sequence,
-            }),
         }
     }
 }
@@ -204,31 +231,22 @@ struct SystemBody {
     streams: Vec<StreamBody>,
 }
 
-/// A stream of a document, built.
-struct Loaded {
-    id: StreamId,
-    sequence: Sequence,
-}
-
-/// Build every stream of a document through the checks of its own.
-fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Loaded>, E> {
+/// Build every stream of a document through the checks of its own, refusing
+/// a label that appears twice.
+fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Sequence>, E> {
     let mut seen = BTreeSet::new();
     let mut loaded = Vec::new();
-    for stream in streams {
-        let StreamBody {
-            stream: id,
-            sequence,
-        } = stream;
-        if !seen.insert(id.clone()) {
+    for StreamBody { label, sequence } in streams {
+        if !seen.insert(label.clone()) {
             return Err(E::custom(format_args!(
-                "the stream `{id}` appears twice in the system"
+                "the label `{label}` appears twice in the system"
             )));
         }
 
         let sequence = sequence
             .build()
-            .map_err(|problem| E::custom(stream_error(&id, problem)))?;
-        loaded.push(Loaded { id, sequence });
+            .map_err(|problem| E::custom(stream_error(&label, problem)))?;
+        loaded.push(sequence);
     }
     Ok(loaded)
 }
@@ -239,7 +257,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
     /// # Errors
     ///
     /// Refuses a document of an unknown mode, a stream that breaks an invariant,
-    /// naming its id, and a stream that appears twice.
+    /// naming its label, and a label that appears twice.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,
@@ -247,11 +265,11 @@ impl<'de> Deserialize<'de> for StreamSystem {
         } = Document::<SystemBody>::deserialize(deserializer)?;
         let mut system = Self::batch();
 
-        for stream in build_streams(body.streams)? {
-            let Loaded { id, sequence } = stream;
+        for sequence in build_streams(body.streams)? {
+            let label = sequence.label().to_owned();
             system
-                .insert_stream(id.clone(), sequence)
-                .map_err(|error| de::Error::custom(stream_error(&id, error)))?;
+                .insert_stream(sequence)
+                .map_err(|error| de::Error::custom(stream_error(&label, error)))?;
         }
 
         system.set_mode(body.mode);

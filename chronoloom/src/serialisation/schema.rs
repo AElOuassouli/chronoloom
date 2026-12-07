@@ -14,7 +14,6 @@ use crate::processing::{Condition, Input, Pattern, Recipe};
 use crate::processor::{Processor, ProcessorId};
 
 use super::DocumentValue;
-use crate::stream_system::StreamId;
 
 impl JsonSchema for Pattern {
     fn schema_name() -> Cow<'static, str> {
@@ -22,7 +21,7 @@ impl JsonSchema for Pattern {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let stream = generator.subschema_for::<StreamId>();
+        let stream = generator.subschema_for::<String>();
         // A tag is the saved name of a dtype.
         let tag = |dtype: DType| serde_json::to_value(dtype).expect("a dtype is saved as its name");
         let typed = |dtype: DType, condition: Schema| {
@@ -68,12 +67,12 @@ impl JsonSchema for Processor {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         let id = generator.subschema_for::<ProcessorId>();
-        let stream = generator.subschema_for::<StreamId>();
+        let stream = generator.subschema_for::<String>();
         let output = generator.subschema_for::<Recipe>();
         let input = generator.subschema_for::<Input>();
 
         json_schema!({
-            "description": "A processor: one recipe, its id, the id of the output stream it produces, \
+            "description": "A processor: one recipe, its id, the label of the output stream it produces, \
                             the formula that produces it, and optionally what it \
                             expects of the inputs it reads",
             "type": "object",

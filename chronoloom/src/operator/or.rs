@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 use super::plan::Node;
 
@@ -21,7 +20,7 @@ impl Or {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let mut parts = self.parts.iter();
         let Some(first) = parts.next() else {

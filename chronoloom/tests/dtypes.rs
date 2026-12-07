@@ -7,13 +7,16 @@
 //! compared with [`Same`], floats bit for bit, so `f64::NAN` equals itself and
 //! `-0.0` differs from `0.0`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence};
-use chronoloom::stream_system::{
-    PointValue, RecordError, Sequence, StreamSystem, Update, UpdateError,
+use chronoloom::primitives::{Event, TimeIntervalEvent, TimePointEvent, Timestamp, Value};
+use chronoloom::sequences::{
+    DType, Extent, SequenceError, TimeIntervalSequence, TimePointSequence,
 };
+use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamSystem};
+
+/// Events to record into a system, by the label of the stream they go to.
+type Batch = BTreeMap<String, Vec<Event>>;
 
 /// The instants the tests record points at.
 /// As many as the largest number of samples of a row, so the points carry
@@ -31,10 +34,10 @@ const SLICE: std::ops::Range<Timestamp> = 15..35;
 trait Row {
     /// The dtype of the row.
     fn dtype(&self) -> DType;
-    /// Insert an empty stream of this dtype under `id`.
+    /// Insert an empty stream of this dtype labelled `id`.
     fn insert(&self, system: &mut StreamSystem, id: &str);
     /// Push one point at each of `instants` for `id`, carrying [`Row::value`].
-    fn push(&self, update: &mut Update, id: &str, instants: &[Timestamp]);
+    fn push(&self, batch: &mut Batch, id: &str, instants: &[Timestamp]);
     /// The instants of the stream under `id`, read with `points::<T>()`, after
     /// checking that each point carries the sample of its instant; `None` when
     /// the stream holds no point sequence of this dtype.
@@ -94,24 +97,24 @@ impl<T: Same> Samples<T> {
     }
 }
 
-impl<T: Same> Row for Samples<T> {
+impl<T: Same + Into<Value>> Row for Samples<T> {
     fn dtype(&self) -> DType {
         T::DTYPE
     }
 
     fn insert(&self, system: &mut StreamSystem, id: &str) {
         system
-            .insert_stream(id, TimePointSequence::<T>::new(id))
+            .insert_stream(TimePointSequence::<T>::new(id))
             .expect("every stream is accepted");
     }
 
-    fn push(&self, update: &mut Update, id: &str, instants: &[Timestamp]) {
-        update.points(
-            id,
-            instants
-                .iter()
-                .map(|&instant| TimePointEvent::new(instant, self.value(instant))),
-        );
+    fn push(&self, batch: &mut Batch, id: &str, instants: &[Timestamp]) {
+        batch
+            .entry(id.to_owned())
+            .or_default()
+            .extend(instants.iter().map(|&instant| {
+                Event::Point(TimePointEvent::new(instant, self.value(instant).into()))
+            }));
     }
 
     fn read(&self, system: &StreamSystem, id: &str) -> Option<Vec<Timestamp>> {
@@ -207,9 +210,11 @@ fn observed_extent() -> Extent {
 fn recorded(row: &dyn Row, id: &str) -> StreamSystem {
     let mut system = StreamSystem::batch();
     row.insert(&mut system, id);
-    let mut update = Update::new();
-    row.push(&mut update, id, &INSTANTS);
-    system.update(update).expect("points of the stream's dtype");
+    let mut batch = Batch::new();
+    row.push(&mut batch, id, &INSTANTS);
+    system
+        .record_batch(batch)
+        .expect("points of the stream's dtype");
     system
 }
 
@@ -217,10 +222,8 @@ fn recorded(row: &dyn Row, id: &str) -> StreamSystem {
 /// same streams, their point values compared with [`Same`].
 fn assert_same_system(left: &StreamSystem, right: &StreamSystem) {
     assert_eq!(left.mode(), right.mode(), "the mode");
-    let ids = |system: &StreamSystem| system.streams().cloned().collect::<Vec<_>>();
-    assert_eq!(ids(left), ids(right), "the streams");
-    for id in left.streams() {
-        let id = id.as_str();
+    assert!(left.labels().eq(right.labels()), "the streams");
+    for id in left.labels() {
         let dtype = left.get(id).and_then(Sequence::dtype);
         assert_eq!(
             dtype,
@@ -299,11 +302,13 @@ fn points_of_every_dtype_are_recorded_into_a_stream_of_their_dtype() {
         assert_holds(&system, row.as_ref(), "stream", &INSTANTS);
         row.assert_carries_every_sample(&system, "stream");
 
-        // A second update adds to the points already there.
+        // A second batch adds to the points already there.
         let mut system = system;
-        let mut update = Update::new();
-        row.push(&mut update, "stream", &[5, 25]);
-        system.update(update).expect("points of the stream's dtype");
+        let mut batch = Batch::new();
+        row.push(&mut batch, "stream", &[5, 25]);
+        system
+            .record_batch(batch)
+            .expect("points of the stream's dtype");
         assert_holds(
             &system,
             row.as_ref(),
@@ -323,27 +328,37 @@ fn points_of_every_other_dtype_are_refused_naming_both_dtypes_and_nothing_is_rec
             let mut system = recorded(expected.as_ref(), "target");
             found.insert(&mut system, "companion");
             system
-                .insert_stream("up", TimeIntervalSequence::new("up"))
+                .insert_stream(TimeIntervalSequence::new("up"))
                 .expect("every stream is accepted");
             let before = system.clone();
 
-            // Valid pushes to other streams around the mistyped one: the
-            // update is refused whole.
-            let mut update = Update::new();
-            found.push(&mut update, "companion", &INSTANTS);
-            update.spans("up", [span(0, 10)]);
-            found.push(&mut update, "target", &[50]);
-            expected.push(&mut update, "target", &[100]);
+            // Valid events for other streams around the mistyped one: the
+            // batch is refused whole.
+            let mut batch = Batch::new();
+            found.push(&mut batch, "companion", &INSTANTS);
+            batch.insert(
+                "up".to_owned(),
+                vec![Event::Interval {
+                    start: 0,
+                    end: Some(10),
+                }],
+            );
+            found.push(&mut batch, "target", &[50]);
+            expected.push(&mut batch, "target", &[100]);
 
-            let error = system.update(update).expect_err("a point of another dtype");
+            let error = system
+                .record_batch(batch)
+                .expect_err("a point of another dtype");
 
             assert_eq!(
                 error,
-                UpdateError::Record(RecordError::ValueTypeMismatch {
+                RecordError::Refused {
                     stream: "target".to_owned(),
-                    expected: expected.dtype(),
-                    found: found.dtype(),
-                }),
+                    error: SequenceError::DTypeMismatch {
+                        expected: expected.dtype(),
+                        found: found.dtype(),
+                    },
+                },
             );
             let message = error.to_string();
             assert!(
@@ -430,7 +445,7 @@ fn a_point_stream_of_every_dtype_is_tagged_with_the_saved_name_of_its_dtype() {
         let system = recorded(row.as_ref(), "stream");
 
         let saved = serde_json::to_value(&system).expect("the system serialises");
-        let tag = saved["streams"][0]["sequence"]["type"].clone();
+        let tag = saved["streams"][0]["type"].clone();
         assert_eq!(
             tag,
             serde_json::to_value(dtype).expect("a dtype serialises")
@@ -477,44 +492,60 @@ fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
         row.insert(&mut system, &id_of(row.dtype()));
     }
     system
-        .insert_stream("up", TimeIntervalSequence::new("up"))
+        .insert_stream(TimeIntervalSequence::new("up"))
         .expect("every stream is accepted");
 
-    // Record: one update carries every dtype and the spans.
-    let mut update = Update::new();
+    // Record: one batch carries every dtype and the spans.
+    let mut batch = Batch::new();
     for row in rows() {
-        row.push(&mut update, &id_of(row.dtype()), &INSTANTS);
+        row.push(&mut batch, &id_of(row.dtype()), &INSTANTS);
     }
-    update.spans("up", [span(10, 30)]);
+    batch.insert(
+        "up".to_owned(),
+        vec![Event::Interval {
+            start: 10,
+            end: Some(30),
+        }],
+    );
     system
-        .update(update)
-        .expect("every push matches its stream");
+        .record_batch(batch)
+        .expect("every event matches its stream");
     let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)]);
     assert_holds_every_dtype(&system, &INSTANTS, &timeline);
 
-    // Refuse: every dtype pushed into the stream of the next dtype, after
-    // valid pushes to every stream.
+    // Refuse: every dtype recorded into the stream of the next dtype, after
+    // valid events for every stream.
     let before = system.clone();
     let table = rows();
-    let mut update = Update::new();
+    let mut batch = Batch::new();
     for row in &table {
-        row.push(&mut update, &id_of(row.dtype()), &[100]);
+        row.push(&mut batch, &id_of(row.dtype()), &[100]);
     }
-    update.spans("up", [span(60, 70)]);
+    batch.insert(
+        "up".to_owned(),
+        vec![Event::Interval {
+            start: 60,
+            end: Some(70),
+        }],
+    );
     for (index, found) in table.iter().enumerate() {
         let expected = &table[(index + 1) % table.len()];
-        found.push(&mut update, &id_of(expected.dtype()), &[110]);
+        found.push(&mut batch, &id_of(expected.dtype()), &[110]);
     }
-    let error = system.update(update).expect_err("points of another dtype");
-    // Pushes are checked in the order they were made: the first mismatch is
-    // the bool points pushed into the integer stream.
+    let error = system
+        .record_batch(batch)
+        .expect_err("points of another dtype");
+    // Streams are checked in label order: the first mismatch is the text
+    // points recorded into the bool stream.
     assert_eq!(
         error,
-        UpdateError::Record(RecordError::ValueTypeMismatch {
-            stream: "integer".to_owned(),
-            expected: DType::Integer,
-            found: DType::Bool,
-        }),
+        RecordError::Refused {
+            stream: "bool".to_owned(),
+            error: SequenceError::DTypeMismatch {
+                expected: DType::Bool,
+                found: DType::Text,
+            },
+        },
     );
     assert_same_system(&system, &before);
 

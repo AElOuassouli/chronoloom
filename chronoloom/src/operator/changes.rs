@@ -4,24 +4,23 @@ use std::collections::BTreeMap;
 
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
-use crate::stream_system::StreamId;
 
 use super::reading::points;
 
 #[derive(Debug, Clone)]
 pub(super) struct Changes {
-    stream: StreamId,
+    stream: String,
     label: String,
 }
 
 impl Changes {
-    pub(super) const fn new(stream: StreamId, label: String) -> Self {
+    pub(super) const fn new(stream: String, label: String) -> Self {
         Self { stream, label }
     }
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<Sequence, ProcessError> {
         let (points, _) = points(&self.stream, inputs)?;
         let mut changes = points

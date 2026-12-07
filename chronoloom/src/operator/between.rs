@@ -8,7 +8,6 @@ use crate::sequences::interval::normalization::normalize;
 use crate::sequences::interval::operations::intersection_spans;
 use crate::sequences::Sequence;
 use crate::sequences::{Extent, TimeIntervalSequence};
-use crate::stream_system::StreamId;
 
 use super::reading::read;
 
@@ -25,7 +24,7 @@ impl Between {
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         let (start, end) = (&self.start, &self.end);
         let opening = read(start, inputs)?;

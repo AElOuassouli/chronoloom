@@ -425,7 +425,7 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
             .map(|_| TimePointEvent::new(random.between(0, DOMAIN_END), random.between(0, 4)))
             .collect();
         let sequence = TimePointSequence::from_events(id, events).with_observed(extent(random));
-        system.insert_stream(id, sequence.clone()).unwrap();
+        system.insert_stream(sequence.clone()).unwrap();
         sequence
     });
     let states = STATE_KEYS.map(|id| {
@@ -434,7 +434,7 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
             let after = timeline.last().map_or(DOMAIN_START, |last| last.end());
             timeline.start_at(after + random.between(0, 8)).unwrap();
         }
-        system.insert_stream(id, timeline).unwrap();
+        system.insert_stream(timeline).unwrap();
         knowledge
     });
 
@@ -925,8 +925,8 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
             .max()
             .unwrap_or(common);
         let mut system = StreamSystem::batch();
-        for (id, (input, _)) in ONGOING_KEYS.iter().zip(&inputs) {
-            system.insert_stream(*id, input.clone()).unwrap();
+        for (input, _) in &inputs {
+            system.insert_stream(input.clone()).unwrap();
         }
         let result = evaluate_over(&formula, &system);
 
@@ -954,12 +954,12 @@ fn check_closing(
     horizon: i64,
 ) {
     let mut closed_system = StreamSystem::batch();
-    for (id, (input, _)) in ONGOING_KEYS.iter().zip(inputs) {
+    for (input, _) in inputs {
         let mut closed = input.clone();
         if closed.is_open() {
             closed.end_at(end).unwrap();
         }
-        closed_system.insert_stream(*id, closed).unwrap();
+        closed_system.insert_stream(closed).unwrap();
     }
     let evaluated_closed = evaluate_over(formula, &closed_system);
     assert!(!evaluated_closed.is_open(), "{formula}");

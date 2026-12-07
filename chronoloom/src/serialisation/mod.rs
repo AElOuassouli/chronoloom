@@ -16,7 +16,7 @@
 //! };
 //!
 //! let mut system = StreamSystem::batch();
-//! system.insert_stream("count", TimePointSequence::from_events("count", vec![
+//! system.insert_stream(TimePointSequence::from_events("count", vec![
 //!     TimePointEvent::new(3, 4_i64),
 //!     TimePointEvent::new(9, 8_i64),
 //! ]))?;
@@ -70,13 +70,14 @@
 //! - Data lies inside the extent it was observed over, and a document that
 //!   places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`Extent`]).
-//! - A processor passes [`Processor::check`], and no stream appears twice in a
-//!   system or among the inputs a processor declares. A `While` timeout is
+//! - A processor passes [`Processor::check`], no label appears twice in a
+//!   system, and no stream twice among the inputs a processor declares. A `While` timeout is
 //!   positive.
-//! - A system is loaded as it is built in code: its streams are inserted.
+//! - A system is loaded as it is built in code: its streams are inserted, each
+//!   under its label.
 //!
 //! A refusal is the error of the format in use, and its message says what was
-//! wrong and, for a stream of a system, under which id.
+//! wrong and, for a stream of a system, under which label.
 //!
 //! # The closed set of value types
 //!
@@ -143,8 +144,9 @@
 //!   `spans`.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in id order: `{ "format": 3, "mode", "streams" }`. A stream is
-//!   its id, `stream`, and its tagged `sequence`. A document of another `mode`
+//!   `streams` in label order: `{ "format": 3, "mode", "streams" }`. A stream
+//!   is a sequence tagged with its `type`, its `label` its key in the system;
+//!   a label that appears twice is refused, naming it. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its
 //!   own, its `id`, its `output` id, its `formula` and, when it declares any,
 //!   its `inputs`. A system is saved without processors, and a `processors`
@@ -197,7 +199,7 @@
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
 //! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
-//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation`, and its `unit` when it has one |
+//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation`, and its `unit` when it has one; a system's `streams` are sequence documents keyed by their `label`, without the `stream` id |
 //!
 //! A format 1 or 2 document is refused, as any number this version does not know.
 //!

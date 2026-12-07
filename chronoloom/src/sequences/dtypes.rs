@@ -11,7 +11,7 @@
 
 use core::any::Any;
 
-use crate::primitives::{PointValue, Value};
+use crate::primitives::PointValue;
 use crate::sequences::{Sequence, TimePointSequence};
 
 /// Call `$callback! { [arguments] Variant(type), … }` with every dtype:
@@ -30,7 +30,7 @@ macro_rules! dtypes {
 
 pub(crate) use dtypes;
 
-/// Moves typed points in and out of [`Sequence`].
+/// Moves typed point sequences in and out of [`Sequence`].
 ///
 /// Implemented for every [`PointValue`], so generic code over `PointValue`
 /// calls it without naming it in a bound. `PointValue` is sealed to the
@@ -44,8 +44,6 @@ pub(crate) trait Holds: PointValue {
     /// The point sequence, or `sequence` back when it holds no points of this
     /// dtype.
     fn from_sequence(sequence: Sequence) -> Result<TimePointSequence<Self>, Sequence>;
-    /// The value, as a [`Value`] of its dtype.
-    fn into_value(self) -> Value;
 }
 
 /// `value` as a `B`, or `value` back when it is not one.
@@ -92,18 +90,6 @@ macro_rules! holds_with {
                     $(Sequence::$variant(typed) => cast(typed).map_err(Sequence::$variant),)*
                     Sequence::Interval(timeline) => Err(Sequence::Interval(timeline)),
                 }
-            }
-
-            fn into_value(self) -> Value {
-                let value = self;
-                $(
-                    let value = match cast::<_, $value>(value) {
-                        Ok(typed) => return Value::$variant(typed),
-                        Err(other) => other,
-                    };
-                )*
-                drop(value);
-                unreachable!("every `PointValue` is a listed dtype")
             }
         }
     };

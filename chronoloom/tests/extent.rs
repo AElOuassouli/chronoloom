@@ -178,18 +178,15 @@ fn a_transform_that_narrows_decides_inactive_beside_an_inactive_instant() {
 #[test]
 fn a_system_observe_narrows_every_member() {
     let mut system = StreamSystem::batch();
-    system.insert_stream("a", timeline(&[(0, 50)])).unwrap();
+    system.insert_stream(timeline(&[(0, 50)])).unwrap();
     system
-        .insert_stream(
+        .insert_stream(TimePointSequence::from_events(
             "r",
-            TimePointSequence::from_events(
-                "r",
-                vec![
-                    TimePointEvent::new(5, 1.0_f64),
-                    TimePointEvent::new(30, 2.0),
-                ],
-            ),
-        )
+            vec![
+                TimePointEvent::new(5, 1.0_f64),
+                TimePointEvent::new(30, 2.0),
+            ],
+        ))
         .unwrap();
 
     system.observe(&window(0, 20)).unwrap();

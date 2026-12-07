@@ -1,77 +1,52 @@
-//! The failure recording into a stream system can return.
+//! The failure changing a stream system can return.
 
 use core::fmt;
 
-use crate::primitives::DType;
-use crate::primitives::IntervalError;
+use crate::sequences::SequenceError;
 
-/// Why events could not be recorded into a [`StreamSystem`].
+/// Why a change to a [`StreamSystem`] was refused. Whatever the failure,
+/// nothing changed.
 ///
-/// Recording never creates a sequence: a sensor is declared with [`insert_stream`]
-/// before it reports, so a misspelt id is an error rather than a new,
-/// silently separate sequence. Whatever the failure, nothing was recorded.
+/// Recording never creates a sequence: a sensor is declared with
+/// [`insert_stream`] before it reports, so a misspelt label is an error rather
+/// than a new, silently separate sequence.
 ///
 /// [`insert_stream`]: crate::StreamSystem::insert_stream
 /// [`StreamSystem`]: crate::StreamSystem
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RecordError {
-    /// The system records no sequence for `stream`.
+    /// The system holds no stream labelled `stream`.
     Unknown {
-        /// The stream nothing is recorded for.
+        /// The label no stream carries.
         stream: String,
     },
 
-    /// Points were recorded into a timeline, or spans, starts or ends into a
-    /// point sequence.
-    ShapeMismatch {
-        /// The sequence that holds the other shape.
+    /// The system already holds a stream labelled `stream`, and labels are
+    /// unique within a system.
+    Duplicate {
+        /// The label another stream already carries.
         stream: String,
     },
 
-    /// Points were recorded into a point sequence whose events carry another
-    /// value type.
-    ValueTypeMismatch {
-        /// The sequence the points were meant for.
+    /// The stream labelled `stream` refused the events recorded into it.
+    Refused {
+        /// The label of the stream that refused.
         stream: String,
-        /// The dtype of the values the sequence holds.
-        expected: DType,
-        /// The dtype of the values the recorded points carried.
-        found: DType,
-    },
-
-    /// A timeline refused the spans, starts or ends recorded into it, as
-    /// [`TimeIntervalSequence::insert`], [`start_at`] or [`end_at`] would.
-    ///
-    /// [`end_at`]: crate::sequences::TimeIntervalSequence::end_at
-    /// [`start_at`]: crate::sequences::TimeIntervalSequence::start_at
-    /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
-    Timeline {
-        /// The timeline the spans, starts or ends were meant for.
-        stream: String,
-        /// Why the timeline refused them, naming the instant.
-        error: IntervalError,
+        /// Why the sequence refused them.
+        error: SequenceError,
     },
 }
 
 impl fmt::Display for RecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unknown { stream } => write!(f, "no sequence for `{stream}` in the system"),
-            Self::ShapeMismatch { stream } => write!(
-                f,
-                "the sequence for `{stream}` holds the other shape of event from the one recorded"
-            ),
-            Self::ValueTypeMismatch {
-                stream,
-                expected,
-                found,
-            } => write!(
-                f,
-                "the sequence for `{stream}` holds {expected} values, not {found}"
-            ),
-            Self::Timeline { stream, error } => {
-                write!(f, "the timeline for `{stream}` refused: {error}")
+            Self::Unknown { stream } => write!(f, "no stream labelled `{stream}` in the system"),
+            Self::Duplicate { stream } => {
+                write!(f, "the system already holds a stream labelled `{stream}`")
+            }
+            Self::Refused { stream, error } => {
+                write!(f, "the stream `{stream}` refused the events: {error}")
             }
         }
     }
@@ -80,7 +55,7 @@ impl fmt::Display for RecordError {
 impl std::error::Error for RecordError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Timeline { error, .. } => Some(error),
+            Self::Refused { error, .. } => Some(error),
             _ => None,
         }
     }

@@ -5,21 +5,20 @@ use std::collections::BTreeMap;
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
 use crate::sequences::TimeIntervalSequence;
-use crate::stream_system::StreamId;
 
 #[derive(Debug, Clone)]
 pub(super) struct State {
-    stream: StreamId,
+    stream: String,
 }
 
 impl State {
-    pub(super) fn new(stream: StreamId) -> Self {
+    pub(super) fn new(stream: String) -> Self {
         Self { stream }
     }
 
     pub(super) fn batch(
         &self,
-        inputs: &BTreeMap<StreamId, Sequence>,
+        inputs: &BTreeMap<String, Sequence>,
     ) -> Result<TimeIntervalSequence, ProcessError> {
         match inputs.get(self.stream.as_str()) {
             Some(Sequence::Interval(timeline)) => Ok(timeline.clone()),

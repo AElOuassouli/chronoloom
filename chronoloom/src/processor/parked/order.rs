@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::processor::{Processor, ProcessorId};
-use crate::stream_system::StreamId;
 
 use super::{Report, UpdateError};
 use crate::stream_system::streams::Streams;
@@ -20,8 +19,8 @@ pub(crate) type Processors = BTreeMap<ProcessorId, Processor>;
 ///
 /// The outputs of the processors left out when the reads form a cycle, in id
 /// order.
-pub(crate) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<StreamId>> {
-    let producers: BTreeMap<&StreamId, &ProcessorId> = processors
+pub(crate) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorId>, Vec<String>> {
+    let producers: BTreeMap<&str, &ProcessorId> = processors
         .iter()
         .map(|(id, processor)| (processor.output(), id))
         .collect();
@@ -66,7 +65,7 @@ pub(crate) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorI
     Err(processors
         .iter()
         .filter(|(id, _)| !placed.contains(id))
-        .map(|(_, processor)| processor.output().clone())
+        .map(|(_, processor)| processor.output().to_owned())
         .collect())
 }
 
@@ -74,7 +73,7 @@ pub(crate) fn evaluation_order(processors: &Processors) -> Result<Vec<ProcessorI
 pub(crate) fn producer<'a>(processors: &'a Processors, stream: &str) -> Option<&'a Processor> {
     processors
         .values()
-        .find(|processor| processor.output().as_str() == stream)
+        .find(|processor| processor.output() == stream)
 }
 
 /// The processors that read `stream`, in id order.
@@ -82,12 +81,9 @@ pub(crate) fn readers<'a>(
     processors: &'a Processors,
     stream: &'a str,
 ) -> impl Iterator<Item = &'a Processor> + 'a {
-    processors.values().filter(move |processor| {
-        processor
-            .inputs()
-            .iter()
-            .any(|read| read.as_str() == stream)
-    })
+    processors
+        .values()
+        .filter(move |processor| processor.inputs().iter().any(|read| *read == stream))
 }
 
 /// The ids, in `order`, of the processors that read a stream of `changed`,
@@ -95,11 +91,11 @@ pub(crate) fn readers<'a>(
 pub(crate) fn affected(
     processors: &Processors,
     order: &[ProcessorId],
-    changed: &BTreeSet<StreamId>,
+    changed: &BTreeSet<String>,
 ) -> Vec<ProcessorId> {
     // A processor comes after what it reads, so one pass in order reaches
     // every reader of an affected output.
-    let mut moved: BTreeSet<&StreamId> = changed.iter().collect();
+    let mut moved: BTreeSet<&str> = changed.iter().map(String::as_str).collect();
     let mut affected = Vec::new();
     for id in order {
         let processor = &processors[id];
@@ -129,7 +125,7 @@ pub(crate) fn evaluate(
     processors: &Processors,
     ids: &[ProcessorId],
     streams: &mut Streams,
-    updated: Option<&BTreeSet<StreamId>>,
+    updated: Option<&BTreeSet<String>>,
 ) -> Result<Report, UpdateError> {
     let mut report = Report::default();
 
@@ -137,13 +133,12 @@ pub(crate) fn evaluate(
         let processor = &processors[id];
         let output = processor.output();
         if let Some(updated) = updated {
-            let moved =
-                |stream: &StreamId| updated.contains(stream) || report.changed.contains(stream);
+            let moved = |stream: &str| updated.contains(stream) || report.changed.contains(stream);
             if !processor.inputs().into_iter().any(moved) {
                 continue;
             }
         }
-        report.evaluated.insert(output.clone());
+        report.evaluated.insert(output.to_owned());
         let failed = |error| UpdateError::Process {
             processor: id.clone(),
             error,
@@ -151,11 +146,11 @@ pub(crate) fn evaluate(
 
         let mut sequence = processor.run(streams).map_err(failed)?;
         sequence.set_label(processor.recipe().to_string());
-        if streams.get(output.as_str()) != Some(&sequence) {
-            report.changed.insert(output.clone());
+        if streams.get(output) != Some(&sequence) {
+            report.changed.insert(output.to_owned());
         }
 
-        streams.insert(output.clone(), sequence);
+        streams.insert(output.to_owned(), sequence);
     }
 
     Ok(report)

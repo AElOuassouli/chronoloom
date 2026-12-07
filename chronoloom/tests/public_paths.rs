@@ -19,14 +19,12 @@ use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
     SequenceError as SequencesSequenceError, Unit as SequencesUnit,
 };
-use chronoloom::stream_system::{
-    DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
-};
+use chronoloom::stream_system::{DatasetMode, PointValue, RecordError, Sequence};
 use chronoloom::{
     Condition as RootCondition, DType as RootDType, DatasetMode as RootDatasetMode,
     Events as RootEvents, Formula as RootFormula, Pattern as RootPattern,
     ProcessError as RootProcessError, Processor as RootProcessor, Recipe as RootRecipe,
-    StreamSystem as RootStreamSystem, Update as RootUpdate, UpdateError as RootUpdateError,
+    StreamSystem as RootStreamSystem,
 };
 use chronoloom::{
     Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
@@ -34,7 +32,7 @@ use chronoloom::{
 };
 use chronoloom::{
     IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
-    Sequence as RootSequence, SequenceError as RootSequenceError, StreamId as RootStreamId,
+    Sequence as RootSequence, SequenceError as RootSequenceError,
     TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
     TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
     Timestamp as RootTimestamp, Unit as RootUnit,

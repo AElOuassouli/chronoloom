@@ -88,7 +88,6 @@ pub(crate) use dtypes::{dtypes, Holds};
 pub use errors::SequenceError;
 pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
-pub(crate) use recording::Prepared;
 pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

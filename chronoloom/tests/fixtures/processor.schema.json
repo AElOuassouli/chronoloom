@@ -761,6 +761,26 @@
         }
       ]
     },
+    "DType": {
+      "oneOf": [
+        {
+          "const": "bool",
+          "type": "string"
+        },
+        {
+          "const": "integer",
+          "type": "string"
+        },
+        {
+          "const": "float",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "type": "string"
+        }
+      ]
+    },
     "Events": {
       "oneOf": [
         {
@@ -781,7 +801,7 @@
             "changes": {
               "properties": {
                 "stream": {
-                  "$ref": "#/$defs/StreamId"
+                  "type": "string"
                 }
               },
               "required": [
@@ -803,7 +823,7 @@
           "additionalProperties": false,
           "properties": {
             "state": {
-              "$ref": "#/$defs/StreamId"
+              "type": "string"
             }
           },
           "required": [
@@ -969,26 +989,6 @@
         }
       ]
     },
-    "DType": {
-      "oneOf": [
-        {
-          "const": "bool",
-          "type": "string"
-        },
-        {
-          "const": "integer",
-          "type": "string"
-        },
-        {
-          "const": "float",
-          "type": "string"
-        },
-        {
-          "const": "text",
-          "type": "string"
-        }
-      ]
-    },
     "Pattern": {
       "oneOf": [
         {
@@ -1035,7 +1035,7 @@
       "properties": {
         "condition": true,
         "stream": {
-          "$ref": "#/$defs/StreamId"
+          "type": "string"
         },
         "type": {
           "enum": [
@@ -1083,9 +1083,6 @@
           "type": "object"
         }
       ]
-    },
-    "StreamId": {
-      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1106,7 +1103,7 @@
             "$ref": "#/$defs/Input"
           },
           "stream": {
-            "$ref": "#/$defs/StreamId"
+            "type": "string"
           }
         },
         "required": [
@@ -1118,7 +1115,7 @@
       "type": "array"
     },
     "output": {
-      "$ref": "#/$defs/StreamId"
+      "type": "string"
     }
   },
   "required": [

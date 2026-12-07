@@ -2,6 +2,24 @@
 
 ## Added
 
+- A `StreamSystem` holds its sequences by label, and records by delegating to
+  them. `insert_stream(sequence)` files a sequence under its label and refuses
+  one it already holds (`RecordError::Duplicate`), and `relabel(old, new)`
+  moves a stream to a new label (`Unknown` for `old`, `Duplicate` for a `new`
+  another stream holds; the same label is a no-op).
+  `record_stream_event(label, event)` records one event as
+  `Sequence::record_event` does, and `record_batch(events)`, a
+  `BTreeMap<String, Vec<Event>>`, records each list as
+  `Sequence::record_batch` does, all or nothing across streams: the first
+  unknown label in label order, then the first refusing stream in label
+  order, is the error, and nothing changes. `labels()` lists the labels in
+  label order.
+- `RecordError::Duplicate { stream }` and `RecordError::Refused { stream,
+  error }`, whose `error` is the `SequenceError` of the stream that refused,
+  and its `source`.
+- Saved, a system's `streams` are sequence documents, each keyed by its
+  `label`; loading refuses a label that appears twice, naming it.
+
 - A sequence records `Event`s alone, all or nothing:
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in
@@ -106,8 +124,8 @@
   positive). `Events::changes(id)` is the points of a stream of any value type
   with each repeat dropped, keeping the first sample of each run of the extent.
 - `Processor`, in module `processor` and at the crate root: one recipe with an
-  id of its own (`ProcessorId`, a string newtype like `StreamId`), a `Recipe`
-  (a `Timeline` formula or `Points` events) and the stream id of the one output
+  id of its own (`ProcessorId`, a string newtype), a `Recipe`
+  (a `Timeline` formula or `Points` events) and the name of the one output
   it produces. `Processor::new(id, output, recipe)` builds one; `id`, `output`,
   `recipe` and `inputs` read it. A formula may read another processor's
   output, and one reading its own output is `ProcessError::Cycle { streams }`.
@@ -120,17 +138,13 @@
   stable order, with `ProcessError::{InOutput, InputIsOutput}`, `check` reports
   the first, and `Processor::evaluate` holds the streams of a `StreamSystem`
   to the declarations.
-- `StreamId`, the identity of a stream, kept apart from its label (its
-  description): two streams may share a label under different ids, and
-  `StreamSystem::relabel` replaces a stream's label, keeping its id and
-  data.
 - `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`),
   in module `primitives`, in `sequences`, in `processing` and at the crate
   root, the same type: what `Input::Points` declares, `PointValue::DTYPE` for
   a value type, `Value::dtype()` for a value, and `Sequence::dtype()` (`None`
   for a timeline) for a sequence. `DType` is
   `#[non_exhaustive]`, so more dtypes can be added without a breaking change.
-  `RecordError::ValueTypeMismatch` carries its `expected` and `found` value
+  `SequenceError::DTypeMismatch` carries its `expected` and `found` value
   types as `DType`s rather than type names, and its message prints them
   (`holds float values, not text`). The JSON Schema of a processor names its
   definition `DType`.
@@ -150,21 +164,21 @@
   `PointValue` in `primitives` and `sequences`; they are still at the crate
   root, and also in `stream_system`.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
-  `SequenceSystem`: a `DatasetMode` and its streams by `StreamId`.
+  `SequenceSystem`: a `DatasetMode` and its streams by label.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
     (`new()` and `default()` are batch), `mode()` reads it and `set_mode(mode)`
     switches it. Live mode is a placeholder: it behaves exactly as batch mode.
-  - Streams: `insert_stream`, `remove_stream` (which returns the removed
-    stream, `None` for an unknown id), `relabel` (a stream's label, kept
-    apart from its id), `get`, `points`, `intervals`, `contains`, `len`,
-    `is_empty`, `stream_ids` and `streams`.
-  - `update(Update)` records points, spans, starts and ends
-    (`Update::points`, `spans`, `starts` and `ends`, by stream id) all or
-    nothing, a timeline's in time order with an end before a start at one
-    instant (`RecordError::Timeline` when a timeline refuses one).
-    `observe(&extent)` narrows every stream at once. `UpdateError` is
-    `Record` only, and `#[non_exhaustive]`: `insert_stream` replaces the stream
-    under an id it already holds.
+  - Streams: `insert_stream` (under the sequence's label, refusing one held,
+    `RecordError::Duplicate`), `remove_stream` (which returns the removed
+    stream, `None` for an unknown label), `relabel(old, new)`, `get`,
+    `points`, `intervals`, `contains`, `len`, `is_empty` and `labels`.
+  - `record_stream_event(label, event)` and `record_batch(events)` (events by
+    label) record by delegating to `Sequence::record_event` and
+    `Sequence::record_batch`, all or nothing across streams:
+    `RecordError::Unknown` for an unknown label, `RecordError::Refused` with
+    the stream's `SequenceError` when a stream refuses its events.
+    `observe(&extent)` narrows every stream at once. Every changing method
+    returns `RecordError`, which is `#[non_exhaustive]`.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.
@@ -222,6 +236,18 @@
 
 ## Removed
 
+- `StreamId`, `Update` and `UpdateError`, with `StreamSystem::update`,
+  `stream_ids` and `streams`: a stream is found by its sequence's label,
+  recorded into with `record_stream_event` and `record_batch`, and listed with
+  `labels`. Every changing method of a `StreamSystem` returns `RecordError`.
+- `RecordError::ShapeMismatch`, `ValueTypeMismatch` and `Timeline`: the
+  `SequenceError` inside `RecordError::Refused` carries them.
+- `insert_stream` no longer replaces a stream: it refuses a label already held.
+- A system accepts a timeline's intervals in `Event` order (by start, and at
+  one instant a start before a span), no longer in `Update`'s order (an end,
+  then a span, then a start), so some batches accepted before are refused, and
+  the reverse.
+- A saved system's stream is no longer `{"stream": id, "sequence": ..}`.
 - `Attribute` and `SetOperation`, with `attribute()` and `set_attribute()` on
   the sequences and `Sequence::attribute()`: a sequence is described by its
   `label`.
@@ -235,12 +261,12 @@
 - `SequenceSystem`, the `sequence_system` module and their `serde` support:
   a `StreamSystem` holds, records into and reads the streams. `RecordError`
   stays at the crate root and is also in `stream_system`.
-- `sequence_system::Batch`, the recording buffer: it is now
-  `stream_system::Update` (also at the crate root), and `Batch` is no longer at
-  the crate root. `Update::points` and `Update::spans` take a stream id.
+- `sequence_system::Batch`, the recording buffer, and `Batch` at the crate
+  root: a system records a `BTreeMap` of events by label with
+  `StreamSystem::record_batch`.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` (and an `Update` or a
+  trait is sealed, so a point sequence in a `StreamSystem` (and a
   `Pattern`) carries one of those four basic types, and `&str`
   values become `String`. A `TimePointSequence` on its own still takes any value
   type.

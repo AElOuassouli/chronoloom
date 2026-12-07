@@ -61,22 +61,15 @@ body:has(.home) {
   overflow-wrap: anywhere;
 }
 
-/* The wordmark across the content width, one image per scheme, following the
-   site's toggle rather than the operating system's. */
+/* The wordmark across the content width, keeping its aspect ratio. It is
+   black; palette.css turns it white on the dark scheme, following the site's
+   toggle rather than the operating system's. */
 
 .home-logo {
-  margin-block: 1rem 2.5rem;
-}
-
-.home-logo img {
   display: block;
   width: 100%;
   height: auto;
-}
-
-[data-md-color-scheme="default"] .home-logo--dark,
-[data-md-color-scheme="slate"] .home-logo--light {
-  display: none;
+  margin-block: 1rem 2.5rem;
 }
 
 /* Hero: the text beside the code panel, stacked under 900 px. */

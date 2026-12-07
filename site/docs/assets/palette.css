@@ -12,7 +12,9 @@
   --md-typeset-a-color: #e0a85a;
 }
 
-/* The logo is black; the dark theme turns it white. */
-[data-md-color-scheme="slate"] .md-logo img {
+/* The logo, in the header and on the home page, is black; the dark theme turns
+   it white. */
+[data-md-color-scheme="slate"] .md-logo img,
+[data-md-color-scheme="slate"] img.home-logo {
   filter: invert(1);
 }

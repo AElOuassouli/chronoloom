@@ -17,7 +17,7 @@ use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
     Condition, DType, Extent, Formula, Input, IntervalError, Pattern, Processor, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use common::{
@@ -53,6 +53,7 @@ fn random_timelines_round_trip_losslessly() {
             1 => timeline = timeline.complement(),
             _ => {}
         }
+        timeline.set_unit(random_unit(random));
 
         let loaded = round_trip(&timeline);
 
@@ -60,6 +61,7 @@ fn random_timelines_round_trip_losslessly() {
         assert_eq!(bounds(&loaded), bounds(&timeline));
         assert_eq!(loaded.observed(), timeline.observed());
         assert_eq!(loaded.label(), timeline.label());
+        assert_eq!(loaded.unit(), timeline.unit());
         assert_eq!(loaded.active_duration(), timeline.active_duration());
     });
 }
@@ -72,11 +74,21 @@ fn random_point_sequences_round_trip_losslessly() {
                 TimePointEvent::new(random.between(DOMAIN_START, DOMAIN_END), order as i64)
             })
             .collect();
-        let points =
+        let mut points =
             TimePointSequence::from_events("readings", events).with_observed(extent(random));
+        points.set_unit(random_unit(random));
 
         assert_eq!(round_trip(&points), points);
     });
+}
+
+/// No unit, or one of the units, at random.
+fn random_unit(random: &mut Random) -> Option<Unit> {
+    match random.below(3) {
+        0 => None,
+        1 => Some(Unit::Seconds),
+        _ => Some(Unit::Milliseconds),
+    }
 }
 
 #[test]
@@ -94,6 +106,103 @@ fn a_timeline_document_has_a_stable_shape() {
         })
     );
     assert_eq!(FORMAT_VERSION, 3);
+}
+
+#[test]
+fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
+    let mut latency = TimePointSequence::from_events("latency", vec![TimePointEvent::new(1, 2.5)]);
+    let without = serde_json::to_value(&latency).unwrap();
+    assert!(without.get("unit").is_none(), "{without}");
+
+    latency.set_unit(Some(Unit::Milliseconds));
+    let with = serde_json::to_value(&latency).unwrap();
+    assert_eq!(with["unit"], "milliseconds");
+    assert_eq!(round_trip(&latency), latency);
+
+    let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
+        .with_observed(Extent::from_spans(vec![span(0, 40)]));
+    assert!(serde_json::to_value(&up).unwrap().get("unit").is_none());
+    up.set_unit(Some(Unit::Seconds));
+    assert_eq!(
+        serde_json::to_value(&up).unwrap(),
+        json!({
+            "format": 3,
+            "label": "up",
+            "unit": "seconds",
+            "observed": [[0, 40]],
+            "spans": [[0, 10]]
+        })
+    );
+    assert_eq!(round_trip(&up), up);
+}
+
+#[test]
+fn a_sequence_document_without_a_unit_loads_with_none() {
+    let up: TimeIntervalSequence =
+        load(&json!({"format": 3, "label": "up", "spans": [[0, 10]]})).unwrap();
+    let points: TimePointSequence<i64> =
+        load(&json!({"format": 3, "label": "p", "events": []})).unwrap();
+    let null: TimePointSequence<i64> =
+        load(&json!({"format": 3, "label": "p", "unit": null, "events": []})).unwrap();
+
+    assert_eq!(up.unit(), None);
+    assert_eq!(points.unit(), None);
+    assert_eq!(null.unit(), None);
+}
+
+#[test]
+fn an_unknown_unit_is_refused() {
+    for unit in [json!("minutes"), json!("Seconds"), json!(1)] {
+        let message = refusal::<TimeIntervalSequence>(
+            &json!({"format": 3, "label": "up", "unit": unit, "spans": []}),
+        );
+        assert!(!message.is_empty(), "{unit}");
+    }
+}
+
+#[test]
+fn the_units_of_the_streams_of_a_system_round_trip() {
+    let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+    up.set_unit(Some(Unit::Seconds));
+    let mut latency = TimePointSequence::from_events("latency", vec![TimePointEvent::new(1, 2.5)]);
+    latency.set_unit(Some(Unit::Milliseconds));
+    let plain = TimePointSequence::from_events("count", vec![TimePointEvent::new(1, 3_i64)]);
+
+    let mut system = StreamSystem::batch();
+    system.insert_stream("up", up).unwrap();
+    system.insert_stream("latency", latency).unwrap();
+    system.insert_stream("count", plain).unwrap();
+
+    let saved = serde_json::to_value(&system).unwrap();
+    let units: Vec<Option<&Json>> = saved["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream["sequence"].get("unit"))
+        .collect();
+    assert_eq!(
+        units,
+        [None, Some(&json!("milliseconds")), Some(&json!("seconds"))]
+    );
+    assert_eq!(round_trip(&system), system);
+}
+
+#[cfg(feature = "json-schema")]
+#[test]
+fn the_schema_of_a_unit_accepts_both_units_and_nothing_else() {
+    let schema = serde_json::to_value(schemars::schema_for!(Unit)).unwrap();
+
+    for unit in [Unit::Seconds, Unit::Milliseconds] {
+        let document = serde_json::to_value(unit).unwrap();
+        let problems = validator::validate(&schema, &document);
+        assert!(problems.is_empty(), "{problems:#?}\nin {document}");
+    }
+    for document in [json!("minutes"), json!(null), json!(1)] {
+        assert!(
+            !validator::validate(&schema, &document).is_empty(),
+            "{document}"
+        );
+    }
 }
 
 #[test]

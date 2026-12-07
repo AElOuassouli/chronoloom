@@ -2,6 +2,14 @@
 
 ## Added
 
+- `Unit`, the unit the values of a sequence are in: `Seconds` or
+  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
+  `Sequence` carries an optional one, `None` from every constructor, read with
+  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
+  both operands have the same one, and give none otherwise; every other
+  operation keeps it. Equality includes it; `covers_same` does not. Saved, it is
+  the `unit` key of a sequence, `"seconds"` or `"milliseconds"`, left out when
+  there is none.
 - `Extent`, the instants a sequence was observed over, as normalized spans.
   Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
   to everything, so existing behaviour is unchanged. `observed()`,

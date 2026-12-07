@@ -2,6 +2,7 @@
 
 use crate::primitives::TimePointEvent;
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 mod accessors;
 mod changes;
@@ -67,8 +68,15 @@ mod traits;
 /// grows the extent to cover the event, and [`with_observed`] sets the extent
 /// and drops the events outside it. Equality includes the extent.
 ///
+/// # Unit
+///
+/// A sequence may say what [`Unit`] its values are in, with [`set_unit`]; a
+/// new one has none. Every operation that derives a sequence from this one
+/// keeps it, and equality includes it.
+///
 /// [`label`]: TimePointSequence::label
 /// [`set_label`]: TimePointSequence::set_label
+/// [`set_unit`]: TimePointSequence::set_unit
 /// [`is_observed`]: TimePointSequence::is_observed
 /// [`observed`]: TimePointSequence::observed
 /// [`with_observed`]: TimePointSequence::with_observed
@@ -87,6 +95,8 @@ pub struct TimePointSequence<T> {
     /// The instants the sequence was observed over. `events` always lies inside
     /// it, except an event stamped `i64::MAX`, which no extent can cover.
     observed: Extent,
+    /// The unit the values are in, `None` when the sequence does not say.
+    unit: Option<Unit>,
 }
 
 impl<T> TimePointSequence<T> {
@@ -97,6 +107,7 @@ impl<T> TimePointSequence<T> {
             events: Vec::new(),
             label: label.into(),
             observed: Extent::everything(),
+            unit: None,
         }
     }
 
@@ -132,6 +143,7 @@ impl<T> TimePointSequence<T> {
             events,
             label: label.into(),
             observed: Extent::everything(),
+            unit: None,
         }
     }
 
@@ -148,6 +160,7 @@ impl<T> TimePointSequence<T> {
             events,
             label,
             observed,
+            unit: None,
         }
     }
 }

@@ -137,6 +137,10 @@
 //!   which is a closed span to the end of time. Names are lower case with
 //!   underscores, and an enum is a string when it holds nothing and a one-key
 //!   object when it does: `"any"`, `{"equals": 5}`.
+//! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
+//!   `"milliseconds"` (the key is left out when it has none, and a document
+//!   without it loads with none), its `observed` extent, and its `events` or
+//!   `spans`.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
 //!   `streams` in id order: `{ "format": 3, "mode", "streams" }`. A stream is
@@ -193,7 +197,7 @@
 //! |---|---|
 //! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
 //! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
-//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation` |
+//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation`, and its `unit` when it has one |
 //!
 //! A format 1 or 2 document is refused, as any number this version does not know.
 //!

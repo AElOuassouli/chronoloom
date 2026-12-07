@@ -2,6 +2,7 @@
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 use self::normalization::{normalize, span_ticks, OVERFLOW};
 
@@ -177,6 +178,11 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// coincided, so they are never equal — [`covers_same`] is the question that
 /// asks only the second half.
 ///
+/// A timeline may also say what [`Unit`] it is in, with [`set_unit`]; a new one
+/// has none. The set operations keep the unit when both operands have the same
+/// one, and give none otherwise; every other operation keeps it. Equality
+/// includes it, and [`covers_same`] does not.
+///
 /// # What was observed
 ///
 /// A timeline also knows the instants it was observed over, its
@@ -220,6 +226,7 @@ pub(crate) use self::input::{sort_inputs, TimelineInput};
 /// [`with_observed`]: TimeIntervalSequence::with_observed
 /// [`label`]: TimeIntervalSequence::label
 /// [`set_label`]: TimeIntervalSequence::set_label
+/// [`set_unit`]: TimeIntervalSequence::set_unit
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`covers_same`]: TimeIntervalSequence::covers_same
 /// [`difference`]: TimeIntervalSequence::difference
@@ -251,6 +258,8 @@ pub struct TimeIntervalSequence {
     observed: Extent,
     /// The open last span, `None` when every span is closed.
     open: Option<OpenSpan>,
+    /// The unit the timeline is in, `None` when it does not say.
+    unit: Option<Unit>,
 }
 
 /// The open last span of a timeline.
@@ -297,6 +306,7 @@ impl TimeIntervalSequence {
             label: label.into(),
             observed: Extent::everything(),
             open: None,
+            unit: None,
         }
     }
 
@@ -337,6 +347,7 @@ impl TimeIntervalSequence {
             label,
             observed,
             open: None,
+            unit: None,
         }
     }
 }

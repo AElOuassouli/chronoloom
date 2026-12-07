@@ -80,6 +80,7 @@ mod pending_points;
 mod sequence;
 mod sequence_slice;
 pub mod time_point;
+mod unit;
 
 pub use crate::primitives::{DType, PointValue};
 pub(crate) use dtypes::{dtyped_enum_with, dtypes, match_dtype_with, Holds};
@@ -89,3 +90,4 @@ pub(crate) use pending_points::PendingPoints;
 pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;
+pub use unit::Unit;

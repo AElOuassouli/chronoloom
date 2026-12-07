@@ -290,7 +290,7 @@ fn marks_with<T: PointValue>(
     )
 }
 
-/// The points of `points` whose value `accepts`, values and extent kept;
+/// The points of `points` whose value `accepts`, values, extent and unit kept;
 /// `None` when the points carry another value type than `T`.
 fn matching_with<T: PointValue>(
     points: &Sequence,
@@ -303,10 +303,10 @@ fn matching_with<T: PointValue>(
         .cloned()
         .collect();
 
-    Some(
-        TimePointSequence::from_parts(typed.label().to_owned(), events, typed.observed().clone())
-            .into(),
-    )
+    let mut matching =
+        TimePointSequence::from_parts(typed.label().to_owned(), events, typed.observed().clone());
+    matching.set_unit(typed.unit());
+    Some(matching.into())
 }
 
 /// Which points a formula reads: those of `stream` whose value

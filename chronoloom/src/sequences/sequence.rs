@@ -1,7 +1,7 @@
 //! One stream of a system: a point sequence of any dtype, or a timeline.
 
 use crate::sequences::extent::Extent;
-use crate::sequences::{Holds, TimeIntervalSequence, TimePointSequence};
+use crate::sequences::{Holds, TimeIntervalSequence, TimePointSequence, Unit};
 
 use crate::primitives::PointValue;
 
@@ -60,8 +60,8 @@ crate::sequences::dtypes!(
     /// `String` log lines: each sequence keeps its own value type, and the
     /// type is checked when the sequence is read back with [`as_time_point`]
     /// or [`into_time_point`]. Anything that does not depend on the value
-    /// type (the label, the number of events) can be read without knowing
-    /// it, and [`dtype`] names the value type as data.
+    /// type (the label, the [`Unit`], the number of events) can be read
+    /// without knowing it, and [`dtype`] names the value type as data.
     ///
     /// Anything that converts into one can be inserted into a stream system
     /// directly, so this is mostly met when reading one back: matching on it
@@ -153,6 +153,26 @@ impl Sequence {
             self,
             points => points.set_label(label),
             timeline => timeline.set_label(label)
+        );
+    }
+
+    /// The unit of the sequence inside, `None` when it does not say.
+    #[must_use]
+    pub fn unit(&self) -> Option<Unit> {
+        match_sequence!(
+            self,
+            points => points.unit(),
+            timeline => timeline.unit()
+        )
+    }
+
+    /// Replace the unit of the sequence inside, keeping the data. Nothing is
+    /// converted.
+    pub fn set_unit(&mut self, unit: Option<Unit>) {
+        match_sequence!(
+            self,
+            points => points.set_unit(unit),
+            timeline => timeline.set_unit(unit)
         );
     }
 

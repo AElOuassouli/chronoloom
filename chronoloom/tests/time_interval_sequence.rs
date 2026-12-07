@@ -1,5 +1,5 @@
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-use chronoloom::sequences::{Extent, TimeIntervalSequence};
+use chronoloom::sequences::{Extent, TimeIntervalSequence, Unit};
 
 /// A pair of operands, each as its `(start, end)` bounds.
 type OperandShapes<'a> = (&'a [(i64, i64)], &'a [(i64, i64)]);
@@ -1934,4 +1934,138 @@ fn the_refusals_of_starts_and_ends_name_the_instant() {
         IntervalError::NoOpenSpan { end: 8 }.to_string(),
         "no span is open to end at (8)"
     );
+}
+
+// ------------------------------------------------------------------ units
+
+/// A timeline of [`ATTRIBUTE`] over `bounds`, in `unit`.
+fn in_unit(bounds: &[(i64, i64)], unit: Option<Unit>) -> TimeIntervalSequence {
+    let mut timeline = from_spans(bounds.iter().copied());
+    timeline.set_unit(unit);
+    timeline
+}
+
+/// The results of the four set operations on `a` and `b`.
+fn set_operations(a: &TimeIntervalSequence, b: &TimeIntervalSequence) -> [TimeIntervalSequence; 4] {
+    [
+        a.union(b),
+        a.intersection(b),
+        a.difference(b),
+        a.symmetric_difference(b),
+    ]
+}
+
+#[test]
+fn a_new_timeline_has_no_unit() {
+    assert_eq!(TimeIntervalSequence::new("up").unit(), None);
+    assert_eq!(from_spans([(0, 5)]).unit(), None);
+}
+
+#[test]
+fn set_unit_replaces_the_unit_and_keeps_the_data() {
+    let mut timeline = from_spans([(0, 5), (10, 20)]);
+
+    timeline.set_unit(Some(Unit::Seconds));
+    assert_eq!(timeline.unit(), Some(Unit::Seconds));
+    timeline.set_unit(Some(Unit::Milliseconds));
+    assert_eq!(timeline.unit(), Some(Unit::Milliseconds));
+    timeline.set_unit(None);
+    assert_eq!(timeline.unit(), None);
+
+    assert_eq!(bounds(&timeline), [(0, 5), (10, 20)]);
+}
+
+#[test]
+fn set_operations_keep_a_unit_both_operands_share() {
+    for unit in [Some(Unit::Seconds), Some(Unit::Milliseconds), None] {
+        let a = in_unit(&[(0, 10)], unit);
+        let b = in_unit(&[(5, 15)], unit);
+        for result in set_operations(&a, &b) {
+            assert_eq!(result.unit(), unit, "{result}");
+        }
+    }
+}
+
+#[test]
+fn set_operations_drop_a_unit_the_operands_disagree_on() {
+    let pairs = [
+        (Some(Unit::Seconds), Some(Unit::Milliseconds)),
+        (Some(Unit::Seconds), None),
+        (None, Some(Unit::Milliseconds)),
+    ];
+    for (left, right) in pairs {
+        let a = in_unit(&[(0, 10)], left);
+        let b = in_unit(&[(5, 15)], right);
+        for result in set_operations(&a, &b)
+            .into_iter()
+            .chain(set_operations(&b, &a))
+        {
+            assert_eq!(result.unit(), None, "{result} of {left:?} and {right:?}");
+        }
+    }
+}
+
+#[test]
+fn set_operations_on_open_timelines_follow_the_same_unit_rule() -> Result<(), IntervalError> {
+    let mut a = in_unit(&[(0, 10)], Some(Unit::Seconds));
+    a.start_at(20)?;
+    let mut b = in_unit(&[(5, 15)], Some(Unit::Seconds));
+    b.start_at(25)?;
+
+    for result in set_operations(&a, &b) {
+        assert_eq!(result.unit(), Some(Unit::Seconds), "{result}");
+    }
+
+    b.set_unit(None);
+    for result in set_operations(&a, &b) {
+        assert_eq!(result.unit(), None, "{result}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_other_operation_keeps_the_unit() -> Result<(), IntervalError> {
+    let mut timeline = in_unit(&[(0, 10), (20, 30)], Some(Unit::Milliseconds));
+    timeline.start_at(40)?;
+    let unit = Some(Unit::Milliseconds);
+
+    assert_eq!(timeline.complement().unit(), unit);
+    assert_eq!(timeline.transform(1, 2)?.unit(), unit);
+    assert_eq!(timeline.transform(0, 0)?.unit(), unit);
+    assert_eq!(timeline.slice(5..25).unit(), unit);
+    assert_eq!(timeline.slice(50..50).unit(), unit, "an empty slice");
+    assert_eq!(
+        timeline
+            .clone()
+            .with_observed(Extent::from_spans(vec![span(0, 100)]))
+            .unit(),
+        unit
+    );
+
+    let mut observed = timeline.clone();
+    observed.observe(&Extent::from_spans(vec![span(5, 25)]));
+    assert_eq!(observed.unit(), unit);
+
+    let mut changed = timeline.clone();
+    changed.insert(span(12, 14))?;
+    changed.extend([span(14, 16), span(-5, 0)]);
+    changed.end_at(50)?;
+    changed.remove(0);
+    assert_eq!(changed.unit(), unit);
+    changed.clear();
+    assert_eq!(changed.unit(), unit);
+    Ok(())
+}
+
+#[test]
+fn equality_includes_the_unit_and_covers_same_does_not() {
+    let seconds = in_unit(&[(0, 10)], Some(Unit::Seconds));
+    let milliseconds = in_unit(&[(0, 10)], Some(Unit::Milliseconds));
+    let none = in_unit(&[(0, 10)], None);
+
+    assert_ne!(seconds, milliseconds);
+    assert_ne!(seconds, none);
+    assert_eq!(seconds, in_unit(&[(0, 10)], Some(Unit::Seconds)));
+    assert!(seconds.covers_same(&milliseconds));
+    assert!(seconds.covers_same(&none));
 }

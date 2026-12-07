@@ -17,6 +17,7 @@ use chronoloom::sequences::interval::TimeIntervalSequence;
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
+    Unit as SequencesUnit,
 };
 use chronoloom::stream_system::{
     DatasetMode, PointValue, RecordError, Sequence, StreamId, Update, UpdateError,
@@ -35,7 +36,7 @@ use chronoloom::{
     IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
     Sequence as RootSequence, StreamId as RootStreamId, TimeIntervalEvent as RootIntervalEvent,
     TimeIntervalSequence as RootIntervalSequence, TimePointEvent as RootPointEvent,
-    TimePointSequence as RootPointSequence, Timestamp as RootTimestamp,
+    TimePointSequence as RootPointSequence, Timestamp as RootTimestamp, Unit as RootUnit,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the

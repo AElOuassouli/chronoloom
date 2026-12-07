@@ -5,10 +5,12 @@
 //! and because both inputs are already ordered the work is a single pass over
 //! the two — linear in their combined length, with no sorting. Each result
 //! describes itself as the operation applied to what its operands describe, so
-//! `up.union(&busy)` is `up ∪ busy`.
+//! `up.union(&busy)` is `up ∪ busy`. The result keeps the operands' unit when
+//! they have the same one, and has none otherwise.
 
 use crate::primitives::TimeIntervalEvent;
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 use super::labels;
 use super::normalization::absorb;
@@ -45,11 +47,14 @@ impl TimeIntervalSequence {
         // Known where both are known, and wherever either is known active.
         let observed = union_spans(&self.observed.intersection_spans(&other.observed), &spans);
 
-        Self::from_parts(
-            labels::combined(&self.label, "∪", &other.label),
-            spans,
-            Extent::from_normalized(observed),
-        )
+        Self {
+            unit: self.shared_unit(other),
+            ..Self::from_parts(
+                labels::combined(&self.label, "∪", &other.label),
+                spans,
+                Extent::from_normalized(observed),
+            )
+        }
         .opened_since(union_since(self.tail(), other.tail()), || {
             union_spans(&self.recorded(), &other.recorded())
         })
@@ -94,11 +99,14 @@ impl TimeIntervalSequence {
             &difference_spans(other.observed.as_slice(), &other.spans),
         );
 
-        Self::from_parts(
-            labels::combined(&self.label, "∩", &other.label),
-            spans,
-            Extent::from_normalized(observed),
-        )
+        Self {
+            unit: self.shared_unit(other),
+            ..Self::from_parts(
+                labels::combined(&self.label, "∩", &other.label),
+                spans,
+                Extent::from_normalized(observed),
+            )
+        }
         .opened_since(intersection_since(self.tail(), other.tail()), || {
             intersection_spans(&self.recorded(), &other.recorded())
         })
@@ -141,10 +149,13 @@ impl TimeIntervalSequence {
         // active, where `other` was not observed.
         let spans = intersection_spans(&difference_spans(&self.spans, &other.spans), &observed);
 
-        Self::from_parts(label, spans, Extent::from_normalized(observed))
-            .opened_since(difference_since(self.tail(), other.tail()), || {
-                difference_spans(&self.recorded(), &other.recorded())
-            })
+        Self {
+            unit: self.shared_unit(other),
+            ..Self::from_parts(label, spans, Extent::from_normalized(observed))
+        }
+        .opened_since(difference_since(self.tail(), other.tail()), || {
+            difference_spans(&self.recorded(), &other.recorded())
+        })
     }
 
     /// The instants covered by exactly **one** of the two timelines.
@@ -184,11 +195,14 @@ impl TimeIntervalSequence {
         );
         let spans = intersection_spans(&only_one, &observed);
 
-        Self::from_parts(
-            labels::combined(&self.label, "△", &other.label),
-            spans,
-            Extent::from_normalized(observed),
-        )
+        Self {
+            unit: self.shared_unit(other),
+            ..Self::from_parts(
+                labels::combined(&self.label, "△", &other.label),
+                spans,
+                Extent::from_normalized(observed),
+            )
+        }
         .opened_since(
             symmetric_difference_since(self.tail(), other.tail()),
             || {
@@ -199,6 +213,16 @@ impl TimeIntervalSequence {
                 )
             },
         )
+    }
+
+    /// The unit of a set operation's result: the operands' when they have the
+    /// same one, none otherwise.
+    fn shared_unit(&self, other: &Self) -> Option<Unit> {
+        if self.unit == other.unit {
+            self.unit
+        } else {
+            None
+        }
     }
 }
 

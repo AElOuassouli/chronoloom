@@ -11,7 +11,7 @@ mod update;
 
 use chronoloom::{
     Condition, Events, Extent, Formula, Pattern, ProcessError, Processor, Recipe, StreamSystem,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use between::between_states;
@@ -1008,6 +1008,24 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_each_run() {
         points.observed(),
         system.points::<String>("door").unwrap().observed()
     );
+}
+
+#[test]
+fn matching_points_and_changes_keep_the_unit_of_their_input() {
+    for unit in [Some(Unit::Milliseconds), None] {
+        let mut door = words("door", &[(5, "open"), (9, "close"), (12, "open")]);
+        door.set_unit(unit);
+        let mut system = StreamSystem::batch();
+        system.insert_stream("door", door).unwrap();
+
+        let matched = Events::Matching(word("door", "open"))
+            .evaluate_over(&system)
+            .unwrap();
+        let changes = Events::changes("door").evaluate_over(&system).unwrap();
+
+        assert_eq!(matched.unit(), unit);
+        assert_eq!(changes.unit(), unit);
+    }
 }
 
 #[test]

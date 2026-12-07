@@ -1,5 +1,5 @@
-use chronoloom::primitives::TimePointEvent;
-use chronoloom::sequences::TimePointSequence;
+use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent};
+use chronoloom::sequences::{Extent, TimePointSequence, Unit};
 use std::collections::BTreeSet;
 use std::ops::Bound;
 
@@ -508,4 +508,74 @@ fn payload_may_be_a_collection() {
     let readings = inserted([(10, tags.clone())]);
 
     assert_eq!(readings.get(10)[0].value(), &tags);
+}
+
+// ------------------------------------------------------------------ units
+
+#[test]
+fn a_new_sequence_has_no_unit() {
+    assert_eq!(TimePointSequence::<f64>::new("latency").unit(), None);
+    assert_eq!(
+        TimePointSequence::from_events("latency", vec![TimePointEvent::new(1, 2.0)]).unit(),
+        None
+    );
+    assert_eq!(inserted([(1, 2.0)]).unit(), None);
+}
+
+#[test]
+fn set_unit_replaces_the_unit_and_keeps_the_data() {
+    let mut latency = inserted([(10, 1.5), (20, 2.5)]);
+
+    latency.set_unit(Some(Unit::Milliseconds));
+    assert_eq!(latency.unit(), Some(Unit::Milliseconds));
+    latency.set_unit(Some(Unit::Seconds));
+    assert_eq!(latency.unit(), Some(Unit::Seconds));
+    latency.set_unit(None);
+    assert_eq!(latency.unit(), None);
+
+    assert_eq!(latency, inserted([(10, 1.5), (20, 2.5)]));
+}
+
+#[test]
+fn every_operation_returning_a_sequence_keeps_the_unit() {
+    let mut latency = inserted([(10, 1_i64), (20, 2), (30, 3)]);
+    latency.set_unit(Some(Unit::Seconds));
+    let unit = Some(Unit::Seconds);
+
+    assert_eq!(latency.slice(15..).unit(), unit);
+    assert_eq!(latency.slice(25..25).unit(), unit, "an empty slice");
+    assert_eq!(latency.clone().unit(), unit);
+    assert_eq!(
+        latency
+            .clone()
+            .with_observed(Extent::from_spans(vec![
+                TimeIntervalEvent::span(0, 25).unwrap()
+            ]))
+            .unit(),
+        unit
+    );
+
+    let mut changed = latency.clone();
+    changed.insert(TimePointEvent::new(40, 4));
+    changed.extend([TimePointEvent::new(5, 0)]);
+    changed.remove(20);
+    changed.observe(&Extent::from_spans(vec![
+        TimeIntervalEvent::span(0, 35).unwrap()
+    ]));
+    assert_eq!(changed.unit(), unit);
+    changed.clear();
+    assert_eq!(changed.unit(), unit);
+}
+
+#[test]
+fn equality_includes_the_unit() {
+    let mut seconds = inserted([(10, 1_i64)]);
+    seconds.set_unit(Some(Unit::Seconds));
+    let mut milliseconds = seconds.clone();
+    milliseconds.set_unit(Some(Unit::Milliseconds));
+    let none = inserted([(10, 1_i64)]);
+
+    assert_ne!(seconds, milliseconds);
+    assert_ne!(seconds, none);
+    assert_eq!(seconds, seconds.clone());
 }

@@ -3,7 +3,7 @@
 use std::ops::Bound;
 
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent, TimePointEvent};
-use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence};
+use chronoloom::sequences::{DType, Extent, TimeIntervalSequence, TimePointSequence, Unit};
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamId};
 
@@ -727,6 +727,36 @@ fn set_label_on_a_sequence_keeps_its_data() -> Result<(), IntervalError> {
         .map(|event| (event.timestamp(), *event.value()))
         .collect();
     assert_eq!(events, [(10, 1), (20, 3)]);
+    Ok(())
+}
+
+#[test]
+fn set_unit_on_a_sequence_reaches_the_sequence_inside() -> Result<(), IntervalError> {
+    let mut timeline = Sequence::from(TimeIntervalSequence::from_spans(
+        "up",
+        vec![TimeIntervalEvent::span(0, 5)?],
+    ));
+    let mut readings = Sequence::from(points("reading", [(10, 1_i64)]));
+    assert_eq!(timeline.unit(), None);
+    assert_eq!(readings.unit(), None);
+
+    timeline.set_unit(Some(Unit::Seconds));
+    readings.set_unit(Some(Unit::Milliseconds));
+
+    assert_eq!(timeline.unit(), Some(Unit::Seconds));
+    assert_eq!(
+        timeline.as_time_interval().map(TimeIntervalSequence::unit),
+        Some(Some(Unit::Seconds))
+    );
+    assert_eq!(readings.unit(), Some(Unit::Milliseconds));
+    assert_eq!(
+        readings.as_time_point::<i64>().map(TimePointSequence::unit),
+        Some(Some(Unit::Milliseconds))
+    );
+    assert_ne!(readings, Sequence::from(points("reading", [(10, 1_i64)])));
+
+    readings.set_unit(None);
+    assert_eq!(readings, Sequence::from(points("reading", [(10, 1_i64)])));
     Ok(())
 }
 

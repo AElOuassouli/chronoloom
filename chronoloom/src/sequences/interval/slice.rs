@@ -35,6 +35,7 @@ impl TimeIntervalSequence {
             observed,
         );
         sliced.open = self.open;
+        sliced.unit = self.unit;
         sliced.forget_after_open_run();
         sliced.clip();
         sliced

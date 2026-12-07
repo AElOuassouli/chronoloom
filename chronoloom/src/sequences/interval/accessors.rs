@@ -5,6 +5,7 @@ use std::slice;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 use super::labels;
 use super::operations::{difference_spans, intersection_spans};
@@ -26,6 +27,17 @@ impl TimeIntervalSequence {
     /// Replace the label, keeping the data.
     pub fn set_label(&mut self, label: impl Into<String>) {
         self.label = label.into();
+    }
+
+    /// The unit the timeline is in, `None` when it does not say.
+    #[must_use]
+    pub const fn unit(&self) -> Option<Unit> {
+        self.unit
+    }
+
+    /// Replace the unit, keeping the data. Nothing is converted.
+    pub const fn set_unit(&mut self, unit: Option<Unit>) {
+        self.unit = unit;
     }
 
     /// Whether two timelines cover exactly the same instants, whatever they
@@ -255,24 +267,28 @@ impl TimeIntervalSequence {
     pub fn complement(&self) -> Self {
         let spans = difference_spans(self.observed.as_slice(), &self.spans);
 
-        Self::from_parts(
-            labels::complement(&self.label),
-            spans,
-            self.observed.clone(),
-        )
+        Self {
+            unit: self.unit,
+            ..Self::from_parts(
+                labels::complement(&self.label),
+                spans,
+                self.observed.clone(),
+            )
+        }
     }
 
     /// Cut the spans to the extent, restoring the total. An open span stays
     /// open.
     pub(super) fn clip(&mut self) {
         let spans = intersection_spans(&self.spans, self.observed.as_slice());
-        let open = self.open;
+        let (open, unit) = (self.open, self.unit);
         *self = Self::from_parts(
             self.label.clone(),
             spans,
             std::mem::take(&mut self.observed),
         );
         self.open = open;
+        self.unit = unit;
         self.fit_open_span();
     }
 }

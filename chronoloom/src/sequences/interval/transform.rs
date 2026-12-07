@@ -122,11 +122,14 @@ impl TimeIntervalSequence {
         };
         let observed = Extent::from_normalized(union_spans(&known, &spans));
 
-        Ok(Self::from_parts(
-            labels::transformed(&self.label, alpha, beta),
-            spans,
-            observed,
-        ))
+        Ok(Self {
+            unit: self.unit,
+            ..Self::from_parts(
+                labels::transformed(&self.label, alpha, beta),
+                spans,
+                observed,
+            )
+        })
     }
 }
 

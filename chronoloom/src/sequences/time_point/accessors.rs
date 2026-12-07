@@ -5,6 +5,7 @@ use std::slice;
 
 use crate::primitives::{TimePointEvent, Timestamp};
 use crate::sequences::extent::Extent;
+use crate::sequences::Unit;
 
 use super::TimePointSequence;
 
@@ -29,6 +30,17 @@ impl<T> TimePointSequence<T> {
     /// ```
     pub fn set_label(&mut self, label: impl Into<String>) {
         self.label = label.into();
+    }
+
+    /// The unit the values are in, `None` when the sequence does not say.
+    #[must_use]
+    pub const fn unit(&self) -> Option<Unit> {
+        self.unit
+    }
+
+    /// Replace the unit, keeping the data. Nothing is converted.
+    pub const fn set_unit(&mut self, unit: Option<Unit>) {
+        self.unit = unit;
     }
 
     /// Consume the sequence and return its events, oldest first.

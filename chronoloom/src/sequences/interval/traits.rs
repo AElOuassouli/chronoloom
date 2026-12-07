@@ -22,7 +22,8 @@ impl fmt::Display for TimeIntervalSequence {
 }
 
 impl PartialEq for TimeIntervalSequence {
-    /// Two timelines are equal when they describe the same thing, cover the
+    /// Two timelines are equal when they describe the same thing in the same
+    /// unit, cover the
     /// same instants over the same extent, and are both closed or both open,
     /// from the same start, since the same instant and with the same spans
     /// recorded across it.
@@ -32,8 +33,8 @@ impl PartialEq for TimeIntervalSequence {
     /// [`covers_same`] is the other half on its own, and the one the set-algebra
     /// identities are stated with.
     ///
-    /// Written out rather than derived so the spans, the label, the extent and
-    /// the open span alone decide. The duration is a function of the spans —
+    /// Written out rather than derived so the spans, the label, the unit, the
+    /// extent and the open span alone decide. The duration is a function of the spans —
     /// comparing it could only ever agree, or reveal a bookkeeping bug by
     /// disagreeing, and equality is the wrong place to discover that.
     ///
@@ -41,6 +42,7 @@ impl PartialEq for TimeIntervalSequence {
     fn eq(&self, other: &Self) -> bool {
         self.spans == other.spans
             && self.label == other.label
+            && self.unit == other.unit
             && self.observed == other.observed
             && self.open == other.open
     }
@@ -75,9 +77,10 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
         let spans = normalize(combined);
         let mut observed = std::mem::take(&mut self.observed);
         observed.grow(&spans);
-        let open = self.open;
+        let (open, unit) = (self.open, self.unit);
         *self = Self::from_parts(self.label.clone(), spans, observed);
         self.open = open;
+        self.unit = unit;
         self.settle_open_span();
     }
 }

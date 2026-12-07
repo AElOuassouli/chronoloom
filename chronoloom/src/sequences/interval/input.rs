@@ -69,6 +69,7 @@ impl TimeIntervalSequence {
             self.observed.clone(),
         );
         tail.open = self.open;
+        tail.unit = self.unit;
         inputs.iter().try_for_each(|input| tail.add(*input))
     }
 

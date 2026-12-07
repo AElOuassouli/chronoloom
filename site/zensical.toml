@@ -8,28 +8,34 @@ site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"
 repo_name = "AElOuassouli/chronoloom"
 extra_css = ["assets/palette.css", "assets/home.css"]
+# Two header tabs, Home and Guide; the Guide's sidebar shows its four sections
+# as headings (navigation.sections).
 nav = [
   { "Home" = "index.md" },
-  { "Model" = "model.md" },
   { "Guide" = [
-    { "Introduction" = "guide/index.md" },
-    { "Primitives" = "guide/primitives.md" },
-    { "Sequences" = "guide/sequences.md" },
-    { "Moving a timeline in time" = "guide/moving-in-time.md" },
-    { "What was observed" = "guide/what-was-observed.md" },
-    { "Open spans" = "guide/open-spans.md" },
-    { "Recording events" = "guide/recording-events.md" },
-    { "Stream systems" = "guide/stream-systems.md" },
-    { "Processors" = "guide/processors.md" },
-    { "Cleaning a stream" = "guide/cleaning-a-stream.md" },
-    { "Saving and loading" = "guide/saving-and-loading.md" },
-    { "Not here yet" = "guide/not-here-yet.md" },
-  ] },
-  { "Rust API" = "rust/chronoloom/index.html" },
-  { "Python" = "https://pypi.org/project/chronoloompy/" },
-  { "Changelog" = [
-    { "chronoloom" = "https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/CHANGELOG.md" },
-    { "chronoloompy" = "https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/CHANGELOG.md" },
+    { "User guide" = [
+      { "Introduction" = "guide/index.md" },
+      { "Primitives" = "guide/primitives.md" },
+      { "Sequences" = "guide/sequences.md" },
+      { "Moving a timeline in time" = "guide/moving-in-time.md" },
+      { "What was observed" = "guide/what-was-observed.md" },
+      { "Open spans" = "guide/open-spans.md" },
+      { "Recording events" = "guide/recording-events.md" },
+      { "Stream systems" = "guide/stream-systems.md" },
+      { "Processors" = "guide/processors.md" },
+      { "Cleaning a stream" = "guide/cleaning-a-stream.md" },
+      { "Saving and loading" = "guide/saving-and-loading.md" },
+      { "Not here yet" = "guide/not-here-yet.md" },
+    ] },
+    { "Definitions" = [
+      { "Model" = "model.md" },
+    ] },
+    { "API reference" = [
+      { "API reference" = "api.md" },
+    ] },
+    { "Releases" = [
+      { "Changelog" = "releases.md" },
+    ] },
   ] },
 ]
 
@@ -40,6 +46,7 @@ favicon = "assets/chronoloom.svg"
 language = "en"
 features = [
   "content.code.copy",
+  "navigation.sections",
   "navigation.tabs",
   "search.highlight",
 ]

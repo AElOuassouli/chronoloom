@@ -1,0 +1,251 @@
+/* The project site: one readable column, light and dark through the variables below,
+   which the example's figure shares. */
+
+:root {
+  color-scheme: light dark;
+  --background: #fbfaf7;
+  --surface: #f0eee8;
+  --text: #1d1f24;
+  --muted: #5f6068;
+  --rule: #d9d6cd;
+  --link: #8a5a14;
+  --accent: #b07424;
+  --bar: #3c4a63;
+  --hatch: #8a8780;
+  --instant: #a34a3a;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  /* The reading column: about 70 characters of body text, in rem so a larger heading font does not widen it. */
+  --column: 40rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #15171c;
+    --surface: #1f2229;
+    --text: #ece6da;
+    --muted: #a19d95;
+    --rule: #34373f;
+    --link: #e0a85a;
+    --accent: #e0a85a;
+    --bar: #a9b6cc;
+    --hatch: #8a8780;
+    --instant: #e58a76;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0 1rem;
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.masthead,
+main > section,
+footer {
+  max-width: var(--column);
+  margin: 0 auto;
+}
+
+a {
+  color: var(--link);
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+
+h1,
+h2 {
+  line-height: 1.2;
+}
+
+h2 {
+  margin-top: 2.5rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Header */
+
+.masthead {
+  padding-top: 2.5rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.tagline {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.subline {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 1.25rem 0 0;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  list-style: none;
+}
+
+/* Model */
+
+.definitions li {
+  margin-bottom: 0.6rem;
+}
+
+/* Example: the code beside the figure on wide screens, above it on narrow ones. */
+
+.example {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.example-code pre {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  background: var(--surface);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.example-figure {
+  margin: 0;
+}
+
+.example-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.example-figure figcaption {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+@media (min-width: 75rem) {
+  main > section#example {
+    max-width: 72rem;
+  }
+
+  #example > h2,
+  #example > p {
+    max-width: var(--column);
+    margin-inline: auto;
+  }
+
+  .example {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .example-figure {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+/* The figure's marks, coloured from the variables above. */
+
+.figure-label text {
+  fill: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.figure-note text {
+  fill: var(--muted);
+  font-family: var(--sans);
+  font-size: 10px;
+}
+
+.figure-point circle {
+  fill: var(--accent);
+}
+
+.figure-tick line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.figure-bar rect {
+  fill: var(--bar);
+}
+
+.figure-open {
+  fill: url(#figure-fade);
+}
+
+.figure-fade-start {
+  stop-color: var(--bar);
+  stop-opacity: 1;
+}
+
+.figure-fade-end {
+  stop-color: var(--bar);
+  stop-opacity: 0.1;
+}
+
+.figure-unknown rect {
+  fill: url(#figure-hatch);
+  stroke: var(--hatch);
+  stroke-width: 1;
+}
+
+.figure-hatch-line {
+  stroke: var(--hatch);
+  stroke-width: 2;
+}
+
+.figure-axis line {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.figure-instant line {
+  stroke: var(--instant);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+/* Footer */
+
+footer {
+  margin-top: 3rem;
+  padding: 1rem 0 2rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.875rem;
+}

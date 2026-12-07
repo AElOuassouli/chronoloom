@@ -21,7 +21,7 @@ classifiers = [
 dependencies = ["numpy>=2.5.2,<3"]
 
 [project.urls]
-Homepage = "https://github.com/AElOuassouli/chronoloom"
+Homepage = "https://aelouassouli.github.io/chronoloom/"
 Repository = "https://github.com/AElOuassouli/chronoloom"
 Changelog = "https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/CHANGELOG.md"
 

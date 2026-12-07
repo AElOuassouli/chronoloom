@@ -1,5 +1,8 @@
 # chronoloom
 
+The [project site](https://aelouassouli.github.io/chronoloom/) says what chronoloom is for, sets out its model, and
+links the API reference.
+
 Temporal data processing — sequences, intervals, and the algebra over them —
 shipped as two independently versioned and published libraries.
 

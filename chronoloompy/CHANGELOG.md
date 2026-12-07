@@ -1,3 +1,10 @@
+# Unreleased
+
+## Added
+
+- The project site, <https://aelouassouli.github.io/chronoloom/>, as the
+  package's homepage.
+
 # 0.2.0 - 2026-10-22
 
 ## Added

@@ -223,6 +223,8 @@
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
+- The project site, <https://aelouassouli.github.io/chronoloom/>, as the
+  crate's homepage.
 
 ## Removed
 

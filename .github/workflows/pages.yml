@@ -1,0 +1,104 @@
+# Builds the project site (site/, with the chronoloom API documentation from
+# rustdoc) and deploys it to GitHub Pages.
+#
+#   chronoloom-v0.4.0  ->  cd-chronoloom succeeds  ->  this workflow  ->  Pages
+#
+# The site always describes the newest chronoloom release: the page, the
+# overview example and the rustdoc are all built from the newest
+# chronoloom-v* tag, never from main, so the site never documents an API that
+# crates.io does not have yet. A page fix that should not wait for a release is
+# published by running this workflow by hand with `ref`: site/ then comes from
+# that ref, while the example and the rustdoc stay at the tag.
+name: pages
+
+on:
+  workflow_run:
+    workflows: [cd-chronoloom]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ref to take site/ from (empty: the newest chronoloom-v* tag)"
+        required: false
+        type: string
+        default: ""
+
+# One deployment at a time, and never interrupt one halfway through.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    # A workflow_run fires on every completed cd-chronoloom run: deploy only
+    # after a successful tag-triggered release, not after a failed one or a
+    # manual cd-chronoloom run (whose head_branch is a branch, not a tag).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'chronoloom-v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # configure-pages reads the repository's Pages settings
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # All tags, to find the newest release.
+          fetch-depth: 0
+
+      - name: Check out the newest chronoloom release
+        env:
+          # Through env, never interpolated into the script.
+          REF: ${{ inputs.ref }}
+        run: |
+          tag=$(git tag --list 'chronoloom-v*' --sort=-v:refname | head -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::no chronoloom-v* tag to build the site from"
+            exit 1
+          fi
+          echo "Building the site from $tag"
+          git checkout --quiet "$tag"
+          if [ -n "$REF" ]; then
+            # The clone holds other branches only as origin/<branch>, which a
+            # path checkout does not look up by itself.
+            commit=$(git rev-parse --verify --quiet --end-of-options "origin/$REF^{commit}" \
+                     || git rev-parse --verify --end-of-options "$REF^{commit}")
+            echo "Taking site/ from $REF ($commit)"
+            # Removed first, so a file deleted or renamed at the ref is not
+            # deployed from the tag.
+            rm -rf site
+            git checkout "$commit" -- site
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: chronoloom
+
+      # The toolchain follows rust-toolchain.toml, installed on first use.
+      - name: Build the site
+        run: make site
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/_build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write # publish the artifact to Pages
+      id-token: write # OIDC token that proves the deployment's origin
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

@@ -50,6 +50,19 @@ GitHub Release with the changelog section as its notes.
 Every change to `chronoloom` also runs `cargo publish --dry-run` in CI, because a
 published crate version is permanent and cannot be reused.
 
+## The project site
+
+After a successful `chronoloom` release, the
+[`pages`](../.github/workflows/pages.yml) workflow builds the project site from
+the new tag (`make site`: the page, the overview example and the rustdoc) and
+deploys it to GitHub Pages. A fix to the page alone does not need a release:
+run `pages` by hand with `ref` set to the branch or commit holding the fix;
+`site/` then comes from that ref, the example and the rustdoc from the newest
+`chronoloom-v*` tag.
+
+The repository must deploy Pages from GitHub Actions, a one-time setting:
+Settings → Pages → Source: GitHub Actions.
+
 ## Exposing a core change to Python
 
 `chronoloompy/rust` depends on the released `chronoloom` crate, not on the

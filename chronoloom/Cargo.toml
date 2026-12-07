@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Set algebra, formulas and online processing over time points and intervals."
 license = "MIT"
+homepage = "https://aelouassouli.github.io/chronoloom/"
 repository = "https://github.com/AElOuassouli/chronoloom"
 readme = "README.md"
 keywords = ["time-series", "temporal", "interval", "algebra"]

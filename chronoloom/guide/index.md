@@ -35,13 +35,14 @@ then the [processors](processors.md) evaluated over a system,
 [saving and loading](saving-and-loading.md). What the library does not do yet
 is in [not here yet](not-here-yet.md), with the modes of a stream system.
 
-This guide is published on the
-[project site](https://aelouassouli.github.io/chronoloom/). There, its
-[Concepts](https://aelouassouli.github.io/chronoloom/concepts/) introduce the
-basic concepts (time, primitives and events, sequences and the stream
-system), the home page draws the `home` example as a figure, and the API
-reference of the latest
-release is linked on docs.rs. The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
+The [project site](https://aelouassouli.github.io/chronoloom/) publishes
+the [guide](https://aelouassouli.github.io/chronoloom/guide/)'s chapters on
+primitives, sequences and stream systems, with
+[Concepts](https://aelouassouli.github.io/chronoloom/concepts/) that introduce
+the basic concepts (primitives and events, with time, sequences and the stream
+system); the other chapters are read here. The site's home page draws the
+`home` example as a figure, and the API reference of the latest release is
+linked on docs.rs. The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
 runs with `cargo run --example overview`: a system of two point sequences and
 two timelines recorded in one batch, then the instants the room ran with its
 door shut, read as active, inactive and unknown.

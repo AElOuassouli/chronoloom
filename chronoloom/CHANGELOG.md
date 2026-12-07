@@ -228,16 +228,14 @@
   home page shows and draws: a temperature and two timelines recorded in one
   batch, then read back at one instant.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
-  crate's homepage: the guide, whose Concepts pages introduce the basic
+  crate's homepage. It publishes the guide's core chapters (primitives,
+  sequences, stream systems) after Concepts pages that introduce the basic
   concepts (primitives and events, with time, sequences and the stream
-  system),
-  and links to the API reference of the latest release on
-  docs.rs, to `chronoloompy` on PyPI and to the changelogs. The guide's
-  chapters are in `guide/`, and their examples run as doctests; the site
-  publishes the core chapters (primitives, sequences, stream systems), and
-  set algebra, datasets and modes have chapters of their own in `guide/`
-  (`set-algebra.md`, `what-was-observed.md`, `not-here-yet.md`). Its logo is
-  a pixel stopwatch, with the full wordmark across the top of the home page.
+  system), and links to the API reference of the latest release on docs.rs,
+  to `chronoloompy` on PyPI and to the changelogs. The full guide is in
+  `guide/`, one chapter per topic, set algebra, processors and saving
+  included, and its examples run as doctests. Its logo is a pixel stopwatch,
+  with the full wordmark across the top of the home page.
 
 ## Changed
 

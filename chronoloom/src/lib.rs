@@ -6,7 +6,9 @@
 //! derive timelines from events over a recording held whole. This page names
 //! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
 //! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
-//! examples, and the site states the model.
+//! primitives, sequences and stream systems with examples, after its Concepts
+//! pages, and the full guide, processors and saving included, is in the
+//! [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).
 //!
 //! The library is three layers, each usable alone and each built on the one
 //! beneath it: primitives (events and values), sequences, and stream systems.
@@ -165,7 +167,7 @@
 struct Readme;
 
 // The guide's chapters, compiled and run the same way, one struct per chapter.
-// The project site displays them without their hidden lines.
+// The project site displays those its nav lists, without their hidden lines.
 
 /// Runs the examples of the guide's introduction.
 #[cfg(doctest)]

@@ -14,7 +14,9 @@ extra_css = ["assets/palette.css", "assets/home.css", "assets/concepts.css"]
 # heading (navigation.indexes) and not listed under it: the User guide heading
 # opens its introduction, the Concepts group's heading opens its index (a short
 # introduction to the basic concepts, one sub-page per concept), and each one-page
-# section is its heading alone.
+# section is its heading alone. The guide/ entries decide which chapters of
+# chronoloom/guide site/build.py publishes; guide/index.md is the site's own
+# introduction, site/guide-introduction.md.
 nav = [
   { "Home" = "index.md" },
   { "Guide" = [
@@ -29,15 +31,7 @@ nav = [
       ] },
       { "Primitives" = "guide/primitives.md" },
       { "Sequences" = "guide/sequences.md" },
-      { "Moving a timeline in time" = "guide/moving-in-time.md" },
-      { "What was observed" = "guide/what-was-observed.md" },
-      { "Open spans" = "guide/open-spans.md" },
-      { "Recording events" = "guide/recording-events.md" },
       { "Stream systems" = "guide/stream-systems.md" },
-      { "Processors" = "guide/processors.md" },
-      { "Cleaning a stream" = "guide/cleaning-a-stream.md" },
-      { "Saving and loading" = "guide/saving-and-loading.md" },
-      { "Not here yet" = "guide/not-here-yet.md" },
     ] },
     { "API reference" = ["api/index.md"] },
     { "Releases" = ["releases/index.md"] },

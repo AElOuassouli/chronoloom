@@ -40,7 +40,9 @@ assert_eq!(both.label(), "running ∩ watched");
 ## Documentation
 
 - The [guide](https://aelouassouli.github.io/chronoloom/guide/) walks through
-  the library, from its primitives to processors and saving and loading.
+  the library's primitives, sequences and stream system. The full guide, with
+  the parts still being reworked, is in the
+  [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).
 - The guide's [Concepts](https://aelouassouli.github.io/chronoloom/concepts/)
   introduce the basic concepts: time, primitives and events, sequences and the
   stream system.

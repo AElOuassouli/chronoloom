@@ -1,8 +1,9 @@
 """Build the project site into site/_build.
 
 The site is a Zensical project, site/zensical.toml with its pages in site/docs.
-The build copies the chapters of chronoloom/guide into site/docs/guide, without
-the lines rustdoc hides, passes the version of the chronoloom crate to the
+The build writes site/guide-introduction.md as the guide's index and copies the
+chapters of chronoloom/guide the nav lists into site/docs/guide, without the
+lines rustdoc hides, passes the version of the chronoloom crate to the
 templates as extra.version, then runs Zensical. The API references are not
 built here: the site links them, on docs.rs and PyPI. Run from the repository
 root, in the uv project of site/:
@@ -26,6 +27,10 @@ CONFIGURATION = SITE / "zensical.toml"
 GENERATED_CONFIGURATION = SITE / "zensical.generated.toml"
 GUIDE_SOURCE = ROOT / "chronoloom" / "guide"
 GUIDE = SITE / "docs" / "guide"
+# The site's own introduction to the guide, written as guide/index.md.
+INTRODUCTION = SITE / "guide-introduction.md"
+GUIDE_PREFIX = "guide/"
+INTRODUCTION_PAGE = "guide/index.md"
 MANIFEST = ROOT / "chronoloom" / "Cargo.toml"
 
 # The opening or closing line of a fenced code block: its indentation, its
@@ -95,21 +100,58 @@ def strip_hidden_lines(text: str) -> str:
     return "".join(lines)
 
 
-def prepare_guide() -> None:
-    """Copy the guide's chapters into site/docs/guide, hidden lines dropped.
+def nav_pages(entry: object) -> list[str]:
+    """The page paths of a nav entry, in nav order.
 
-    The folder is generated: cleared first. A missing or empty
-    chronoloom/guide gives an empty guide, not an error.
+    An entry is a path, a list of entries, or a table from titles to entries.
+    """
+    if isinstance(entry, str):
+        return [entry]
+    if isinstance(entry, list):
+        return [page for item in entry for page in nav_pages(item)]
+    if isinstance(entry, dict):
+        return [page for item in entry.values() for page in nav_pages(item)]
+    return []
+
+
+def published_chapters() -> list[str]:
+    """The file names of the chapters the nav lists under guide/.
+
+    The nav decides which chapters of chronoloom/guide the site publishes;
+    guide/index.md is the site's own introduction, not a chapter.
+    """
+    with CONFIGURATION.open("rb") as configuration:
+        nav = tomllib.load(configuration).get("project", {}).get("nav", [])
+    chapters = []
+    for page in nav_pages(nav):
+        if page.startswith(GUIDE_PREFIX) and page != INTRODUCTION_PAGE:
+            name = page.removeprefix(GUIDE_PREFIX)
+            if name not in chapters:
+                chapters.append(name)
+    return chapters
+
+
+def prepare_guide() -> None:
+    """Write the guide into site/docs/guide: its introduction and chapters.
+
+    The folder is generated: cleared first. The introduction is the site's
+    own page; the chapters are those the nav lists, copied from
+    chronoloom/guide with their hidden lines dropped. A chapter the nav lists
+    that chronoloom/guide does not hold fails the build.
     """
     if GUIDE.exists():
         shutil.rmtree(GUIDE)
-    chapters = sorted(GUIDE_SOURCE.glob("*.md")) if GUIDE_SOURCE.is_dir() else []
-    if not chapters:
-        return
+    chapters = published_chapters()
+    missing = [name for name in chapters if not (GUIDE_SOURCE / name).is_file()]
+    if missing:
+        names = ", ".join(missing)
+        message = f"the nav lists chapters not in {GUIDE_SOURCE}: {names}"
+        raise BuildError(message)
     GUIDE.mkdir(parents=True)
-    for chapter in chapters:
-        text = chapter.read_text(encoding="utf-8")
-        (GUIDE / chapter.name).write_text(strip_hidden_lines(text), encoding="utf-8")
+    shutil.copyfile(INTRODUCTION, GUIDE / "index.md")
+    for name in chapters:
+        text = (GUIDE_SOURCE / name).read_text(encoding="utf-8")
+        (GUIDE / name).write_text(strip_hidden_lines(text), encoding="utf-8")
 
 
 def write_configuration() -> None:

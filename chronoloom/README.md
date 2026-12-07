@@ -221,10 +221,11 @@ two timelines.
 
 A set operation, `complement` and `transform` label their result out of their
 operands' labels, as `up ∩ maintenance` above: `A ∪ B`, `A ∩ B`, `A \ B`,
-`A △ B`, `¬A` and `A[alpha, beta]`, an operand whose label holds a space outside
-parentheses and square brackets, or whose brackets are unbalanced, written in
-parentheses, and a transformed complement written `(¬A)[1, 2]`. A set operation keeps the unit when both operands have the same
-one, and gives none otherwise.
+`A △ B`, `¬A` and `A[alpha, beta]`. An operand is written in parentheses when
+its label holds a space outside parentheses and square brackets, or when its
+brackets are unbalanced, and a transformed complement is written `(¬A)[1, 2]`.
+A set operation keeps the unit when both operands have the same one, and gives
+none otherwise.
 
 ## Moving a timeline in time
 
@@ -334,8 +335,8 @@ covering only the first run past its start where the narrowing splits it.
 
 While the span is open, `insert` refuses a span ending after the instant it was
 opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before
-that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot fail, skips the
-spans `insert` refuses. Closing the span with `end_at`, even past the extent,
+that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot
+fail, skips the spans `insert` refuses. Closing the span with `end_at`, even past the extent,
 covers what inserting the whole span covers and grows the extent to the end:
 over one run of the extent, it gives the timeline inserting the whole span
 gives, extent included.
@@ -588,13 +589,12 @@ which holds and records streams: it is a `Processor` evaluated over a
 `StreamSystem`. A `Processor` is one recipe: an id of its own (a
 `ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
 `Events` formula, which gives points), and the name of the one output it
-produces; `Processor::new(id, output, recipe)` builds one from either. A `Formula` is data: it can be
-compared, printed, evaluated against any stream system and saved.
-`Processor::evaluate` gives the output over a system, without changing the
-system; labelled with the output name, `insert_stream` then files it under that
-label, as a stream like any other. A formula reads points through a `Pattern`, a
-stream's label and a
-`Condition` on the values (`Equals`, `NotEquals`, `Greater`, `Within`, `In`,
+produces; `Processor::new(id, output, recipe)` builds one from either. A
+`Formula` is data: it can be compared, printed, evaluated against any stream
+system and saved. `Processor::evaluate` gives the output over a system, without
+changing the system; labelled with the output name, `insert_stream` then files
+it under that label, as a stream like any other. A formula reads points through
+a `Pattern`, a stream's label and a `Condition` on the values (`Equals`, `NotEquals`, `Greater`, `Within`, `In`,
 `And`, `Not` and so on) over the value type of that stream.
 
 `Between` is active from a point matching `start` until the next point matching
@@ -780,7 +780,7 @@ A value that holds until it changes (an occupancy, a counter) is not a third
 sequence shape: it is a point sequence of its changes read with `While`, as
 above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
 silent: a sample stops holding `timeout` ticks after it was taken, and until the
-next one the formula is unknown, not inactive. `Events::changes(id)` is the
+next one the formula is unknown, not inactive. `Events::changes(stream)` is the
 canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 
@@ -816,11 +816,12 @@ assert_eq!(changes, [(0, 2), (10, 9), (100, 1)]);
 ### Declared inputs
 
 A processor may say what it expects of the streams it reads, with
-`Processor::with_input(id, Input)`: a timeline, or points of a value type named
-by its `DType` (see Values and events of any type). `Processor::validate` then lists every problem without a system, in a stable
-order (the cycle first, then the reads of the formula), and evaluating it over a
-`StreamSystem` refuses a stream that contradicts a declaration. Without declarations, a
-processor reads each stream as its formula reads it.
+`Processor::with_input(stream, Input)`: a timeline, or points of a value type
+named by its `DType` (see Values and events of any type). `Processor::validate`
+then lists every problem without a system, in a stable order (the cycle first,
+then the reads of the formula), and evaluating it over a `StreamSystem` refuses
+a stream that contradicts a declaration. Without declarations, a processor reads
+each stream as its formula reads it.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -880,9 +881,9 @@ dependency (`cargo add chronoloom --features serde`), every type that holds data
 implements `Serialize` and `Deserialize`, for any self-describing format. The
 examples use JSON, and need the feature, so they are marked `ignore` here and
 run as doctests of the `serialisation` module. A `TimePointSequence`, a
-`TimeIntervalSequence`, a `StreamSystem` and a `Processor` are
-documents that start with a format version, `{ "format": 3, .. }`; what is nested
-in them carries none, and a reader refuses any version it does not know.
+`TimeIntervalSequence`, a `StreamSystem` and a `Processor` are documents that
+start with a format version, `{ "format": 3, .. }`; what is nested in them
+carries none, and a reader refuses any version it does not know.
 A sequence is saved with its `label` and, when it has one, its `unit`
 (`"unit": "milliseconds"`; the key is left out when there is none). A system is
 saved as its mode (`"mode": "batch"` or `"live"`) and its streams, each a
@@ -944,8 +945,9 @@ so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
 holds in a system, in a processor's patterns, and in a `TimePointSequence<f64>`
 saved as a document of its own; a float nested in another value type of such a
 sequence, such as an `Option<f64>`, is written as `serde` writes it, which
-`serde_json` writes as `null` when it is not finite. A finite
-float is written with the shortest digits that read back as it, and loads back
+`serde_json` writes as `null` when it is not finite. So is the float of a
+`Value` or an `Event`: a `Value::Float` of a NaN saved with `serde_json` reads
+`{"float": null}`, and does not load back. A finite float is written with the shortest digits that read back as it, and loads back
 bit for bit when the parser rounds correctly. The parser is yours: with
 `serde_json`, turn on its `float_roundtrip` feature
 (`cargo add serde_json --features float_roundtrip`). The `serde` feature of

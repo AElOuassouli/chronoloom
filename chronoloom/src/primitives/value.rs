@@ -30,7 +30,9 @@ use super::dtype::DType;
 ///
 /// Only `PartialEq`: a `Float` of `NaN` is not equal even to itself. With the
 /// `serde` feature, a value is saved as its variant named as its dtype is
-/// saved, holding the value: `{"float": 21.5}`.
+/// saved, holding the value: `{"float": 21.5}`. The float is written as `serde`
+/// writes an `f64`, so `serde_json` writes one that is not finite as `null`,
+/// which does not load back.
 ///
 /// [`Event`]: crate::primitives::Event
 /// [`dtype`]: Value::dtype

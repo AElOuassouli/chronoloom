@@ -4,11 +4,11 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chronoloom::{
-    Condition, Extent, Formula, IntervalError, Pattern, Processor, StreamSystem, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Event, Extent, Formula, IntervalError, Pattern, Processor, Sequence, StreamSystem,
+    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
 use common::{
@@ -392,6 +392,132 @@ fn slicing_twice_is_slicing_once_to_the_overlap() {
             readings.slice(a.max(c)..b.min(d))
         );
     });
+}
+
+/// Instants a tied batch draws from: few, so most events share one.
+const TIED_INSTANTS: i64 = 6;
+
+/// Up to `count` point events on a few instants, in no particular order, each
+/// carrying its arrival order as its value.
+fn tied_point_events(random: &mut Random, count: u64) -> Vec<TimePointEvent<i64>> {
+    let drawn = random.below(count + 1);
+    let base = random.between(DOMAIN_START, DOMAIN_END - TIED_INSTANTS);
+    (0..drawn)
+        .map(|order| {
+            let at = base + random.between(0, TIED_INSTANTS);
+            TimePointEvent::new(at, order as i64)
+        })
+        .collect()
+}
+
+/// `events` cut into consecutive batches of random sizes, in arrival order.
+fn cut_into_batches<T: Clone>(random: &mut Random, events: &[T]) -> Vec<Vec<T>> {
+    let mut batches = Vec::new();
+    let mut rest = events;
+    while !rest.is_empty() {
+        let size = 1 + random.below(rest.len() as u64) as usize;
+        let (batch, after) = rest.split_at(size);
+        batches.push(batch.to_vec());
+        rest = after;
+    }
+    batches
+}
+
+/// Checks `sequence` against the tie-order oracle: at each instant, the
+/// events of `arrivals` at it in the order they arrived, and nothing else.
+fn assert_ties_keep_arrival_order(
+    sequence: &TimePointSequence<i64>,
+    arrivals: &[TimePointEvent<i64>],
+    route: &str,
+) {
+    let instants: BTreeSet<i64> = arrivals.iter().map(TimePointEvent::timestamp).collect();
+    for &instant in &instants {
+        let expected: Vec<i64> = arrivals
+            .iter()
+            .filter(|event| event.timestamp() == instant)
+            .map(|event| *event.value())
+            .collect();
+        let held: Vec<i64> = sequence
+            .get(instant)
+            .iter()
+            .map(|event| *event.value())
+            .collect();
+        assert_eq!(held, expected, "{route}: the events at {instant}");
+    }
+    assert_eq!(
+        sequence.len(),
+        arrivals.len(),
+        "{route}: no event lost or added"
+    );
+    assert_eq!(sequence.instant_count(), instants.len(), "{route}");
+    assert!(
+        sequence
+            .as_slice()
+            .is_sorted_by_key(TimePointEvent::timestamp),
+        "{route}: events in time order"
+    );
+}
+
+#[test]
+fn events_sharing_an_instant_keep_their_arrival_order_however_they_are_recorded() {
+    let mut tied = 0;
+    for_each_seed(property_cases(), |random, _| {
+        let arrivals = tied_point_events(random, 2 * SPAN_COUNT);
+        let batches = cut_into_batches(random, &arrivals);
+        let instants: BTreeSet<i64> = arrivals.iter().map(TimePointEvent::timestamp).collect();
+        if instants.len() < arrivals.len() {
+            tied += 1;
+        }
+
+        let built = TimePointSequence::from_events("r", arrivals.clone());
+        assert_ties_keep_arrival_order(&built, &arrivals, "from_events");
+
+        let mut inserted = TimePointSequence::new("r");
+        for event in arrivals.iter().cloned() {
+            inserted.insert(event);
+        }
+        assert_ties_keep_arrival_order(&inserted, &arrivals, "insert");
+
+        let mut extended = TimePointSequence::new("r");
+        for batch in &batches {
+            extended.extend(batch.iter().cloned());
+        }
+        assert_ties_keep_arrival_order(&extended, &arrivals, "extend");
+
+        let as_event = |event: &TimePointEvent<i64>| {
+            Event::Point(TimePointEvent::new(
+                event.timestamp(),
+                Value::from(*event.value()),
+            ))
+        };
+        let mut recorded = Sequence::from(TimePointSequence::<i64>::new("r"));
+        for batch in &batches {
+            recorded
+                .record_batch(batch.iter().map(as_event))
+                .expect("integer points are accepted");
+        }
+        let recorded = recorded.as_time_point::<i64>().expect("a point sequence");
+        assert_ties_keep_arrival_order(recorded, &arrivals, "Sequence::record_batch");
+
+        let mut system = StreamSystem::batch();
+        system
+            .insert_stream(TimePointSequence::<i64>::new("r"))
+            .unwrap();
+        for batch in &batches {
+            system
+                .record_batch(BTreeMap::from([(
+                    "r".to_owned(),
+                    batch.iter().map(as_event).collect(),
+                )]))
+                .expect("integer points are accepted");
+        }
+        let through_system = system.points::<i64>("r").expect("a point stream");
+        assert_ties_keep_arrival_order(through_system, &arrivals, "StreamSystem::record_batch");
+    });
+    assert!(
+        tied * 2 > property_cases(),
+        "most batches share instants: {tied} did"
+    );
 }
 
 /// A random system for formulas to read: two point members of small numbers

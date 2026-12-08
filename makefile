@@ -61,6 +61,14 @@ test-rust: ## Run both crates' Rust tests
 site: ## Build the project site into site/_build with Zensical (needs uv)
 	uv run --locked --project site python site/build.py
 
+# site/pyproject.toml extends the ruff settings of chronoloompy, and site/ is
+# linted with the ruff chronoloompy's lockfile pins, from its dev group alone
+# (the library itself is not built).
+SITE_RUFF := uv run --locked --project chronoloompy --only-group dev ruff
+lint-site: ## Lint and format-check site/ with the ruff settings of chronoloompy (needs uv)
+	$(SITE_RUFF) check site
+	$(SITE_RUFF) format --check site
+
 # Releases deliberately do NOT use for_each. The two libraries are versioned and
 # tagged independently, and a tag releases exactly one of them, so every target
 # here names its library. Each bumps the version, dates the changelog's
@@ -87,4 +95,4 @@ chronoloompy-release-major: ## Release chronoloompy: bump major, commit and tag
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
 
-.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust site chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help
+.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust site lint-site chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help

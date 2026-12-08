@@ -5,3 +5,8 @@ requires-python = ">=3.12"
 dependencies = [
     "zensical>=0.1.5",
 ]
+
+# The ruff settings of chronoloompy, found by every ruff run on site/: the
+# pre-commit hook and `make lint-site`.
+[tool.ruff]
+extend = "../chronoloompy/pyproject.toml"

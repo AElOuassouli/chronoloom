@@ -1,0 +1,42 @@
+# CI for the project site. pages.yml builds the site only after a release, so
+# without this workflow a broken site/build.py, or a page that no longer
+# builds, would show up only then. This workflow builds the site from the pull
+# request's tree and lints site/; it never deploys.
+#
+# NOTE: as for the library workflows, a filtered-out workflow reports no checks
+# at all, so do not mark these jobs as required directly.
+name: ci-site
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "site/**"
+      # What the build reads outside site/: the guide's chapters, the home
+      # example and the crate's version.
+      - "chronoloom/guide/**"
+      - "chronoloom/examples/home.rs"
+      - "chronoloom/Cargo.toml"
+      # The `site` and `lint-site` targets, and the ruff settings and version
+      # that lint-site takes from chronoloompy.
+      - "makefile"
+      - "chronoloompy/pyproject.toml"
+      - "chronoloompy/uv.lock"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/ci-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      # ruff over site/, with the settings of chronoloompy.
+      - run: make lint-site
+      # The same build as pages.yml, which fails on a chapter the nav lists
+      # but chronoloom/guide does not hold, or on a missing index.html.
+      - run: make site

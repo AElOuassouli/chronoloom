@@ -70,12 +70,10 @@ fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
 }
 
 fn leaf(random: &mut Random, pools: &Pools) -> Formula {
-    match random.below(7) {
+    match random.below(5) {
         0 => Formula::state(pick(random, &pools.states)),
         1 => Formula::occurs(pattern(random, pools)),
-        2 => Formula::while_matching(pattern(random, pools)),
-        3 => Formula::hold(pattern(random, pools), random.between(1, 5)),
-        4 => Formula::while_within(pattern(random, pools), random.between(1, 9)),
+        2 => Formula::hold(pattern(random, pools), random.between(1, 5)),
         _ => Formula::between(pattern(random, pools), pattern(random, pools)),
     }
 }

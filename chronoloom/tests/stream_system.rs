@@ -618,6 +618,22 @@ fn recording_one_event_shares_the_observation_time_too() {
 }
 
 #[test]
+fn recording_inside_the_observation_time_leaves_the_other_streams_untouched() {
+    let mut system = two_rooms();
+    system.record_stream_event("b", interval(32, None)).unwrap();
+    let b_before = system.intervals("b").unwrap().clone();
+    let observation_time = system.observation_time();
+
+    system
+        .record_stream_event("a", interval(12, Some(15)))
+        .unwrap();
+    assert_observed_over(&system, observation_time);
+    assert_eq!(bounds(system.intervals("a").unwrap()), [(0, 10), (12, 15)]);
+    assert_eq!(system.intervals("b").unwrap(), &b_before);
+    assert_eq!(system.intervals("b").unwrap().open_start(), Some(32));
+}
+
+#[test]
 fn an_open_span_is_stored_up_to_the_shared_end() {
     let mut system = two_rooms();
     system.record_stream_event("a", interval(12, None)).unwrap();

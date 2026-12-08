@@ -652,16 +652,6 @@ fn condition(random: &mut Random) -> (Condition<i64>, Box<dyn Fn(i64) -> bool>) 
     }
 }
 
-/// The first observed instant of the stretch of `observed` instants holding
-/// `instant`, with nothing happening before the domain.
-fn observed_start(instant: i64, observed: &dyn Fn(i64) -> bool) -> i64 {
-    let mut start = instant;
-    while start > -1 && observed(start - 1) {
-        start -= 1;
-    }
-    start
-}
-
 fn truth(known: Option<bool>) -> Truth {
     match known {
         Some(true) => Truth::Active,
@@ -675,7 +665,7 @@ fn truth(known: Option<bool>) -> Truth {
 fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
     let first = random.below(2) as usize;
     let second = random.below(2) as usize;
-    match random.below(5) {
+    match random.below(4) {
         0 => (
             Formula::state(STATE_KEYS[first]),
             world.states[first].clone(),
@@ -690,21 +680,6 @@ fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
                         .is_observed(instant)
                         .then(|| points.get(instant).iter().any(|event| test(*event.value()))),
                 )
-            });
-            (formula, knowledge)
-        }
-        2 => {
-            let points = &world.points[first];
-            let (condition, test) = condition(random);
-            let formula = Formula::while_matching(Pattern::new(POINT_KEYS[first], condition));
-            let knowledge = Knowledge::from_states(|instant| {
-                truth(points.is_observed(instant).then_some(()).and_then(|()| {
-                    let from = observed_start(instant, &|t| points.is_observed(t));
-                    points
-                        .iter()
-                        .rfind(|event| (from..=instant).contains(&event.timestamp()))
-                        .map(|event| test(*event.value()))
-                }))
             });
             (formula, knowledge)
         }
@@ -805,10 +780,7 @@ fn random_formulas_match_the_three_valued_oracle() {
 /// Whether `formula` is an `And` of `Or`s of literals.
 fn is_conjunctive_normal_form(formula: &Formula) -> bool {
     let atom = |formula: &Formula| match formula {
-        Formula::State(_)
-        | Formula::Between { .. }
-        | Formula::While { .. }
-        | Formula::Occurs(_) => true,
+        Formula::State(_) | Formula::Between { .. } | Formula::Occurs(_) => true,
         Formula::Shift { formula, .. } => is_conjunctive_normal_form(formula),
         _ => false,
     };

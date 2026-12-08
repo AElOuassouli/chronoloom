@@ -14,17 +14,14 @@ use super::condition::Pattern;
 ///   dropped: a point is kept when its value differs (by `PartialEq`) from the
 ///   sample before it, and the first sample of the observation time is kept,
 ///   since what came before it is unknown. Where several points share an
-///   instant the last recorded is the sample, as for [`Formula::While`], so the
-///   result has at most one point per instant. It is the canonical form of a
-///   step value, a point sequence of changes read with sample and hold:
-///   applying it twice changes nothing, and a `While` over the changes means
-///   what it means over the original. The stream may hold any value type, and
-///   the points and observation time are the stream's own.
+///   instant the last recorded is the sample, so the result has at most one
+///   point per instant. It is the canonical form of a step value, a point
+///   sequence of changes: applying it twice changes nothing. The stream may
+///   hold any value type, and the points and observation time are the
+///   stream's own.
 ///
 /// The label of the sequence an `Events` evaluates to is the formula written
 /// out: `matching(door = "open")`, `changes(count)`.
-///
-/// [`Formula::While`]: super::Formula::While
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

@@ -112,8 +112,8 @@
 //! # Processors
 //!
 //! A [`Formula`] describes a state as data: active between one kind of event
-//! and the next, while a value stays within bounds, held for a duration after
-//! an event, or wherever other states are. A [`Processor`] is one recipe: its
+//! and the next, held for a duration after an event, or wherever other states
+//! are. A [`Processor`] is one recipe: its
 //! id, the inputs it reads, a formula over them, and the one output it
 //! produces; it is how point sequences become timelines, and timelines become
 //! new ones. [`Processor::evaluate`] runs one over the data a [`StreamSystem`]

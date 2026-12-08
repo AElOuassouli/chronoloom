@@ -10,10 +10,11 @@ mod matching;
 mod not;
 mod occurs;
 mod or;
+#[expect(dead_code, reason = "parked until the operator rework uses it again")]
+mod parked;
 mod plan;
 mod reading;
 mod shift;
 mod state;
-mod r#while;
 
 pub(crate) use plan::compile_recipe;

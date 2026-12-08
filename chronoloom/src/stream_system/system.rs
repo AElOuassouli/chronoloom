@@ -202,7 +202,9 @@ impl StreamSystem {
     }
 
     /// Grow the system's observation time to the hull of itself and every
-    /// stream's, then give it to every stream.
+    /// stream's, then give it to every stream that does not hold it yet: a
+    /// stream that already holds it is left untouched, so recording inside
+    /// the observation time costs nothing in the other streams.
     fn share_observation_time(&mut self) {
         self.observation_time = self
             .streams
@@ -212,7 +214,9 @@ impl StreamSystem {
             });
         if let Some(observation_time) = self.observation_time {
             for stream in self.streams.values_mut() {
-                stream.widen_observation_time(observation_time);
+                if stream.observation_time() != Some(observation_time) {
+                    stream.widen_observation_time(observation_time);
+                }
             }
         }
     }

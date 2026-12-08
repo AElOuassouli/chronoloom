@@ -1866,12 +1866,10 @@ fn pattern(random: &mut Random) -> Pattern {
 
 #[cfg(feature = "json-schema")]
 fn leaf(random: &mut Random) -> Formula {
-    match random.below(6) {
+    match random.below(4) {
         0 => Formula::state(if random.chance(1, 2) { "s" } else { "t" }),
         1 => Formula::occurs(pattern(random)),
-        2 => Formula::while_matching(pattern(random)),
-        3 => Formula::while_within(pattern(random), random.between(1, 6)),
-        4 => Formula::hold(pattern(random), random.between(1, 5)),
+        2 => Formula::hold(pattern(random), random.between(1, 5)),
         _ => Formula::between(pattern(random), pattern(random)),
     }
 }
@@ -2067,21 +2065,15 @@ fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
 }
 
 #[test]
-fn a_timeout_that_holds_nothing_is_refused() {
-    let document = |timeout: i64| {
-        processor_of(
-            "a",
-            json!({"state": {"while": {
-                "pattern": {"stream": "k", "type": "integer", "condition": "any"},
-                "timeout": timeout
-            }}}),
-        )
-    };
-
-    for timeout in [0, -4] {
-        assert!(refusal::<Processor>(&document(timeout)).contains("at least one tick"));
-    }
-    assert!(load::<Processor>(&document(1)).is_ok());
+fn a_while_formula_is_refused() {
+    // `While` is parked until the operator rework: no formula is written so.
+    let document = processor_of(
+        "a",
+        json!({"state": {"while": {
+            "pattern": {"stream": "k", "type": "integer", "condition": "any"}
+        }}}),
+    );
+    assert!(refusal::<Processor>(&document).contains("while"));
 }
 
 // ------------------------------------------------------- declared inputs
@@ -2166,11 +2158,6 @@ fn the_schema_accepts_every_pattern_type_and_output_kind() {
     for processor in every_kind(&every_pattern()) {
         assert_matches_schema(&with_inputs(processor));
     }
-    assert_matches_schema(&Processor::new(
-        "timeout",
-        "timeout",
-        Formula::while_within(Pattern::new("p", Condition::Any::<f64>), 3),
-    ));
 }
 
 // -------------------------------------------------------------- the guide

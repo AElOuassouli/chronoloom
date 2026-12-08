@@ -9,7 +9,7 @@ use crate::sequences::interval::normalization::normalize;
 use crate::sequences::Sequence;
 use crate::sequences::{ObservationTime, TimeIntervalSequence};
 
-use super::reading::read;
+use super::super::reading::read;
 
 #[derive(Debug, Clone)]
 pub(super) struct While {

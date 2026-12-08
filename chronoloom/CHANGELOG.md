@@ -137,7 +137,7 @@
   in it (`a ∪ (a ∪ b)` may be open where `a ∪ b` is closed). `complement`,
   `transform` and a closed span reaching `i64::MAX` are closed. The formulas
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
-  operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
+  operations, `Not`, `Shift` and `Occurs` are closed, and `Between`
   gives an open span for a start that no end follows, read as a start on a
   timeline is: known up to the end of the observation time.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
@@ -166,7 +166,9 @@
     `observation_time()`, `None` for a new system, shared by every stream.
     Recording and `insert_stream` grow it to the hull of itself and every
     stream's and give it to every stream, so an open span is stored up to the
-    shared end; a refused change leaves it as it was.
+    shared end; a refused change leaves it as it was. Only a stream whose
+    observation time differs from the system's is widened, so recording
+    inside the observation time leaves the other streams untouched.
     `set_observation_time(observation_time)` widens it, refusing one that does
     not cover it with `RecordError::NotCovering { current, requested }`.
     `observe(&observation_time)` and `slice(range)` narrow it and every stream
@@ -175,7 +177,7 @@
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.
 - The `processing` module, re-exported at the crate root. A `Formula` is data
-  that describes a state (`State`, `Between`, `While`, `Occurs`, `Not`, `And`,
+  that describes a state (`State`, `Between`, `Occurs`, `Not`, `And`,
   `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
   a stream's label and a `Condition` on the values of that stream, and evaluated
   three-valued with an observation time. A `Shift` never fails, keeping bounds at the
@@ -187,10 +189,7 @@
   literals denoting the same spans and observation time, its openness aside. `Events`
   (`Matching`, `Changes`) are the formulas whose result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
-  changes read with sample and hold. `Formula::while_within(pattern, timeout)`
-  is a `While` whose sample stops holding `timeout` ticks after it was taken,
-  inactive from then until the next sample and unknown after the last one (it
-  panics unless `timeout` is positive). `Events::changes(stream)` is the
+  changes. `Events::changes(stream)` is the
   points of a stream of any value type with each repeat dropped, keeping the
   first sample of the observation time.
 - `Processor`, in module `processor` and at the crate root: one recipe with an

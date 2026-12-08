@@ -75,7 +75,7 @@ fn the_schema_accepts_a_document_with_declared_inputs() {
     let busy = Processor::new(
         "busy",
         "busy",
-        Formula::while_matching(Pattern::new("floats", Condition::Greater(5.0))),
+        Formula::occurs(Pattern::new("floats", Condition::Greater(5.0))),
     )
     .with_input("floats", Input::Points(DType::Float));
 
@@ -139,8 +139,7 @@ fn the_schema_refuses_what_a_reader_refuses() {
         pattern(json!({"condition": {"sideways": 1}})),
         pattern(json!({"stream": 7})),
         output(json!({"state": {"while": {
-            "pattern": {"stream": "k", "type": "integer", "condition": "any"},
-            "timeout": "soon"
+            "pattern": {"stream": "k", "type": "integer", "condition": "any"}
         }}})),
         output(json!({"events": {"project": {"stream": "a", "path": "p", "into": "integer"}}})),
         output(json!({"events": {"changes": {"stream": 7}}})),

@@ -13,7 +13,6 @@ use super::matching::Matching;
 use super::not::Not;
 use super::occurs::Occurs;
 use super::or::Or;
-use super::r#while::While;
 use super::shift::Shift;
 use super::state::State;
 
@@ -39,7 +38,6 @@ pub(super) enum Node {
     And(And),
     Or(Or),
     Between(Between),
-    While(While),
     Shift(Shift),
 }
 
@@ -145,9 +143,6 @@ impl Node {
             Formula::Between { start, end } => {
                 Self::Between(Between::new(start.clone(), end.clone()))
             }
-            Formula::While { pattern, timeout } => {
-                Self::While(While::new(pattern.clone(), *timeout))
-            }
             Formula::Shift {
                 formula,
                 alpha,
@@ -167,7 +162,6 @@ impl Node {
             Self::And(operator) => operator.batch(inputs),
             Self::Or(operator) => operator.batch(inputs),
             Self::Between(operator) => operator.batch(inputs),
-            Self::While(operator) => operator.batch(inputs),
             Self::Shift(operator) => operator.batch(inputs),
         }
     }

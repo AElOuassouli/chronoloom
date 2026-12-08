@@ -1,5 +1,5 @@
 //! Conditions, formulas and processors: what each leaf and node means, checked
-//! against literal expectations and, for the three leaves that read points,
+//! against literal expectations and, for the leaves that read points,
 //! against definitions stated one instant at a time over random inputs.
 
 #[path = "common/between.rs"]
@@ -168,23 +168,23 @@ fn conditions_and_formulas_are_written_in_the_documented_notation() {
         "between(motion = \"start\", motion = \"end\")"
     );
 
-    let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
+    let crowded = Formula::occurs(Pattern::new("count", Condition::Greater(5_i64)));
     let door = Formula::occurs(word("door", "open"));
-    assert_eq!(crowded.to_string(), "while(count > 5)");
+    assert_eq!(crowded.to_string(), "occurs(count > 5)");
     assert_eq!(door.to_string(), "occurs(door = \"open\")");
 
     let mixed = crowded.clone().and(door.clone()).or(Formula::state("up"));
     assert_eq!(
         mixed.to_string(),
-        "(while(count > 5) ∧ occurs(door = \"open\")) ∨ up"
+        "(occurs(count > 5) ∧ occurs(door = \"open\")) ∨ up"
     );
     assert_eq!(
         (!crowded.clone().or(door.clone())).to_string(),
-        "¬(while(count > 5) ∨ occurs(door = \"open\"))"
+        "¬(occurs(count > 5) ∨ occurs(door = \"open\"))"
     );
     assert_eq!(
         (!crowded.clone()).shift(1, 2).to_string(),
-        "(¬while(count > 5))[1, 2]"
+        "(¬occurs(count > 5))[1, 2]"
     );
     assert_eq!(
         door.shift(0, 2).to_string(),
@@ -535,83 +535,6 @@ fn between_two_members_is_observed_where_the_system_is() {
     assert_eq!(observed_bounds(active.observation_time()), [(0, 50)]);
 }
 
-// While
-
-#[test]
-fn while_holds_the_last_sample() {
-    let counts = [1, 7, 9, 3, 2, 6, 8, 4, 1];
-    let events: Vec<(i64, i64)> = counts
-        .iter()
-        .enumerate()
-        .map(|(index, count)| (index as i64 * 10, *count))
-        .collect();
-    let mut system = StreamSystem::batch();
-    system
-        .insert_stream(
-            numbers("count", &events).with_observation_time(ObservationTime::everything()),
-        )
-        .unwrap();
-    let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
-    let active = crowded.evaluate_over(&system).unwrap();
-
-    assert_eq!(bounds(&active), [(10, 30), (50, 70)]);
-    assert_eq!(active.label(), "while(count > 5)");
-    // Unknown before the first sample, known from it on.
-    assert!(!active.is_observed(-1) && active.is_observed(0));
-    assert_eq!(observed_bounds(active.observation_time()), [(0, i64::MAX)]);
-}
-
-#[test]
-fn while_holds_the_last_sample_to_the_end_of_the_observation_time() {
-    let mut system = StreamSystem::batch();
-    system
-        .insert_stream(numbers("count", &[(10, 2), (20, 9)]).with_observation_time(window(0, 100)))
-        .unwrap();
-    let active = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)))
-        .evaluate_over(&system)
-        .unwrap();
-
-    assert_eq!(bounds(&active), [(20, 100)]);
-    assert_eq!(observed_bounds(active.observation_time()), [(10, 100)]);
-}
-
-#[test]
-fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
-    let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
-    let spans_of = |events: &[(i64, i64)]| {
-        let mut system = StreamSystem::batch();
-        system
-            .insert_stream(numbers("count", events).with_observation_time(window(0, 40)))
-            .unwrap();
-        bounds(&crowded.evaluate_over(&system).unwrap())
-    };
-
-    assert_eq!(spans_of(&[(10, 9), (10, 2)]), []);
-    assert_eq!(spans_of(&[(10, 2), (10, 9)]), [(10, 40)]);
-}
-
-#[test]
-fn while_within_reads_a_range() {
-    let mut system = StreamSystem::batch();
-    system
-        .insert_stream(
-            numbers("level", &[(0, 4), (10, 5), (20, 9), (30, 10)])
-                .with_observation_time(window(0, 50)),
-        )
-        .unwrap();
-    let active = Formula::while_matching(Pattern::new(
-        "level",
-        Condition::Within {
-            low: 5_i64,
-            high: 10,
-        },
-    ))
-    .evaluate_over(&system)
-    .unwrap();
-
-    assert_eq!(bounds(&active), [(10, 30)]);
-}
-
 // Occurs
 
 #[test]
@@ -704,7 +627,7 @@ fn evaluation_names_what_went_wrong() {
     let mut system = StreamSystem::batch();
     system.insert_stream(numbers("count", &[(1, 1)])).unwrap();
     system.insert_stream(timeline("up", &[(0, 5)])).unwrap();
-    let count = |condition| Formula::while_matching(Pattern::new("count", condition));
+    let count = |condition| Formula::occurs(Pattern::new("count", condition));
 
     assert_eq!(
         Formula::state("nope").evaluate_over(&system),
@@ -725,7 +648,7 @@ fn evaluation_names_what_went_wrong() {
         })
     );
     assert_eq!(
-        Formula::while_matching(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
+        Formula::occurs(Pattern::new("up", Condition::<i64>::Any)).evaluate_over(&system),
         Err(ProcessError::NotPoints {
             stream: "up".into()
         })
@@ -775,16 +698,13 @@ fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
 }
 
 #[test]
-fn nested_algebra_over_between_while_and_shift_matches_the_sequence_algebra() {
+fn nested_algebra_over_between_hold_and_shift_matches_the_sequence_algebra() {
     let system = system_with(words(
         "motion",
         &[(10, "start"), (20, "stop"), (40, "start")],
     ));
     let between = motion_between();
-    let held = Formula::While {
-        pattern: word("motion", "start"),
-        timeout: None,
-    };
+    let held = Formula::hold(word("motion", "start"), 15);
     let occurs = Formula::Occurs(word("motion", "stop"));
     let evaluate = |formula: &Formula| formula.evaluate_over(&system).unwrap();
     let (shifted, held_timeline, stops) = (
@@ -1031,10 +951,9 @@ fn changes_report_what_cannot_be_read() {
 }
 
 #[test]
-fn changes_are_idempotent_and_leave_while_unchanged() {
+fn changes_are_idempotent() {
     for_each_seed(property_cases(), |random, _| {
         let points = random_numbers(random);
-        let (condition, _) = random_test(random);
         let mut system = StreamSystem::batch();
         system.insert_stream(points).unwrap();
 
@@ -1058,17 +977,6 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
                     || (before.timestamp()..after.timestamp())
                         .any(|instant| !once.is_observed(instant)))
         }));
-
-        let mut together = system.clone();
-        together.insert_stream(once.clone()).unwrap();
-        let original = Formula::while_matching(Pattern::new("p", condition.clone()))
-            .evaluate_over(&together)
-            .unwrap();
-        let reduced = Formula::while_matching(Pattern::new("changes", condition))
-            .evaluate_over(&together)
-            .unwrap();
-        assert!(original.covers_same(&reduced));
-        assert_eq!(original.observation_time(), reduced.observation_time());
     });
 }
 
@@ -1180,16 +1088,6 @@ fn state(timeline: &TimeIntervalSequence, instant: i64) -> Option<bool> {
     }
 }
 
-/// The first observed instant of the stretch of `observed` instants that holds
-/// `instant`, with nothing happening before the domain.
-fn observed_start(instant: i64, observed: &dyn Fn(i64) -> bool) -> i64 {
-    let mut start = instant;
-    while start > DOMAIN_START - 1 && observed(start - 1) {
-        start -= 1;
-    }
-    start
-}
-
 #[test]
 fn occurs_matches_its_definition_at_every_instant() {
     for_each_seed(property_cases(), |random, _| {
@@ -1295,145 +1193,6 @@ fn hold_equals_its_shifted_occurs_and_its_definition_at_every_instant() {
             assert_eq!(state(&held, instant), expected, "instant {instant}");
         }
     });
-}
-
-#[test]
-fn while_matches_its_definition_at_every_instant() {
-    for_each_seed(property_cases(), |random, _| {
-        let points = random_numbers(random);
-        let (condition, test) = random_test(random);
-        let mut system = StreamSystem::batch();
-        system.insert_stream(points.clone()).unwrap();
-
-        let active = Formula::while_matching(Pattern::new("p", condition))
-            .evaluate_over(&system)
-            .unwrap();
-
-        for instant in CHECK {
-            let expected = if points.is_observed(instant) {
-                let from = observed_start(instant, &|t| points.is_observed(t));
-                // The last sample at or before the instant, in the observation time.
-                points
-                    .iter()
-                    .rfind(|event| (from..=instant).contains(&event.timestamp()))
-                    .map(|event| test(*event.value()))
-            } else {
-                None
-            };
-            assert_eq!(state(&active, instant), expected, "instant {instant}");
-        }
-    });
-}
-
-#[test]
-fn while_within_matches_its_definition_at_every_instant() {
-    for_each_seed(property_cases(), |random, _| {
-        let points = random_numbers(random);
-        let (condition, test) = random_test(random);
-        let timeout = random.between(1, 12);
-        let mut system = StreamSystem::batch();
-        system.insert_stream(points.clone()).unwrap();
-
-        let active = Formula::while_within(Pattern::new("p", condition), timeout)
-            .evaluate_over(&system)
-            .unwrap();
-
-        for instant in CHECK {
-            let expected = if points.is_observed(instant) {
-                let from = observed_start(instant, &|t| points.is_observed(t));
-                // The last sample at or before the instant, in the observation time, holds
-                // for `timeout` ticks; then inactive until a later sample, and
-                // unknown when none comes.
-                let later = points.iter().any(|event| {
-                    event.timestamp() > instant && points.is_observed(event.timestamp())
-                });
-                points
-                    .iter()
-                    .rfind(|event| (from..=instant).contains(&event.timestamp()))
-                    .and_then(|event| {
-                        if instant - event.timestamp() < timeout {
-                            Some(test(*event.value()))
-                        } else {
-                            later.then_some(false)
-                        }
-                    })
-            } else {
-                None
-            };
-            assert_eq!(
-                state(&active, instant),
-                expected,
-                "instant {instant}, timeout {timeout}"
-            );
-        }
-    });
-}
-
-#[test]
-fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
-    for_each_seed(property_cases(), |random, _| {
-        let points = random_numbers(random);
-        let (condition, _) = random_test(random);
-        let mut system = StreamSystem::batch();
-        system.insert_stream(points).unwrap();
-
-        let pattern = || Pattern::new("p", condition.clone());
-        // Longer than the domain, so no sample or run is ever that long.
-        let within = Formula::while_within(pattern(), 10 * (DOMAIN_END - DOMAIN_START) + 100)
-            .evaluate_over(&system)
-            .unwrap();
-        let matching = Formula::while_matching(pattern())
-            .evaluate_over(&system)
-            .unwrap();
-
-        // The timeout only matters past the domain, where the last sample
-        // would hold to the end of time.
-        for instant in CHECK {
-            assert_eq!(
-                state(&within, instant),
-                state(&matching, instant),
-                "instant {instant}"
-            );
-        }
-    });
-}
-
-#[test]
-fn while_within_is_inactive_after_a_timeout_and_unknown_after_the_last() {
-    let mut system = StreamSystem::batch();
-    system
-        .insert_stream(
-            numbers("count", &[(10, 9), (50, 1), (60, 9)]).with_observation_time(window(0, 100)),
-        )
-        .unwrap();
-    let crowded = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 15);
-    let active = crowded.evaluate_over(&system).unwrap();
-
-    assert_eq!(bounds(&active), [(10, 25), (60, 75)]);
-    // Inactive from a timeout to the next sample, and unknown from the last
-    // timeout to the end of the observation time.
-    assert_eq!(observed_bounds(active.observation_time()), [(10, 75)]);
-    assert!(active.is_observed(30) && !active.contains(30));
-    assert!(!active.is_observed(90));
-    assert_eq!(active.label(), "while(count > 5, within 15)");
-    assert_eq!(crowded.to_string(), "while(count > 5, within 15)");
-}
-
-#[test]
-fn while_within_is_an_atom_of_the_normal_form() {
-    let sample = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 15);
-    let formula = !(sample.clone().and(Formula::state("up")));
-
-    assert_eq!(
-        formula.conjunctive_normal_form().to_string(),
-        "(¬while(count > 5, within 15) ∨ ¬up)"
-    );
-}
-
-#[test]
-#[should_panic(expected = "a sample holds at least one tick")]
-fn while_within_refuses_a_timeout_that_is_not_positive() {
-    let _ = Formula::while_within(Pattern::new("count", Condition::Any::<i64>), 0);
 }
 
 #[test]

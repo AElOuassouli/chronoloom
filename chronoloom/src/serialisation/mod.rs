@@ -71,8 +71,7 @@
 //!   that places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`ObservationTime`]).
 //! - A processor passes [`Processor::check`], no label appears twice in a
-//!   system, and no stream twice among the inputs a processor declares. A `While` timeout is
-//!   positive.
+//!   system, and no stream twice among the inputs a processor declares.
 //! - A system is loaded as it is built in code: its streams are inserted, each
 //!   under its label. Every stream's observation time is the system's, and a
 //!   document in which one differs is refused, naming the stream's label and
@@ -230,8 +229,6 @@ use core::fmt;
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::primitives::Timestamp;
-
 mod observation_time;
 mod point_values;
 mod processor;
@@ -280,18 +277,6 @@ pub(crate) struct Document<B> {
     pub(crate) format: Format,
     #[serde(flatten)]
     pub(crate) body: B,
-}
-
-/// Reads the timeout of a `While` formula, refusing one that holds nothing.
-pub(crate) fn positive_timeout<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Timestamp>, D::Error> {
-    match Option::<Timestamp>::deserialize(deserializer)? {
-        Some(timeout) if timeout <= 0 => Err(de::Error::custom(format_args!(
-            "a timeout holds at least one tick, got {timeout}"
-        ))),
-        timeout => Ok(timeout),
-    }
 }
 
 /// A message for an error that names a stream of a system.

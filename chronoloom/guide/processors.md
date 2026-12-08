@@ -50,42 +50,6 @@ room.insert_stream(output).unwrap();
 assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 ```
 
-## While
-
-`While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
-which is half-open like a span. The formula is unknown before the first sample
-of the observation time, and the last sample holds to its end.
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Formula, Pattern};
-use chronoloom::{TimePointEvent, TimePointSequence};
-
-let mut room = StreamSystem::batch();
-room.insert_stream(TimePointSequence::from_events("temperature", vec![
-    TimePointEvent::new(0, 3.0),
-    TimePointEvent::new(10, 7.0),
-    TimePointEvent::new(20, 9.0),
-    TimePointEvent::new(30, 4.0),
-])).unwrap();
-
-let hot = Formula::while_matching(Pattern::new("temperature", Condition::Greater(5.0)));
-let mild = Formula::while_matching(Pattern::new(
-    "temperature",
-    Condition::Within { low: 5.0, high: 8.0 },
-));
-for processor in [Processor::new("hot", "hot", hot), Processor::new("mild", "mild", mild)] {
-    let mut output = processor.evaluate(&room).unwrap();
-    output.set_label(processor.output());
-    room.insert_stream(output).unwrap();
-}
-
-assert_eq!(room.intervals("hot").unwrap()[0].bounds(), (10, 30));
-assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
-// Nothing is known before the first sample.
-assert!(!room.intervals("hot").unwrap().is_observed(-1));
-```
-
 ## Spans, holds and logical formulas
 
 A span runs from a start to the next end, and is known where its streams were
@@ -177,7 +141,7 @@ A processor reads a timeline whose last span is open, as recording an interval
 with no end leaves it (see [Recording events](recording-events.md)), and its output is open where it
 is ongoing because the stream it reads is (see [Open spans](open-spans.md)): `State`, `And` and
 `Or` follow the set operations and `Between` gives an open span as above, while
-`Not`, `Shift`, `While` and `Occurs` give closed ones.
+`Not`, `Shift` and `Occurs` give closed ones.
 
 ```rust
 use chronoloom::{Event, Formula, Processor, StreamSystem, TimeIntervalSequence};
@@ -209,17 +173,12 @@ assert!(room.record_stream_event("door", Event::Interval { start: 45, end: Some(
 ## Step values
 
 A value that holds until it changes (an occupancy, a counter) is not a third
-sequence shape: it is a point sequence of its changes read with `While`, as
-above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
-silent: a sample stops holding `timeout` ticks after it was taken, and until the
-next one the formula is inactive; after the last one's timeout it is unknown.
-The observation time is one span, so a silence between two samples cannot be unknown. `Events::changes(stream)` is the
+sequence shape: it is a point sequence of its changes. `Events::changes(stream)` is the
 canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Events, Formula, Pattern};
+use chronoloom::{Events, Processor, StreamSystem};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::batch();
@@ -230,15 +189,7 @@ room.insert_stream(TimePointSequence::from_events("count", vec![
     TimePointEvent::new(100, 1),
 ])).unwrap();
 
-// Busy while the last count is above five, trusted for 30 ticks after it.
-let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-let busy = Processor::new("busy", "busy", busy).evaluate(&room).unwrap();
 let steps = Processor::new("steps", "steps", Events::changes("count")).evaluate(&room).unwrap();
-
-let busy = busy.as_time_interval().unwrap();
-assert_eq!(busy[0].bounds(), (10, 50));
-// From 50 to 100 the sensor was silent: inactive until the next sample.
-assert!(!busy.contains(70) && busy.is_observed(70));
 
 // The repeat at 20 is dropped.
 let steps = steps.as_time_point::<i64>().unwrap();

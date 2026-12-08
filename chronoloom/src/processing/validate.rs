@@ -40,7 +40,7 @@ fn formula_reads<'a>(formula: &'a Formula, reads: &mut Vec<Read<'a>>) {
             reads.push(pattern_read(start));
             reads.push(pattern_read(end));
         }
-        Formula::While { pattern, .. } | Formula::Occurs(pattern) => {
+        Formula::Occurs(pattern) => {
             reads.push(pattern_read(pattern));
         }
         Formula::Not(inner) => formula_reads(inner, reads),

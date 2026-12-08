@@ -35,13 +35,14 @@
   when its label holds a space outside parentheses and square brackets, or
   when its brackets are unbalanced; a transformed complement is written
   `(¬A)[1, 2]`, and transforms are not folded: `A[1, 2][3, 4]`.
-- `Unit`, the unit the values of a sequence are in: `Seconds` or
-  `Milliseconds`. Every `TimePointSequence`, `TimeIntervalSequence` and
-  `Sequence` carries an optional one, `None` from every constructor, read with
-  `unit()` and replaced with `set_unit(unit)`. The set operations keep it when
-  both operands have the same one, and give none otherwise; every other
-  operation keeps it. Equality includes it; `covers_same` does not. Nothing
-  converts between units.
+- `Unit`, the unit a sequence names: `Seconds` or `Milliseconds`, the unit
+  of the values of a point sequence and a statement the caller attaches to a
+  timeline, never the unit of the instants. Every `TimePointSequence`,
+  `TimeIntervalSequence` and `Sequence` carries an optional one, `None` from
+  every constructor, read with `unit()` and replaced with `set_unit(unit)`.
+  The set operations keep it when both operands have the same one, and give
+  none otherwise; every other operation keeps it. Equality includes it;
+  `covers_same` does not. Nothing converts between units.
 - A sequence records `Event`s alone, all or nothing:
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in
@@ -220,6 +221,27 @@
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`): `serialisation::processor_json_schema()` returns the JSON
   Schema of the processor document.
+- A runnable `overview` example (`cargo run --example overview`): a system
+  of two point sequences and two timelines recorded in one batch, then
+  `running ∩ ¬door_open` read as active, inactive and unknown.
+- A runnable `home` example (`cargo run --example home`), the one the site's
+  home page shows and draws: a temperature and two timelines recorded in one
+  batch, then read back at one instant.
+- The project site, <https://aelouassouli.github.io/chronoloom/>, the
+  crate's homepage. It publishes the guide's core chapters (primitives,
+  sequences, stream systems) after Concepts pages that introduce the basic
+  concepts (primitives and events, with time, sequences and the stream
+  system), and links to the API reference of the latest release on docs.rs,
+  to `chronoloompy` on PyPI and to the changelogs. The full guide is in
+  `guide/`, one chapter per topic, set algebra, processors and saving
+  included, and its examples run as doctests. Its logo is a pixel stopwatch,
+  with the full wordmark across the top of the home page.
+
+## Changed
+
+- The crates.io page: the README's narrative moved to the guide, so the README
+  is now a short introduction with links to the site, and the crate's
+  description, which agrees with it, no longer claims online processing.
 
 ## Removed
 

@@ -1,0 +1,86 @@
+# The project site. site/build.py builds it: it adds the guide and the crate
+# version and runs Zensical. The API references are links: docs.rs for Rust,
+# PyPI for Python.
+[project]
+site_name = "chronoloom"
+site_description = "chronoloom: time points, intervals and their sequences, recorded into a stream system, in Rust, with a Python API."
+docs_dir = "docs"
+site_dir = "_build"
+repo_url = "https://github.com/AElOuassouli/chronoloom"
+repo_name = "AElOuassouli/chronoloom"
+extra_css = ["assets/palette.css", "assets/home.css", "assets/concepts.css"]
+# Two header tabs, Home and Guide; the Guide's sidebar shows its three sections
+# as headings (navigation.sections). A section's index.md is opened by its
+# heading (navigation.indexes) and not listed under it: the User guide heading
+# opens its introduction, the Concepts group's heading opens its index (a short
+# introduction to the basic concepts, one sub-page per concept), and each one-page
+# section is its heading alone. The guide/ entries decide which chapters of
+# chronoloom/guide site/build.py publishes; guide/index.md is the site's own
+# introduction, site/guide-introduction.md.
+nav = [
+  { "Home" = "index.md" },
+  { "Guide" = [
+    { "User guide" = [
+      { "Introduction" = "guide/index.md" },
+      { "Concepts" = [
+        "concepts/index.md",
+        { "Primitives and events" = "concepts/primitives-and-events.md" },
+        { "Sequences" = "concepts/sequences.md" },
+        { "Stream system" = "concepts/stream-system.md" },
+      ] },
+      { "Primitives" = "guide/primitives.md" },
+      { "Sequences" = "guide/sequences.md" },
+      { "Stream systems" = "guide/stream-systems.md" },
+    ] },
+    { "API reference" = ["api/index.md"] },
+    { "Releases" = ["releases/index.md"] },
+  ] },
+]
+
+[project.theme]
+custom_dir = "overrides"
+logo = "assets/chronoloom-pixel-stopwatch.svg"
+favicon = "assets/chronoloom-pixel-icon.svg"
+language = "en"
+features = [
+  "content.code.copy",
+  "navigation.indexes",
+  "navigation.sections",
+  "navigation.tabs",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+pymdownx.arithmatex.generic = true
+pymdownx.highlight = {}
+# Relative to site/, where site/build.py runs Zensical: paths start at the
+# repository root, such as chronoloom/examples/home.rs.
+pymdownx.snippets.base_path = [".."]
+# The build fails when a snippet file is missing; a section (path:name) keeps
+# its lines without their common indentation.
+pymdownx.snippets.check_paths = true
+pymdownx.snippets.dedent_subsections = true
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+# The table of contents of each page, "On this page" in the right-hand sidebar,
+# lists its ## headings; each heading gets an anchor link.
+toc.permalink = true

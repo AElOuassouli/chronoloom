@@ -1,9 +1,12 @@
-//! The unit the values of a sequence are in.
+//! The unit a sequence names.
 
-/// The unit the values of a sequence are in.
+/// The unit a sequence names.
 ///
 /// Every sequence may name one, with [`TimePointSequence::set_unit`] or
-/// [`TimeIntervalSequence::set_unit`]; a new sequence has none. The unit is a
+/// [`TimeIntervalSequence::set_unit`]; a new sequence has none. On a point
+/// sequence it is the unit its values are in; a timeline holds no values, so
+/// there it is a statement the caller attaches, kept and compared but not
+/// interpreted. It is never the unit of the instants. The unit is a
 /// statement about the data, not a conversion: nothing here converts values
 /// from one unit to another. Equality of sequences includes it, and a set
 /// operation on two timelines keeps it when both have the same one.

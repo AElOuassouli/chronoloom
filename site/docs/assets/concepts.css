@@ -1,0 +1,73 @@
+/* The figures of the Concepts pages (site/docs/concepts/): a time line with
+   ticks, a time point and an interval, in both colour schemes. The colours are
+   those of the palette (palette.css) and the home page's figure. */
+
+[data-md-color-scheme="default"] {
+  --concepts-axis: #55575f;
+  --concepts-interval: #3c4a63;
+}
+
+[data-md-color-scheme="slate"] {
+  --concepts-axis: #b0aa9f;
+  --concepts-interval: #8fa3c7;
+}
+
+/* Every figure has the same width, whatever its caption: the theme's figure
+   takes the width of its content (fit-content), so a short caption would
+   shrink its drawing. The drawings share one viewBox, so they also share one
+   scale, and they shrink with the page on narrow screens. */
+.md-typeset .concepts-figure {
+  width: 100%;
+  max-width: 28rem;
+  margin: 1rem 0;
+}
+
+.md-typeset .concepts-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.md-typeset .concepts-figure figcaption {
+  max-width: none;
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  font-style: normal;
+  text-align: left;
+}
+
+.concepts-axis line {
+  stroke: var(--concepts-axis);
+  stroke-width: 1.5;
+}
+
+.concepts-tick-label text {
+  fill: var(--concepts-axis);
+  font-family: var(--md-text-font-family, sans-serif);
+  font-size: 11px;
+}
+
+.concepts-label {
+  fill: var(--md-default-fg-color);
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 12px;
+}
+
+.concepts-point {
+  fill: var(--md-accent-fg-color);
+}
+
+.concepts-interval {
+  fill: var(--concepts-interval);
+}
+
+.concepts-interval-start {
+  fill: var(--concepts-interval);
+}
+
+/* An open end: hollow, the page's background inside the interval's colour. */
+.concepts-interval-end {
+  fill: var(--md-default-bg-color);
+  stroke: var(--concepts-interval);
+  stroke-width: 2;
+}

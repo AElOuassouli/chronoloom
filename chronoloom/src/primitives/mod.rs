@@ -51,7 +51,7 @@ pub use value::{Value, ValueTypeError};
 ///
 /// The unit is deliberately unspecified — seconds, milliseconds, nanoseconds,
 /// or any application-defined epoch. `chronoloom` never interprets a timestamp;
-/// it only compares and subtracts them. Negative values are ordinary, so an
+/// it compares, shifts and subtracts them. Negative values are ordinary, so an
 /// epoch may sit anywhere.
 ///
 /// ```

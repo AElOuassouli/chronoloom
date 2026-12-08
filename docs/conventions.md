@@ -9,7 +9,8 @@ documented and released the same way, by people and by coding agents.
 | --- | --- | --- |
 | Overview | [README.md](../README.md) | What the repository is, its two libraries, how to start |
 | Repository procedure | [docs/](.) | These conventions, [releasing](releasing.md) |
-| Library | `<library>/README.md`, `<library>/CHANGELOG.md` | What the library does, its invariants, its own changes |
+| Library | `<library>/README.md`, `<library>/CHANGELOG.md`, and for `chronoloom` its guide in `chronoloom/guide/`, whose chapters the site's nav lists are published on the site | What the library does, its invariants, its own changes |
+| Site | [site/](../site) | Two tabs: a home page, and the Guide, whose sidebar sections are the user guide (its introduction, a site page, `site/guide-introduction.md`; Concepts, a short introduction to the basic concepts on sub-pages; then the chapters of `chronoloom/guide/` that the nav of `site/zensical.toml` lists, the only ones published), links to the API references (docs.rs and PyPI) and to the changelogs; each page lists its sections in an "On this page" sidebar; deployed from the newest `chronoloom` release |
 | Agent configuration (private) | `CLAUDE.md`, `.claude/`, `<library>/CLAUDE.md` | Workflow rules, per-technology conventions |
 
 A fact lives in one place; the others link to it.
@@ -17,7 +18,10 @@ A fact lives in one place; the others link to it.
 The library READMEs are also the pages published on
 [crates.io](https://crates.io/crates/chronoloom) and
 [PyPI](https://pypi.org/project/chronoloompy/), so they are written for users of
-the library. Repository procedure goes in `docs/`, not in them.
+the library. Repository procedure goes in `docs/`, not in them. The README of
+`chronoloom` is short: what the library is, one example, and absolute links to
+the guide, its Concepts (an introduction to the basic concepts) and the API
+reference (crates.io resolves no relative link).
 
 Agent configuration is gitignored: it may point to these documents, but nothing
 tracked depends on it.
@@ -46,8 +50,8 @@ reaches `chronoloompy` only after a release; see
 
 Each library has its own `CHANGELOG.md`. A change goes in the changelog of the
 library it touches (both, if it spans both), under a `# Unreleased` heading at
-the top of the file, in `## Added`, `## Fixed` or `## Removed` subsections
-(only those that apply):
+the top of the file, in `## Added`, `## Changed`, `## Fixed` or `## Removed`
+subsections, in that order (only those that apply):
 
 ```markdown
 # Unreleased
@@ -72,6 +76,7 @@ The root [makefile](../makefile) fans out to both libraries:
 | `make lint` | Lints and type-checks both libraries |
 | `make test` | Tests both libraries |
 | `make clean` | Removes build artifacts and caches |
+| `make site` | Builds the project site with Zensical, with the guide, into `site/_build`; needs uv |
 | `make fmt-rust`, `lint-rust`, `test-rust` | Rust-only slices, used by the git hooks |
 | `make <library>-release-fix\|minor\|major` | Cuts a release; see [releasing](releasing.md) |
 

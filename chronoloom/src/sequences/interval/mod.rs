@@ -179,10 +179,13 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// coincided, so they are never equal — [`covers_same`] is the question that
 /// asks only the second half.
 ///
-/// A timeline may also say what [`Unit`] it is in, with [`set_unit`]; a new one
-/// has none. The set operations keep the unit when both operands have the same
-/// one, and give none otherwise; every other operation keeps it. Equality
-/// includes it, and [`covers_same`] does not.
+/// A timeline may also name a [`Unit`], with [`set_unit`], as every sequence
+/// may. A timeline holds no values, so its unit is a statement the caller
+/// attaches, which `chronoloom` keeps, compares and carries through the set
+/// operations without interpreting it; it is never the unit of the instants.
+/// A new timeline has none. The set operations keep the unit when both
+/// operands have the same one, and give none otherwise; every other operation
+/// keeps it. Equality includes it, and [`covers_same`] does not.
 ///
 /// # What was observed
 ///
@@ -219,6 +222,13 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// covers) only while nothing merges or vanishes: both discard structure no
 /// later transform can recover. The label records each call as it was made,
 /// `A[1, 2][3, 4]`, rather than folding them into one.
+///
+/// The result's [`observed`] extent holds every instant whose answer is
+/// decided. At `t` the result reads the closed window from
+/// `t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where
+/// the window holds an active instant or lies wholly inside the extent, and
+/// narrowing where the window is wholly active or holds an instant known
+/// inactive.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at
@@ -260,7 +270,7 @@ pub struct TimeIntervalSequence {
     observed: Extent,
     /// The open last span, `None` when every span is closed.
     open: Option<OpenSpan>,
-    /// The unit the timeline is in, `None` when it does not say.
+    /// The unit the timeline names, `None` when it does not say.
     unit: Option<Unit>,
 }
 

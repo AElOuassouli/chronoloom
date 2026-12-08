@@ -1,0 +1,130 @@
+{% extends "main.html" %}
+
+{#
+  The home page. site/docs/index.md selects this template; its content, the
+  hero's code excerpt from chronoloom/examples/home.rs, goes in the code
+  panel. The colours and layout are in docs/assets/home.css.
+#}
+{% block content %}
+<div class="home">
+
+  {#
+    The wordmark: one black image, which palette.css turns white on the dark
+    scheme, as it does the header's logo.
+  #}
+  <img class="home-logo" src="{{ 'assets/chronoloom-pixel-black.svg' | url }}" alt="chronoloom">
+
+  <section class="home-hero" aria-labelledby="home-headline">
+    <div class="home-hero-text">
+      <p class="home-eyebrow">Rust core · Python API</p>
+      <h1 id="home-headline">Points and intervals on one time axis.</h1>
+      <p class="home-pitch">A system observed over time is described by data streams of different natures:
+      instantaneous measurements and states with a duration, each with its own type, rate and unit. chronoloom
+      puts them on one time axis, under operations whose semantics are exact: what a boundary includes and how
+      simultaneous events are ordered.</p>
+      <p class="home-actions">
+        <a class="home-button home-button--primary" href="{{ 'guide/' | url }}">Read the guide</a>
+        <a class="home-button" href="https://docs.rs/chronoloom/">Rust API reference</a>
+      </p>
+      <p class="home-install"><code>cargo add chronoloom</code> · <code>pip install chronoloompy</code></p>
+    </div>
+    <div class="home-code" role="region" aria-label="Rust example">
+      {{ page.content }}
+    </div>
+  </section>
+
+  <section class="home-example" aria-labelledby="home-example-title">
+    <h2 id="home-example-title">The example, drawn</h2>
+    <p>A room: a temperature and two timelines, <code>running</code> and <code>door_open</code>. One batch
+    records them all, then the example reads them back at 5 seconds. It is <code>cargo run --example home</code>
+    in the repository, and running it checks every value read.</p>
+    {# The values of chronoloom/examples/home.rs: change them together. #}
+    <figure class="home-figure">
+      <div class="home-figure-scroll">
+      <svg viewBox="0 0 640 165" role="img" aria-label="The example's three sequences on one time axis from 0 to 26 seconds. temperature: 20.0 at 0, 22.0 at 5, 21.0 at 10. running: active from 2 to 10 and from 12 to 24. door_open: active from 4 to 6 and from 14 to 17. A dashed line marks the instant read, 5: 22.0, running, the door open from 4 to 6." xmlns="http://www.w3.org/2000/svg">
+        <!-- x = 160 + 18 t -->
+        <g class="figure-label">
+          <text x="150" y="44" text-anchor="end">temperature</text>
+          <text x="150" y="79" text-anchor="end">running</text>
+          <text x="150" y="114" text-anchor="end">door_open</text>
+        </g>
+        <g class="figure-point">
+          <circle cx="160" cy="40" r="4"/>
+          <circle cx="250" cy="40" r="4"/>
+          <circle cx="340" cy="40" r="4"/>
+        </g>
+        <g class="figure-note">
+          <text x="166" y="35">20.0</text>
+          <text x="256" y="35">22.0</text>
+          <text x="346" y="35">21.0</text>
+        </g>
+        <g class="figure-bar">
+          <rect x="196" y="68" width="144" height="14"/>
+          <rect x="376" y="68" width="216" height="14"/>
+          <rect x="232" y="103" width="36" height="14"/>
+          <rect x="412" y="103" width="54" height="14"/>
+        </g>
+        <g class="figure-axis">
+          <line x1="160" y1="135" x2="628" y2="135"/>
+          <line x1="160" y1="135" x2="160" y2="140"/>
+          <line x1="250" y1="135" x2="250" y2="140"/>
+          <line x1="340" y1="135" x2="340" y2="140"/>
+          <line x1="430" y1="135" x2="430" y2="140"/>
+          <line x1="520" y1="135" x2="520" y2="140"/>
+          <line x1="610" y1="135" x2="610" y2="140"/>
+        </g>
+        <g class="figure-note" text-anchor="middle">
+          <text x="160" y="154">0</text>
+          <text x="250" y="154">5</text>
+          <text x="340" y="154">10</text>
+          <text x="430" y="154">15</text>
+          <text x="520" y="154">20</text>
+          <text x="610" y="154">25 s</text>
+        </g>
+        <g class="figure-instant">
+          <line x1="250" y1="20" x2="250" y2="135"/>
+        </g>
+        <g class="figure-label">
+          <text x="250" y="14" text-anchor="middle">read at 5</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption>The example's values on one time axis. Dots are the temperature readings, bars the active spans
+      of each timeline. The dashed line is the instant the example reads.</figcaption>
+    </figure>
+  </section>
+
+  <section class="home-documentation" aria-labelledby="home-documentation-title">
+    <h2 id="home-documentation-title">Documentation</h2>
+    <div class="home-documentation-cards">
+      <a class="home-card home-card--link" href="{{ 'guide/' | url }}">
+        <span class="home-card-title">Guide</span>
+        <span class="home-card-text">The library chapter by chapter, with examples that run as tests.</span>
+      </a>
+      <a class="home-card home-card--link" href="{{ 'concepts/' | url }}">
+        <span class="home-card-title">Concepts</span>
+        <span class="home-card-text">A short introduction to the basic concepts: time, time points, intervals and
+        events, sequences and the stream system.</span>
+      </a>
+      <div class="home-card home-card--links">
+        <a class="home-card-main" href="https://docs.rs/chronoloom/">
+          <span class="home-card-title">Rust API</span>
+          <span class="home-card-text">The reference of chronoloom {{ config.extra.version }} on docs.rs,
+          built by rustdoc.</span>
+        </a>
+        <a class="home-card-extra"
+          href="https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/CHANGELOG.md">Changelog</a>
+      </div>
+      <div class="home-card home-card--links">
+        <a class="home-card-main" href="https://pypi.org/project/chronoloompy/">
+          <span class="home-card-title">Python</span>
+          <span class="home-card-text">chronoloompy on PyPI.</span>
+        </a>
+        <a class="home-card-extra"
+          href="https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/CHANGELOG.md">Changelog</a>
+      </div>
+    </div>
+  </section>
+
+</div>
+{% endblock %}

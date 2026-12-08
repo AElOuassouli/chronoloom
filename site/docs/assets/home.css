@@ -1,0 +1,299 @@
+/* The home page (site/overrides/home.html): its colours in both schemes, its
+   layout, and the marks of the example's figure. Every rule is scoped to the
+   page: .home, or a body that holds it. */
+
+[data-md-color-scheme="default"] {
+  --home-background: #fbfaf7;
+  --home-card: #f3f1eb;
+  --home-text: #1d1f24;
+  --home-muted: #55575f;
+  --home-border: #e4e0d6;
+  --home-accent: #8a5a14;
+  --home-on-accent: #ffffff;
+  --home-bar: #3c4a63;
+  --home-point: #b07424;
+  --home-instant: #a34a3a;
+}
+
+[data-md-color-scheme="slate"] {
+  --home-background: #0f1320;
+  --home-card: #171d30;
+  --home-text: #e8e4dc;
+  --home-muted: #b0aa9f;
+  --home-border: #2a3148;
+  --home-accent: #e0a85a;
+  --home-on-accent: #0f1320;
+  --home-bar: #8fa3c7;
+  --home-point: #e0a85a;
+  --home-instant: #e58a76;
+}
+
+/* The page background, behind the theme's content. */
+body:has(.home) {
+  --md-default-bg-color: var(--home-background);
+  --md-default-fg-color: var(--home-text);
+  background-color: var(--home-background);
+}
+
+.home {
+  color: var(--home-text);
+}
+
+.home section {
+  margin-block: 0 3.5rem;
+}
+
+.home h1,
+.home h2 {
+  color: var(--home-text);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.home h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+}
+
+.home code {
+  overflow-wrap: anywhere;
+}
+
+/* The wordmark across the content width, keeping its aspect ratio. It is
+   black; palette.css turns it white on the dark scheme, following the site's
+   toggle rather than the operating system's. */
+
+.home-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-block: 1rem 2.5rem;
+}
+
+/* Hero: the text beside the code panel, stacked under 900 px. */
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-items: center;
+  padding-top: 1rem;
+}
+
+@media (min-width: 900px) {
+  .home-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
+
+.home .home-eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--home-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.home h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  line-height: 1.15;
+}
+
+.home .home-pitch {
+  color: var(--home-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.home .home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.home .home-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border: 1px solid var(--home-border);
+  border-radius: 0.4rem;
+  color: var(--home-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home .home-button:hover,
+.home .home-button:focus-visible {
+  border-color: var(--home-accent);
+  color: var(--home-text);
+}
+
+.home .home-button--primary {
+  border-color: var(--home-accent);
+  background-color: var(--home-accent);
+  color: var(--home-on-accent);
+}
+
+.home .home-button--primary:hover,
+.home .home-button--primary:focus-visible {
+  color: var(--home-on-accent);
+  filter: brightness(1.1);
+}
+
+.home .home-install {
+  color: var(--home-muted);
+  font-size: 0.8rem;
+}
+
+/* The code panel scrolls inside its own box. */
+.home-code {
+  --md-code-bg-color: var(--home-card);
+  min-width: 0;
+  border: 1px solid var(--home-border);
+  border-radius: 0.5rem;
+  background-color: var(--home-card);
+}
+
+.home-code .highlight,
+.home-code pre {
+  margin: 0;
+}
+
+.home-code pre > code {
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+/* Cards: the documentation. */
+
+.home-documentation-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+
+.home .home-card {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--home-border);
+  border-radius: 0.5rem;
+  background-color: var(--home-card);
+}
+
+.home .home-card--link {
+  display: block;
+  color: var(--home-text);
+  text-decoration: none;
+}
+
+.home .home-card--link:hover,
+.home .home-card--link:focus-visible {
+  border-color: var(--home-accent);
+  color: var(--home-text);
+}
+
+/* A card with a second link (a changelog) under its main one: links cannot nest. */
+
+.home .home-card--links:hover,
+.home .home-card--links:focus-within {
+  border-color: var(--home-accent);
+}
+
+.home .home-card-main {
+  display: block;
+  color: var(--home-text);
+  text-decoration: none;
+}
+
+.home .home-card-main:hover,
+.home .home-card-main:focus-visible {
+  color: var(--home-text);
+}
+
+.home .home-card-extra {
+  display: inline-block;
+  margin-top: 0.5rem;
+  color: var(--home-accent);
+  font-size: 0.8rem;
+}
+
+.home .home-card-title {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--home-accent);
+  font-weight: 700;
+}
+
+.home .home-card-text {
+  display: block;
+  color: var(--home-muted);
+  font-size: 0.8rem;
+}
+
+/* The example's figure: it scrolls inside its own box on narrow screens. */
+
+.home .home-example > p {
+  color: var(--home-muted);
+}
+
+.home .home-figure {
+  margin: 1.5rem 0 0;
+}
+
+.home-figure-scroll {
+  overflow-x: auto;
+  padding: 1rem;
+  border: 1px solid var(--home-border);
+  border-radius: 0.5rem;
+  background-color: var(--home-card);
+}
+
+.home-figure-scroll svg {
+  display: block;
+  width: 100%;
+  min-width: 34rem;
+  height: auto;
+}
+
+.home .home-figure figcaption {
+  max-width: none;
+  margin: 0.75rem 0 0;
+  color: var(--home-muted);
+  font-size: 0.75rem;
+  font-style: normal;
+  text-align: left;
+}
+
+.figure-label text {
+  fill: var(--home-text);
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 12px;
+}
+
+.figure-note text {
+  fill: var(--home-muted);
+  font-family: var(--md-text-font-family, sans-serif);
+  font-size: 10px;
+}
+
+.figure-point circle {
+  fill: var(--home-point);
+}
+
+.figure-bar rect {
+  fill: var(--home-bar);
+}
+
+.figure-axis line {
+  stroke: var(--home-muted);
+  stroke-width: 1;
+}
+
+.figure-instant line {
+  stroke: var(--home-instant);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}

@@ -62,6 +62,10 @@ project. `chronoloompy` exposes it through a thin pyo3 binding
 ([`rust/`](rust)): the algebra is implemented once, in `chronoloom`, and the
 binding only converts values and guards the memory NumPy reads.
 
+The [project site](https://aelouassouli.github.io/chronoloom/) defines the
+model of the `chronoloom` core; this release of `chronoloompy` exposes part of
+it.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/) and a Rust toolchain (managed

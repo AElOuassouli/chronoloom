@@ -4,7 +4,11 @@
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and processors that
 //! derive timelines from events over a recording held whole. This page names
-//! the types; the README walks through examples.
+//! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
+//! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
+//! primitives, sequences and stream systems with examples, after its Concepts
+//! pages, and the full guide, processors and saving included, is in the
+//! [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).
 //!
 //! The library is three layers, each usable alone and each built on the one
 //! beneath it: primitives (events and values), sequences, and stream systems.
@@ -161,6 +165,76 @@
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+// The guide's chapters, compiled and run the same way, one struct per chapter.
+// The project site displays those its nav lists, without their hidden lines.
+
+/// Runs the examples of the guide's introduction.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/index.md")]
+struct GuideIntroduction;
+
+/// Runs the examples of the guide's chapter on primitives.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/primitives.md")]
+struct GuidePrimitives;
+
+/// Runs the examples of the guide's chapter on sequences.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/sequences.md")]
+struct GuideSequences;
+
+/// Runs the examples of the guide's chapter on set algebra.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/set-algebra.md")]
+struct GuideSetAlgebra;
+
+/// Runs the examples of the guide's chapter on moving a timeline in time.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/moving-in-time.md")]
+struct GuideMovingInTime;
+
+/// Runs the examples of the guide's chapter on what was observed.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/what-was-observed.md")]
+struct GuideWhatWasObserved;
+
+/// Runs the examples of the guide's chapter on open spans.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/open-spans.md")]
+struct GuideOpenSpans;
+
+/// Runs the examples of the guide's chapter on recording events.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/recording-events.md")]
+struct GuideRecordingEvents;
+
+/// Runs the examples of the guide's chapter on stream systems.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/stream-systems.md")]
+struct GuideStreamSystems;
+
+/// Runs the examples of the guide's chapter on processors.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/processors.md")]
+struct GuideProcessors;
+
+/// Runs the examples of the guide's chapter on cleaning a stream.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/cleaning-a-stream.md")]
+struct GuideCleaningAStream;
+
+/// Compiles the guide's chapter on saving and loading. Its examples need the
+/// `serde` feature, so they are ignored here and run as doctests of the
+/// `serialisation` module.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/saving-and-loading.md")]
+struct GuideSavingAndLoading;
+
+/// Checks the guide's chapter on what is not here yet, which has no examples.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/not-here-yet.md")]
+struct GuideNotHereYet;
 
 mod operator;
 pub mod primitives;

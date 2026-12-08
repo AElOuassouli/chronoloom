@@ -1,0 +1,87 @@
+# What was observed
+
+A timeline with no span after `t` reads as "inactive after `t`", whether the
+data stopped, the sensor was offline, or it has not arrived yet. Every sequence
+therefore carries an `Extent`, the instants it was observed over, which starts
+as everything. Inside it, no span means inactive; outside it, nothing is known.
+`contains` keeps asking whether an instant is active, and `is_observed` tells
+inactive from unknown.
+
+Operations keep a result wherever it can be decided: a union is active where
+either side is known active, even where the other was not observed. `complement`
+is the observed instants that are not active, `¬A`.
+
+```rust
+use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+
+let span = |start, end| TimeIntervalEvent::span(start, end).unwrap();
+let seen = |start, end| Extent::from_spans(vec![span(start, end)]);
+
+// Observed over [0, 10) only: what happens after that is unknown.
+let up = TimeIntervalSequence::from_spans("up", vec![span(2, 5)])
+    .with_observed(seen(0, 10));
+assert!(!up.contains(7) && up.is_observed(7));
+assert!(!up.contains(20) && !up.is_observed(20));
+
+let down = up.complement();
+assert!(down.contains(7) && !down.contains(3));
+
+// Another sensor watched [20, 30) and saw activity there. The union is active
+// there, and unknown in the gap between the two.
+let other = TimeIntervalSequence::from_spans("other", vec![span(22, 25)])
+    .with_observed(seen(20, 30));
+let either = up.union(&other);
+assert!(either.contains(23) && !either.is_observed(15));
+
+// An event outside the extent grows it, since it proves the instant was seen.
+let mut up = up;
+up.insert(span(40, 45)).unwrap();
+assert!(up.is_observed(42));
+```
+
+`with_observed` sets the extent and cuts the data to it, and
+`StreamSystem::observe` narrows every member at once. Equality includes the
+extent; `covers_same` does not.
+
+## Datasets
+
+A `StreamSystem` describes a dataset: the recordings of one subject over a
+stretch of time. Each piece answers one question.
+
+- **Labels** say which sequence is which.
+- **The observed extent** says what was seen. A dataset that stopped early is
+  the stream system narrowed with `observe`: every stream ends at the same
+  instant, and after it `contains` and `is_observed` are both false.
+- **Value types** say what a point means: every point sequence of a system
+  carries one of the basic types `bool`, `i64`, `f64` or `String` (the
+  `PointValue` trait), so whatever reads the system knows what it reads.
+  `Sequence::dtype` names the type of a stream, and `PointValue::DTYPE` that of
+  a Rust type.
+- **`slice`** cuts every stream to a window of time, keeping labels, and
+  narrowing each extent to the window.
+
+```rust
+use chronoloom::{Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{TimePointEvent, TimePointSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::from_events("motion", vec![
+    TimePointEvent::new(10, "motion_start".to_owned()),
+    TimePointEvent::new(40, "motion_end".to_owned()),
+])).unwrap();
+room.insert_stream(TimeIntervalSequence::from_spans("presence", vec![
+    TimeIntervalEvent::span(10, 40).unwrap(),
+])).unwrap();
+
+// The recording stopped at 50: nothing is known after it.
+room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))
+    .unwrap();
+assert!(!room.intervals("presence").unwrap().is_observed(60));
+
+// A playback window keeps labels.
+let window = room.slice(20..45);
+let presence = window.intervals("presence").unwrap();
+assert_eq!(presence[0].bounds(), (20, 40));
+assert!(presence.is_observed(44) && !presence.is_observed(45));
+assert_eq!(window.points::<String>("motion").map(|s| s.len()), Some(1));
+```

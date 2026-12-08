@@ -171,14 +171,16 @@ fn first_block(lines: impl Iterator<Item = String>, heading: &str, fence: &str) 
 }
 
 #[test]
-fn the_readme_example_is_the_doctest_of_the_serialisation_module() {
-    let readme = include_str!("../README.md").lines().map(str::to_owned);
+fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
+    let guide = include_str!("../guide/saving-and-loading.md")
+        .lines()
+        .map(str::to_owned);
     let module = include_str!("../src/serialisation/mod.rs")
         .lines()
         .map(|line| line.strip_prefix("//!").unwrap_or(line))
         .map(|line| line.strip_prefix(' ').unwrap_or(line).to_owned());
 
-    let documented = first_block(readme, "### A JSON Schema", "```rust,ignore");
+    let documented = first_block(guide, "## A JSON Schema", "```rust,ignore");
     // The lines of the doctest that only gate it on the feature are hidden.
     let tested: Vec<String> = first_block(module, "# JSON Schema", "```")
         .into_iter()

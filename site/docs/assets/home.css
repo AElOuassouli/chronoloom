@@ -6,11 +6,11 @@
   --home-background: #fbfaf7;
   --home-card: #f3f1eb;
   --home-text: #1d1f24;
-  --home-muted: #55575f;
+  --home-muted: var(--chronoloom-muted);
   --home-border: #e4e0d6;
   --home-accent: #8a5a14;
   --home-on-accent: #ffffff;
-  --home-bar: #3c4a63;
+  --home-bar: var(--chronoloom-interval);
   --home-point: #b07424;
   --home-instant: #a34a3a;
 }
@@ -19,11 +19,11 @@
   --home-background: #0f1320;
   --home-card: #171d30;
   --home-text: #e8e4dc;
-  --home-muted: #b0aa9f;
+  --home-muted: var(--chronoloom-muted);
   --home-border: #2a3148;
   --home-accent: #e0a85a;
   --home-on-accent: #0f1320;
-  --home-bar: #8fa3c7;
+  --home-bar: var(--chronoloom-interval);
   --home-point: #e0a85a;
   --home-instant: #e58a76;
 }

@@ -19,9 +19,10 @@ impl TimeIntervalSequence {
     /// inclusive end of `i64::MAX` reaches as far as an unbounded one. A
     /// reversed or empty range holds no instant: the result is empty and
     /// observed nowhere, rather than a panic. An open span stays open, cut at
-    /// the range's end as the observation time is. Sliced before the open span's start,
-    /// the result is open and stores none of it, and a later
-    /// [`end_at`](TimeIntervalSequence::end_at) adds `[start, end)` back.
+    /// the range's end as the observation time is, and opened at the range's
+    /// start when that is later. Sliced at or before the instant the open span
+    /// was opened on, the result is closed: nothing observed is left of the
+    /// open span.
     #[must_use]
     pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
         let window = ObservationTime::of_range(&range);

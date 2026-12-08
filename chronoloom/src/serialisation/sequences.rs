@@ -158,11 +158,9 @@ pub(super) struct IntervalsBody {
     /// Missing when the sequence has no unit.
     #[serde(default)]
     unit: Option<Unit>,
-    /// Missing when the observation time grows from the data, as in code;
-    /// `null` when the timeline was observed over no instant although it
-    /// holds an open span.
-    #[serde(default, deserialize_with = "present")]
-    observation_time: Option<Option<ObservationTime>>,
+    /// Missing when the observation time grows from the data, as in code.
+    #[serde(default)]
+    observation_time: Option<ObservationTime>,
     /// `[start, end]` pairs, the end `null` for the open span.
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
@@ -174,7 +172,7 @@ pub(super) struct IntervalsBodyRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<Unit>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    observation_time: Option<Option<ObservationTime>>,
+    observation_time: Option<ObservationTime>,
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
@@ -183,30 +181,10 @@ impl<'a> IntervalsBodyRef<'a> {
         Self {
             label: timeline.label(),
             unit: timeline.unit(),
-            observation_time: written_observation_time(timeline),
+            observation_time: timeline.observation_time(),
             spans: written_spans(timeline),
         }
     }
-}
-
-/// The observation time of `timeline` as it is written: left out when it
-/// is `None` and the data grows none, and `null` when it is `None` and the
-/// open span would grow one on loading.
-fn written_observation_time(timeline: &TimeIntervalSequence) -> Option<Option<ObservationTime>> {
-    match timeline.observation_time() {
-        Some(observation_time) => Some(Some(observation_time)),
-        None if timeline.is_open() => Some(None),
-        None => None,
-    }
-}
-
-/// A key that is present, `null` included, as `Some`, for
-/// `#[serde(default, deserialize_with = ..)]`, which leaves a missing one
-/// `None`.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
 }
 
 /// The spans of `timeline` as they are written: the closed ones with their
@@ -243,6 +221,8 @@ impl IntervalsBody {
     /// A span with the end `null` is the open span, opened at its start; with
     /// several, the earliest is. A closed span holding that start is recorded
     /// across it; the other spans after it are absorbed into the open span.
+    /// An open span starting outside the observation time is refused, as a
+    /// closed span outside it is.
     pub(super) fn build(self) -> Result<TimeIntervalSequence, String> {
         let mut open_start: Option<Timestamp> = None;
         let mut closed = Vec::with_capacity(self.spans.len());
@@ -260,7 +240,7 @@ impl IntervalsBody {
         }
 
         let spans = normalize(closed);
-        let observation_time = self.observation_time.unwrap_or_else(|| {
+        let observation_time = self.observation_time.or_else(|| {
             let grown = ObservationTime::hull(None, &spans);
             match open_start {
                 Some(start) => {
@@ -276,6 +256,14 @@ impl IntervalsBody {
                 "the span [{}, {}) lies outside the observation time of the sequence",
                 span.start(),
                 span.end()
+            ));
+        }
+
+        if let Some(start) = open_start
+            .filter(|&start| !observation_time.is_some_and(|observed| observed.contains(start)))
+        {
+            return Err(format!(
+                "the open span starting at {start} lies outside the observation time of the sequence"
             ));
         }
 
@@ -326,7 +314,8 @@ impl Serialize for TimeIntervalSequence {
 }
 
 impl<'de> Deserialize<'de> for TimeIntervalSequence {
-    /// Normalizes the spans, and refuses one outside the observation time.
+    /// Normalizes the spans, and refuses one outside the observation time, the
+    /// start of the open span included.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,

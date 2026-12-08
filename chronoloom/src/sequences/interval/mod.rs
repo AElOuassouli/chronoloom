@@ -70,11 +70,19 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// until `t_end` is moved later with [`with_observation_time`], which extends
 /// the open span to the new end. Its stored part ends at `t_end`; narrowing
 /// the observation time with [`observe`] or [`slice`] cuts it, and it stays
-/// open. [`end_at`] closes it at the instant given, even one past `t_end`,
-/// which grows `T_obs` to that end: starting at `s` then ending at `e` covers
-/// what inserting `[s, e)` covers, with the same observation time when the
-/// start left nothing unknown. [`active_duration`] counts the open span up to
+/// open while `T_obs` holds an instant from the one it was opened on.
+/// [`end_at`] closes it at the instant given, even one past `t_end`, which
+/// grows `T_obs` to that end: starting at `s` then ending at `e` covers what
+/// inserting `[s, e)` covers, with the same observation time when the start
+/// left nothing unknown. [`active_duration`] counts the open span up to
 /// `t_end`.
+///
+/// An open timeline always has an observation time, holding the instant the
+/// open span was opened on: an open span known over no instant would say
+/// nothing. Narrowing the observation time, or setting it, to end at or
+/// before that instant closes the timeline, keeping the spans observed, and
+/// to start after it moves the instant to `t_start`, so a later end cannot
+/// add back what was cut. The set operations follow the same rule.
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
@@ -100,9 +108,11 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// closed timeline: the complement of an open span is inactive until an end
 /// not known yet, then unknown, which no open span says.
 ///
-/// The derived open span is opened at that instant, which may be later than
-/// the instants its operands were opened at: it cannot be closed before its
-/// own start, although an operand can. What the operands record whatever the
+/// The derived open span is opened at that instant, or at the start of the
+/// result's observation time when that is later, and the result is closed
+/// when that observation time ends at or before it. That instant may be later
+/// than the instants its operands were opened at: it cannot be closed before
+/// its own start, although an operand can. What the operands record whatever the
 /// end, their closed spans and what they recorded across their open
 /// instants, is what the result records from its open instant on, so
 /// closing it keeps it. That is one block from the open instant at most: when
@@ -112,7 +122,8 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// it:
 /// `a.union(&a.union(&b))` may be open where `a.union(&b)` is closed.
 /// [`slice`], [`observe`], [`with_observation_time`] and loading a saved timeline keep
-/// an open span open; every other operation on closed timelines gives a closed
+/// an open span open while the observation time holds an instant from the one
+/// it was opened on; every other operation on closed timelines gives a closed
 /// one.
 ///
 /// ```
@@ -269,7 +280,8 @@ pub struct TimeIntervalSequence {
     /// `spans` always lies inside it: whatever sets the observation time clips
     /// the spans, and inserting past it grows it.
     observation_time: Option<ObservationTime>,
-    /// The open last span, `None` when every span is closed.
+    /// The open last span, `None` when every span is closed. When it is
+    /// open, `observation_time` holds the instant it was opened on.
     open: Option<OpenSpan>,
     /// The unit the timeline names, `None` when it does not say.
     unit: Option<Unit>,
@@ -281,8 +293,8 @@ pub struct TimeIntervalSequence {
 /// overlapping it from before has merged into it, so reading the timeline
 /// sees one span. Its `since` is the instant it was (re-)opened, which no merge
 /// moves, so an end before it is refused rather than cutting into the spans
-/// recorded before. The spans from `since` on are exactly the observed
-/// instants from it on.
+/// recorded before. The timeline's observation time holds `since`, and the
+/// spans from `since` on are exactly the observed instants from it on.
 ///
 /// A saved or derived timeline may know the state active over
 /// `[since, recorded_until)` whatever the end: an end before `recorded_until`

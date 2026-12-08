@@ -145,3 +145,49 @@ pub fn observation_time(random: &mut Random) -> Option<ObservationTime> {
         Some(ObservationTime::new(start, end).expect("a hull of spans is not empty"))
     }
 }
+
+/// A random timeline over a random observation time, open two times in three
+/// at or after the end of its last span.
+#[allow(
+    dead_code,
+    reason = "used by the property and serialisation tests only"
+)]
+pub fn maybe_open_timeline(random: &mut Random, label: &str) -> TimeIntervalSequence {
+    let observed = observation_time(random);
+    let mut timeline = TimeIntervalSequence::from_spans(label, spans(random, 12));
+    if let Some(observed) = observed {
+        timeline = timeline.with_observation_time(observed);
+    }
+    if random.chance(2, 3) {
+        let after = timeline.last().map_or(DOMAIN_START, TimeIntervalEvent::end);
+        timeline
+            .start_at(after + random.between(0, 8))
+            .expect("a start after the last span is accepted");
+    }
+    timeline
+}
+
+/// Asserts that an open timeline is observed over its open span: the
+/// observation time holds the start of the span holding the open instant,
+/// and the span reaches the end of the observation time.
+#[allow(
+    dead_code,
+    reason = "used by the property and serialisation tests only"
+)]
+pub fn assert_open_span_observed(timeline: &TimeIntervalSequence, context: &str) {
+    let Some(start) = timeline.open_start() else {
+        return;
+    };
+    let observed = timeline
+        .observation_time()
+        .unwrap_or_else(|| panic!("{context}: open at {start}, observed over no instant"));
+    assert!(
+        observed.contains(start),
+        "{context}: open at {start}, observed over {observed:?}"
+    );
+    assert_eq!(
+        timeline.last().map(TimeIntervalEvent::end),
+        Some(observed.end()),
+        "{context}: the open span stops before the end of {observed:?}"
+    );
+}

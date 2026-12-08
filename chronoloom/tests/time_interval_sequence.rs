@@ -1347,9 +1347,10 @@ fn slicing_keeps_an_open_span_open_and_cut_at_the_range() {
     assert_eq!(bounds(&before), [(0, 5), (10, 50)]);
     assert!(before.is_open());
 
+    // Opened at the start of the range, which holds no earlier instant.
     let after = up.slice(20..);
     assert_eq!(bounds(&after), [(20, 100)]);
-    assert_eq!(after.open_start(), Some(10));
+    assert_eq!(after.open_start(), Some(20));
 }
 
 #[test]
@@ -1519,15 +1520,13 @@ fn a_union_of_open_operands_with_a_closed_span_between_their_starts_is_closed() 
 
 #[test]
 fn a_derived_open_span_starts_where_its_operands_all_hold_and_ends_after() {
-    // `g` is observed from 200 on, and is inactive: the difference is
-    // ongoing from 200 only, with nothing of it stored, and observed nowhere,
-    // since the observation times of its operands do not overlap.
+    // `g` is observed from 50 on, and is inactive: the difference is
+    // ongoing from 50, where the observation times of its operands overlap.
     let f = open_over_a_hundred();
-    let g = TimeIntervalSequence::new(ATTRIBUTE).with_observation_time(window(200, i64::MAX));
+    let g = TimeIntervalSequence::new(ATTRIBUTE).with_observation_time(window(50, i64::MAX));
     let difference = f.difference(&g);
-    assert_eq!(difference.open_start(), Some(200));
-    assert!(difference.is_empty());
-    assert!(!difference.is_observed(150) && !difference.is_observed(200));
+    assert_eq!(difference.open_start(), Some(50));
+    assert_eq!(bounds(&difference), [(50, 100)]);
 
     // It cannot be closed before its own start, although `f` can.
     let mut early = difference.clone();
@@ -1535,8 +1534,16 @@ fn a_derived_open_span_starts_where_its_operands_all_hold_and_ends_after() {
     assert_eq!(early, difference);
     let mut later = difference.clone();
     later.end_at(250).unwrap();
-    assert_eq!(bounds(&later), [(200, 250)]);
-    assert!(later.is_observed(200) && !later.is_observed(250));
+    assert_eq!(bounds(&later), [(50, 250)]);
+    assert!(later.is_observed(50) && !later.is_observed(250));
+
+    // Observed from 200 on, `g` shares no instant with `f`: the difference
+    // is observed nowhere, so it is closed.
+    let g = TimeIntervalSequence::new(ATTRIBUTE).with_observation_time(window(200, i64::MAX));
+    let difference = f.difference(&g);
+    assert!(!difference.is_open());
+    assert!(difference.is_empty());
+    assert_eq!(difference.observation_time(), None);
 }
 
 #[test]
@@ -1825,16 +1832,15 @@ fn narrowing_the_observation_time_cuts_what_was_recorded_across_the_open_instant
     assert_eq!(bounds(&up), [(5, 30)]);
     assert_eq!(bounds(&up.complement()), [(0, 5), (30, 100)]);
 
-    // Cut before the open instant: nothing recorded after it is left, and
-    // the instants growing the observation time brings back before it are inactive.
+    // Cut before the open instant: the open span is known over no instant,
+    // so the timeline is closed, and growing the observation time back
+    // brings back inactive instants.
     let up =
         open_over_a_window(10).union(&from_spans([(5, 50)]).with_observation_time(window(0, 100)));
     let cut = up.slice(..8);
-    assert_eq!(cut.open_start(), Some(10));
-    let mut cut = cut.with_observation_time(window(0, 100));
-    assert_eq!(bounds(&cut), [(5, 8), (10, 100)]);
-    cut.end_at(15).unwrap();
-    assert_eq!(bounds(&cut), [(5, 8), (10, 15)]);
+    assert!(!cut.is_open());
+    let cut = cut.with_observation_time(window(0, 100));
+    assert_eq!(bounds(&cut), [(5, 8)]);
 }
 
 #[test]
@@ -2074,4 +2080,91 @@ fn record_interval_otherwise_inserts_the_whole_span() {
             start: 25
         })
     );
+}
+
+/// An open timeline observed from 0 to 100, holding `[0, 5)` then opened at 10.
+fn open_at_ten() -> TimeIntervalSequence {
+    let mut up = TimeIntervalSequence::new("up")
+        .with_observation_time(ObservationTime::new(0, 100).unwrap());
+    up.insert(TimeIntervalEvent::span(0, 5).unwrap()).unwrap();
+    up.start_at(10).unwrap();
+    up
+}
+
+#[test]
+fn narrowing_an_open_timeline_to_end_at_or_before_its_open_instant_closes_it() {
+    let up = open_at_ten();
+    let mut observed = up.clone();
+    observed.observe(&ObservationTime::new(0, 10).unwrap());
+    let set = up
+        .clone()
+        .with_observation_time(ObservationTime::new(2, 8).unwrap());
+
+    for (closed, observation_time, spans) in [
+        (up.slice(..8), ObservationTime::new(0, 8).ok(), vec![(0, 5)]),
+        (
+            up.slice(..10),
+            ObservationTime::new(0, 10).ok(),
+            vec![(0, 5)],
+        ),
+        (observed, ObservationTime::new(0, 10).ok(), vec![(0, 5)]),
+        (set, ObservationTime::new(2, 8).ok(), vec![(2, 5)]),
+    ] {
+        assert!(!closed.is_open(), "{:?}", closed.observation_time());
+        assert_eq!(closed.observation_time(), observation_time);
+        let bounds: Vec<_> = closed.iter().map(TimeIntervalEvent::bounds).collect();
+        assert_eq!(bounds, spans);
+        assert_eq!(closed.open_start(), None);
+    }
+}
+
+#[test]
+fn slicing_an_open_timeline_away_from_every_instant_gives_a_closed_unobserved_one() {
+    let up = open_at_ten();
+    for empty in [up.slice(200..), up.slice(50..50)] {
+        assert!(!empty.is_open());
+        assert_eq!(empty.observation_time(), None);
+        assert!(empty.is_empty());
+    }
+}
+
+#[test]
+fn narrowing_an_open_timeline_to_start_after_its_open_instant_opens_it_there() {
+    let up = open_at_ten();
+    let mut later = up.slice(50..80);
+    assert_eq!(later.open_start(), Some(50));
+    assert_eq!(
+        later
+            .iter()
+            .map(TimeIntervalEvent::bounds)
+            .collect::<Vec<_>>(),
+        [(50, 80)]
+    );
+    // Opened at 50 now: an end before it is refused, rather than adding back
+    // what the slice cut.
+    assert_eq!(later.end_at(30), Err(IntervalError::NoOpenSpan { end: 30 }));
+    later.end_at(60).unwrap();
+    assert_eq!(
+        later
+            .iter()
+            .map(TimeIntervalEvent::bounds)
+            .collect::<Vec<_>>(),
+        [(50, 60)]
+    );
+}
+
+#[test]
+fn a_set_operation_whose_observation_time_ends_before_the_open_instant_is_closed() {
+    let up = open_at_ten();
+    let early = TimeIntervalSequence::new("early")
+        .with_observation_time(ObservationTime::new(0, 8).unwrap());
+    let union = up.union(&early);
+    assert!(!union.is_open());
+    assert_eq!(union.observation_time(), ObservationTime::new(0, 8).ok());
+
+    // Shared from 20 on: open from there.
+    let late = TimeIntervalSequence::new("late")
+        .with_observation_time(ObservationTime::new(20, i64::MAX).unwrap());
+    let union = up.union(&late);
+    assert_eq!(union.open_start(), Some(20));
 }

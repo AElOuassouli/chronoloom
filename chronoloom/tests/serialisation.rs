@@ -23,8 +23,8 @@ use chronoloom::{
 };
 
 use common::{
-    bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,
-    DOMAIN_START,
+    assert_open_span_observed, bounds, for_each_seed, maybe_open_timeline, observation_time,
+    property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
 };
 use observed_over::ObservedOver;
 use time_order::spans_in_time_order;
@@ -279,13 +279,50 @@ fn an_open_span_over_a_narrower_observation_time_is_written_from_its_start_and_r
     assert_eq!(document["spans"], json!([[0, 5], [10, null]]));
     assert_eq!(round_trip(&up), up);
 
-    // Cut before its start, the open span is saved with nothing stored of it.
+    // Cut before its start, the timeline is closed, and saved closed.
     let cut = up.slice(..8);
-    assert_eq!(
-        serde_json::to_value(&cut).unwrap()["spans"],
-        json!([[0, 5], [10, null]])
-    );
+    let document = serde_json::to_value(&cut).unwrap();
+    assert_eq!(document["spans"], json!([[0, 5]]));
+    assert_eq!(document["observation_time"], json!([0, 8]));
     assert_eq!(round_trip(&cut), cut);
+}
+
+#[test]
+fn a_timeline_document_refuses_an_open_span_starting_outside_its_observation_time() {
+    for observation_time in [json!([0, 10]), json!([0, 8]), json!([12, 30])] {
+        let refused = refusal::<TimeIntervalSequence>(&json!({
+            "format": 3, "label": "up", "observation_time": observation_time,
+            "spans": [[10, null]]
+        }));
+        assert!(refused.contains("open span starting at 10"), "{refused}");
+    }
+}
+
+#[test]
+fn timelines_narrowed_at_random_round_trip_without_a_null_observation_time() {
+    for_each_seed(property_cases(), |random, _| {
+        let mut timeline = maybe_open_timeline(random, "up");
+        match random.below(3) {
+            0 => {
+                let (from, to) = (
+                    random.between(DOMAIN_START - 4, DOMAIN_END + 4),
+                    random.between(DOMAIN_START - 4, DOMAIN_END + 4),
+                );
+                timeline = timeline.slice(from..to);
+            }
+            1 => timeline.narrow_to(observation_time(random)),
+            _ => {}
+        }
+        assert_open_span_observed(&timeline, "narrowed");
+
+        let document = serde_json::to_value(&timeline).unwrap();
+        assert_ne!(
+            document.get("observation_time"),
+            Some(&Json::Null),
+            "{document}"
+        );
+        assert_eq!(round_trip(&timeline), timeline, "{document}");
+    });
 }
 
 #[test]
@@ -536,11 +573,21 @@ fn a_sequence_refuses_an_empty_observation_time() {
 }
 
 #[test]
-fn a_timeline_document_with_a_null_observation_time_refuses_a_closed_span() {
-    let refused = refusal::<TimeIntervalSequence>(&json!({
+fn a_timeline_document_with_a_null_observation_time_grows_it_from_its_spans() {
+    // As in a point document, `null` reads as a missing key.
+    let closed: TimeIntervalSequence = load(&json!({
         "format": 3, "label": "up", "observation_time": null, "spans": [[0, 5]]
-    }));
-    assert!(refused.contains("[0, 5)"), "{refused}");
+    }))
+    .unwrap();
+    assert_eq!(closed.observation_time(), ObservationTime::new(0, 5).ok());
+    assert!(!closed.is_open());
+
+    let open: TimeIntervalSequence = load(&json!({
+        "format": 3, "label": "up", "observation_time": null, "spans": [[0, 5], [10, null]]
+    }))
+    .unwrap();
+    assert_eq!(open.observation_time(), ObservationTime::new(0, 11).ok());
+    assert_eq!(open.open_start(), Some(10));
 }
 
 #[test]
@@ -569,23 +616,19 @@ fn a_point_document_with_a_null_observation_time_grows_it_from_its_events() {
 }
 
 #[test]
-fn a_derived_open_span_storing_nothing_round_trips() {
+fn a_derived_timeline_observed_over_no_instant_is_closed_and_round_trips() {
     let mut f =
         TimeIntervalSequence::new("f").with_observation_time(ObservationTime::new(0, 100).unwrap());
     f.start_at(20).unwrap();
     let g = TimeIntervalSequence::new("g")
         .with_observation_time(ObservationTime::new(200, i64::MAX).unwrap());
     let difference = f.difference(&g);
-    assert_eq!(difference.open_start(), Some(200));
-    // Observed over no instant, and open: written `null`, since a missing
-    // key would load the observation time the open span grows.
+    // Observed over no instant, so closed, and written without the key.
+    assert!(!difference.is_open());
     assert_eq!(difference.observation_time(), None);
     let document = serde_json::to_value(&difference).unwrap();
-    assert_eq!(document.get("observation_time"), Some(&Json::Null));
-
-    let loaded = round_trip(&difference);
-    assert_eq!(loaded, difference);
-    assert_eq!(loaded.open_start(), Some(200));
+    assert_eq!(document.get("observation_time"), None);
+    assert_eq!(round_trip(&difference), difference);
 }
 
 #[test]

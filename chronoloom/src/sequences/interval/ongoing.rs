@@ -2,7 +2,6 @@
 //! instants after everything observed, combined as "ongoing until changed".
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::observation_time::ObservationTime;
 
 use super::normalization::absorb;
 use super::operations::intersection_spans;
@@ -69,24 +68,29 @@ impl TimeIntervalSequence {
     /// keep, as an open span keeps what was recorded across the instant it was
     /// opened. That is one block from `since` at most: anything else, a span
     /// apart from it, would be lost by an end, so the result is closed then.
+    /// The open instant is moved to the start of the observation time when it
+    /// is earlier, and the result is closed when the observation time ends at
+    /// or before it, as [`fit_open_span`](Self::fit_open_span) does.
     pub(super) fn opened_since(
         mut self,
         since: Option<Timestamp>,
         recorded: impl FnOnce() -> Vec<TimeIntervalEvent<()>>,
     ) -> Self {
-        let Some(since) = since else {
+        // The open instant lies inside the observation time: moved to its
+        // start when it is earlier, and the result is closed when nothing
+        // observed is left from it on.
+        let Some((since, observed)) = since.and_then(|since| {
+            self.observation_time
+                .filter(|observed| since < observed.end())
+                .map(|observed| (since.max(observed.start()), observed))
+        }) else {
             return self;
         };
         // What the operands record lies inside the result's observation time
         // only where both observed it.
         let after = intersection_spans(
             &recorded(),
-            ObservationTime::shared(
-                self.observation_time,
-                ObservationTime::between(since, Timestamp::MAX),
-            )
-            .map(ObservationTime::span)
-            .as_slice(),
+            &[TimeIntervalEvent::raw(since, observed.end())],
         );
         let recorded_until = match after.as_slice() {
             [] => since,
@@ -106,10 +110,11 @@ impl TimeIntervalSequence {
     ///
     /// Crate-private and unchecked: the caller must have made it active on
     /// every observed instant from `since` on, the invariant of an open span,
-    /// with nothing recorded across `since`.
+    /// with nothing recorded across `since`. Closed, as everywhere, when the
+    /// observation time ends at or before `since`.
     pub(crate) fn opened_at(mut self, since: Timestamp) -> Self {
         self.open = Some(OpenSpan::at(since));
-        self.follow_open_start();
+        self.fit_open_span();
         self
     }
 }

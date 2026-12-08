@@ -313,19 +313,27 @@ impl TimeIntervalSequence {
     }
 
     /// Restore the open span's invariant after the observation time narrowed:
-    /// what was recorded across the open instant lies inside the observation
-    /// time, up to its end
-    /// when it holds that instant, and the start follows the spans that are
-    /// left.
+    /// the observation time holds the open instant, moved to its start when it
+    /// begins later, and the timeline is closed when it ends at or before that
+    /// instant, since the open span is then known over no instant; what was
+    /// recorded across the open instant lies inside the observation time, and
+    /// the start follows the spans that are left.
     pub(super) fn fit_open_span(&mut self) {
         let Some(open) = &mut self.open else {
             return;
         };
-        let observed_end = self
+        let Some(observed) = self
             .observation_time
-            .filter(|observed| observed.start() <= open.since && open.since < observed.end())
-            .map(|observed| observed.end());
-        open.recorded_until = observed_end.map_or(open.since, |end| open.recorded_until.min(end));
+            .filter(|observed| open.since < observed.end())
+        else {
+            self.open = None;
+            return;
+        };
+        if open.since < observed.start() {
+            open.since = observed.start();
+            open.recorded_until = open.recorded_until.max(open.since);
+        }
+        open.recorded_until = open.recorded_until.min(observed.end());
         self.follow_open_start();
     }
 

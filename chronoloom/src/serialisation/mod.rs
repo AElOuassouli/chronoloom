@@ -144,11 +144,10 @@
 //!   without it loads with none), its `observation_time` (left out when the
 //!   sequence was observed over no instant; a document without it loads with
 //!   the observation time its data grows, as built in code), and its `events`
-//!   or `spans`. A `null` observation time is read by document kind: in a
-//!   timeline document it means observed over no instant, which is how a timeline observed over no instant that
-//!   holds an open span is written, so a closed span beside it is refused; in a
-//!   point document it reads as a missing key, and the observation time grows
-//!   from the events.
+//!   or `spans`. A `null` observation time reads as a missing key, in both
+//!   kinds of document; it is never written. A timeline document whose open
+//!   span starts outside its observation time is refused, as a closed span
+//!   outside it is.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), its `observation_time`
 //!   (left out when it is `None`, and a document without it loads observed

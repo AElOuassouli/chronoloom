@@ -112,9 +112,12 @@
   so on a new timeline the open span is known there only and `complement` is
   unknown after it; moving the end of the observation time later with
   `with_observation_time` extends the open span to the new end, and over
-  `ObservationTime::everything()` it reaches the end of time. Narrowing the
-  observation time (`observe`, `slice`, `with_observation_time`) and loading
-  a saved timeline keep the span open.
+  `ObservationTime::everything()` it reaches the end of time. An open
+  timeline always has an observation time holding the instant it was opened
+  on: narrowing the observation time (`observe`, `slice`,
+  `with_observation_time`) keeps the span open, opened at `t_start` when that
+  is later, and closes the timeline when it ends at or before that instant;
+  the set operations follow the same rule.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
   (`record_batch`) holding both the start and the span gives, so the result
@@ -215,9 +218,9 @@
   any serialisable `T: 'static`.
   - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
     `"milliseconds"`, the key left out otherwise), its `observation_time` as
-    one `[start, end]` pair (the key left out when it is `None`, and `null`
-    for a timeline observed over no instant that holds an open span) and its
-    events or spans.
+    one `[start, end]` pair (the key left out when it is `None`, and a `null`
+    read as a missing key) and its events or spans. A timeline document whose
+    open span starts outside its observation time is refused.
   - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
     mode `"batch"` or `"live"`, its observation time (left out when `None`),
     with its streams in label order, each a sequence document tagged with its

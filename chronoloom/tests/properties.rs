@@ -15,10 +15,10 @@ use chronoloom::{
 };
 
 use common::{
-    assert_knows, between_states, bounds, for_each_seed, instants, observation_time,
-    observed_instants, point_events, property_cases, span, spans, spans_in_time_order, InstantSet,
-    Knowledge, ObservedOver, Random, Truth, Window, CHECK_END, CHECK_START, DOMAIN_END,
-    DOMAIN_START,
+    assert_knows, assert_open_span_observed, between_states, bounds, for_each_seed, instants,
+    maybe_open_timeline, observation_time, observed_instants, point_events, property_cases, span,
+    spans, spans_in_time_order, InstantSet, Knowledge, ObservedOver, Random, Truth, Window,
+    CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
 };
 
 /// Most spans an operand is built from.
@@ -1211,7 +1211,8 @@ fn check_closing(
 /// The closed fallback, which the closing property's precondition never
 /// reaches: a union with an open timeline is closed exactly when the other
 /// operand's spans from the open instant on are more than one block from it,
-/// since an end would cut them off.
+/// since an end would cut them off, or when the shared observation time ends
+/// at or before that instant.
 #[test]
 fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
     for_each_seed(property_cases(), |random, _| {
@@ -1222,23 +1223,32 @@ fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
         let c = TimeIntervalSequence::from_spans("c", spans(random, SPAN_COUNT))
             .with_observed_over(observation_time(random));
 
-        let after: Vec<(i64, i64)> = bounds(&c)
-            .into_iter()
-            .filter(|&(_, end)| end > opened)
-            .map(|(start, end)| (start.max(opened), end))
-            .collect();
-        let kept = match after.as_slice() {
-            [] => true,
-            [(start, _)] => *start == opened,
-            _ => false,
-        };
+        // The result is open from the open instant, moved to the start of the
+        // shared observation time when that is later, and closed when nothing
+        // observed is left from it on.
+        let since = c
+            .observation_time()
+            .filter(|observed| opened < observed.end().min(DOMAIN_END))
+            .map(|observed| opened.max(observed.start()));
+        let kept = since.is_some_and(|since| {
+            let after: Vec<(i64, i64)> = bounds(&c)
+                .into_iter()
+                .filter(|&(_, end)| end > since)
+                .map(|(start, end)| (start.max(since), end))
+                .collect();
+            match after.as_slice() {
+                [] => true,
+                [(start, _)] => *start == since,
+                _ => false,
+            }
+        });
 
         let union = a.union(&c);
         assert_eq!(union.is_open(), kept, "{:?} opened at {opened}", bounds(&c));
-        if kept {
+        if let Some(since) = since.filter(|_| kept) {
             // Closing it keeps what `c` covers after the open instant, where
             // `c` is observed: the end grows the result's observation time past it.
-            let end = random.between(opened + 1, DOMAIN_END + 1);
+            let end = random.between(since + 1, DOMAIN_END + 1);
             let mut ended = union.clone();
             ended.end_at(end).unwrap();
             ended.narrow_to(c.observation_time());
@@ -1606,4 +1616,56 @@ fn every_stream_shares_the_observation_time_of_its_system() {
             assert_shares_its_observation_time(&system, step);
         }
     });
+}
+
+/// An open timeline is observed over its open span, whatever the operations
+/// that built it: narrowing, setting the observation time, and the set
+/// operations with another timeline, open or closed.
+#[test]
+fn an_open_timeline_is_observed_over_its_open_instant() {
+    let mut stayed_open = 0;
+    for_each_seed(property_cases(), |random, _| {
+        let mut timeline = maybe_open_timeline(random, "a");
+        assert_open_span_observed(&timeline, "drawn");
+        for step in 0..6 {
+            let other = maybe_open_timeline(random, "b");
+            let before = timeline.clone();
+            timeline = match random.below(8) {
+                0 => {
+                    let mut observed = timeline;
+                    if let Some(over) = observation_time(random) {
+                        observed.observe(&over);
+                    }
+                    observed
+                }
+                1 => {
+                    let (from, to) = (instants(random), instants(random));
+                    timeline.slice(from..to)
+                }
+                2 => {
+                    let from = instants(random);
+                    timeline.slice(from..)
+                }
+                3 => match observation_time(random) {
+                    Some(over) => timeline.with_observation_time(over),
+                    None => timeline,
+                },
+                4 => timeline.union(&other),
+                5 => timeline.intersection(&other),
+                6 => timeline.difference(&other),
+                _ => timeline.symmetric_difference(&other),
+            };
+            let context = format!(
+                "step {step}: {:?} from {:?}",
+                bounds(&timeline),
+                bounds(&before)
+            );
+            assert_open_span_observed(&timeline, &context);
+            stayed_open += u64::from(timeline.is_open());
+        }
+    });
+    assert!(
+        stayed_open * 4 > property_cases(),
+        "some results stay open: {stayed_open} did"
+    );
 }

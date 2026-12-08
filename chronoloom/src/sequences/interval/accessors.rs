@@ -241,8 +241,10 @@ impl TimeIntervalSequence {
 
     /// This timeline observed over `observation_time` instead: the observation
     /// time is set and the spans are cut to it. An open span stays open, and
-    /// covers `observation_time` from the instant it was opened on, up to the
-    /// end of time over [`ObservationTime::everything`].
+    /// covers `observation_time` from the instant it was opened on, or from
+    /// its start when that is later, up to the end of time over
+    /// [`ObservationTime::everything`]; it is closed when `observation_time`
+    /// ends at or before that instant.
     #[must_use]
     pub fn with_observation_time(mut self, observation_time: ObservationTime) -> Self {
         self.observation_time = Some(observation_time);
@@ -261,7 +263,9 @@ impl TimeIntervalSequence {
     }
 
     /// Narrow the observation time to its overlap with `observation_time`,
-    /// cutting the spans to it. An open span stays open.
+    /// cutting the spans to it. An open span stays open while the observation
+    /// time holds an instant from the one it was opened on, opened at its
+    /// start when that is later, and is closed otherwise.
     pub fn observe(&mut self, observation_time: &ObservationTime) {
         self.observation_time =
             ObservationTime::shared(self.observation_time, Some(*observation_time));
@@ -288,8 +292,8 @@ impl TimeIntervalSequence {
         }
     }
 
-    /// Cut the spans to the observation time, restoring the total. An open span stays
-    /// open.
+    /// Cut the spans to the observation time, restoring the total, and fit
+    /// an open span to it.
     pub(super) fn clip(&mut self) {
         let spans = intersection_spans(
             &self.spans,

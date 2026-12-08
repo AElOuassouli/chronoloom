@@ -24,7 +24,12 @@ part stops at `t_end` and `active_duration` counts it up to there. A start adds
 its own instant to the observation time, and nothing after it: on a new
 timeline, the open span is known at its start only, and unknown after. Moving
 `t_end` later, with `with_observation_time`, extends the open span to the new
-end. Narrowing the observation time (`observe`, `slice`) keeps the span open.
+end. Narrowing the observation time (`observe`, `slice`) keeps the span open
+while it holds an instant from the one the span was opened on, and opens the
+span at `t_start` when that is later. An open timeline always has an
+observation time holding the instant it was opened on: narrowed to end at or
+before that instant, the open span would be known over no instant, so the
+timeline is closed, its observed spans kept.
 
 ```rust
 use chronoloom::{ObservationTime, TimeIntervalSequence};

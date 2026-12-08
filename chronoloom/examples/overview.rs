@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use chronoloom::{
-    Event, Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
+    Event, ObservationTime, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
     TimePointSequence, Value,
 };
 
@@ -23,13 +23,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The ticks are seconds here: the caller's choice, chronoloom never interprets them.
     let temperature = TimePointSequence::<f64>::new("temperature");
     // The door was watched from 0 to 20 only: after 20 it is unknown.
-    let watched = Extent::from_spans(vec![TimeIntervalEvent::span(0, 20)?]);
+    let watched = ObservationTime::new(0, 20)?;
 
     let mut room = StreamSystem::batch();
     room.insert_stream(temperature)?;
     room.insert_stream(TimePointSequence::<String>::new("log"))?;
     room.insert_stream(TimeIntervalSequence::new("running"))?;
-    room.insert_stream(TimeIntervalSequence::new("door_open").with_observed(watched))?;
+    room.insert_stream(TimeIntervalSequence::new("door_open").with_observation_time(watched))?;
 
     let temperatures = vec![point(0, 20.0), point(5, 22.0), point(10, 21.0)];
     let log = vec![point(4, "door opened"), point(14, "door opened")];

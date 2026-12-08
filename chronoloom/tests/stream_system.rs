@@ -13,7 +13,7 @@ use std::error::Error as _;
 
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
 use chronoloom::{
-    DType, Event, Extent, IntervalError, Sequence, SequenceError, TimeIntervalSequence,
+    DType, Event, IntervalError, ObservationTime, Sequence, SequenceError, TimeIntervalSequence,
     TimePointEvent, TimePointSequence, Value,
 };
 
@@ -96,7 +96,7 @@ fn relabel_moves_the_stream_to_its_new_label_with_its_data() {
     let entrance = room.get("entrance").unwrap();
     assert_eq!(entrance.label(), "entrance");
     assert_eq!(bounds(room.intervals("entrance").unwrap()), [(40, 50)]);
-    assert_eq!(entrance.observed(), door.observed());
+    assert_eq!(entrance.observation_time(), door.observation_time());
     assert!(room.labels().eq(["entrance", "motion"]));
 }
 
@@ -405,15 +405,15 @@ fn sequence_and_record_errors_are_hash_keys() {
 
 /// What the `up` timeline of [`up_system`] is observed over: one span holding
 /// every input, so that a start is known up to its end.
-fn up_extent() -> Extent {
-    Extent::from_spans(vec![span(i64::MIN, 100)])
+fn up_observation_time() -> ObservationTime {
+    ObservationTime::new(i64::MIN, 100).unwrap()
 }
 
 /// A system holding one empty timeline, `up`.
 fn up_system() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(TimeIntervalSequence::new("up").with_observed(up_extent()))
+        .insert_stream(TimeIntervalSequence::new("up").with_observation_time(up_observation_time()))
         .unwrap();
     system
 }
@@ -452,7 +452,7 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
                 .map(|&(start, end)| span(start, end))
                 .collect(),
         )
-        .with_observed(up_extent());
+        .with_observation_time(up_observation_time());
         if let Some(start) = open {
             expected.start_at(start).unwrap();
         }
@@ -460,7 +460,9 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
         // Cut at random, each piece recorded by the system and by the
         // sequence alone.
         let mut system = up_system();
-        let mut alone = Sequence::from(TimeIntervalSequence::new("up").with_observed(up_extent()));
+        let mut alone = Sequence::from(
+            TimeIntervalSequence::new("up").with_observation_time(up_observation_time()),
+        );
         let mut rest = events.as_slice();
         while !rest.is_empty() {
             let cut = 1 + random.below(rest.len() as u64) as usize;
@@ -487,13 +489,13 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
 }
 
 #[test]
-fn a_start_past_a_bounded_extent_is_accepted_and_grows_it_by_its_instant() {
-    let bounded = Extent::from_spans(vec![span(0, 20)]);
+fn a_start_past_a_bounded_observation_time_is_accepted_and_grows_it_by_its_instant() {
+    let bounded = ObservationTime::new(0, 20).unwrap();
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(TimeIntervalSequence::new("up").with_observed(bounded.clone()))
+        .insert_stream(TimeIntervalSequence::new("up").with_observation_time(bounded))
         .unwrap();
-    let mut direct = TimeIntervalSequence::new("up").with_observed(bounded);
+    let mut direct = TimeIntervalSequence::new("up").with_observation_time(bounded);
 
     system
         .record_batch(batch([(
@@ -508,8 +510,8 @@ fn a_start_past_a_bounded_extent_is_accepted_and_grows_it_by_its_instant() {
     assert_eq!(up, &direct);
     assert_eq!(bounds(up), [(5, 8), (100, 101)]);
     assert_eq!(
-        up.observed(),
-        &Extent::from_spans(vec![span(0, 20), span(100, 101)])
+        up.observation_time(),
+        Some(ObservationTime::new(0, 101).unwrap())
     );
     assert!(up.is_open() && !up.is_observed(101));
 }
@@ -595,7 +597,7 @@ fn a_live_system_answers_every_change_to_its_streams_as_a_batch_one() {
             system.relabel("unknown", "renamed")
         });
         if stream.from < stream.horizon {
-            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            let window = ObservationTime::new(stream.from, stream.horizon).unwrap();
             alike(&mut live, &mut batch_system, |system| {
                 system.observe(&window)
             });

@@ -2,7 +2,7 @@
 //! instants after everything observed, combined as "ongoing until changed".
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 
 use super::normalization::absorb;
 use super::operations::intersection_spans;
@@ -29,8 +29,7 @@ impl TimeIntervalSequence {
             return Tail::Open(open.since);
         }
         let Some(observed) = self
-            .observed
-            .span()
+            .observation_time
             .filter(|observed| observed.end() == Timestamp::MAX)
         else {
             return Tail::Unknown;
@@ -78,13 +77,16 @@ impl TimeIntervalSequence {
         let Some(since) = since else {
             return self;
         };
-        // What the operands record lies inside the result's extent only where
-        // both observed it.
+        // What the operands record lies inside the result's observation time
+        // only where both observed it.
         let after = intersection_spans(
             &recorded(),
-            self.observed
-                .intersection(&Extent::between(since, Timestamp::MAX))
-                .as_slice(),
+            ObservationTime::shared(
+                self.observation_time,
+                ObservationTime::between(since, Timestamp::MAX),
+            )
+            .map(ObservationTime::span)
+            .as_slice(),
         );
         let recorded_until = match after.as_slice() {
             [] => since,

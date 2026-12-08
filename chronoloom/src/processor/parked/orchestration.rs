@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::primitives::Event;
 use crate::processing::ProcessError;
 use crate::processor::{Processor, ProcessorId};
-use crate::sequences::Extent;
+use crate::sequences::ObservationTime;
 use crate::sequences::Sequence;
 use crate::stream_system::streams::{self, Streams};
 use crate::stream_system::RecordError;
@@ -173,12 +173,12 @@ impl Orchestration {
         Ok(streams::relabel(streams, id.as_str(), label)?)
     }
 
-    /// Narrow every stream but the derived ones to `extent`, then evaluate
+    /// Narrow every stream but the derived ones to `observation_time`, then evaluate
     /// every processor again.
     pub(crate) fn observe(
         &self,
         streams: &mut Streams,
-        extent: &Extent,
+        observation_time: &ObservationTime,
     ) -> Result<Report, UpdateError> {
         let derived: BTreeSet<String> = self.derived(streams).cloned().collect();
         self.change(streams, None, |streams| {
@@ -188,7 +188,7 @@ impl Orchestration {
                 if derived.contains(id) {
                     continue;
                 }
-                stream.observe(extent);
+                stream.observe(observation_time);
             }
             Ok(())
         })

@@ -5,6 +5,7 @@ use std::ops::Index;
 use std::{slice, vec};
 
 use crate::primitives::TimeIntervalEvent;
+use crate::sequences::observation_time::ObservationTime;
 
 use super::normalization::normalize;
 use super::TimeIntervalSequence;
@@ -23,7 +24,7 @@ impl fmt::Display for TimeIntervalSequence {
 
 impl PartialEq for TimeIntervalSequence {
     /// Two timelines are equal when they have the same label and unit, cover
-    /// the same instants over the same extent, and are both closed or both
+    /// the same instants over the same observation time, and are both closed or both
     /// open, from the same start, since the same instant and with the same
     /// spans recorded across it.
     ///
@@ -33,7 +34,7 @@ impl PartialEq for TimeIntervalSequence {
     /// identities are stated with.
     ///
     /// Written out rather than derived so the spans, the label, the unit, the
-    /// extent and the open span alone decide. The duration is a function of the spans —
+    /// observation time and the open span alone decide. The duration is a function of the spans —
     /// comparing it could only ever agree, or reveal a bookkeeping bug by
     /// disagreeing, and equality is the wrong place to discover that.
     ///
@@ -42,7 +43,7 @@ impl PartialEq for TimeIntervalSequence {
         self.spans == other.spans
             && self.label == other.label
             && self.unit == other.unit
-            && self.observed == other.observed
+            && self.observation_time == other.observation_time
             && self.open == other.open
     }
 }
@@ -55,7 +56,7 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
     ///
     /// Extending cannot fail, so the spans [`insert`] would refuse are
     /// skipped: on a timeline ending with an open span, those ending after
-    /// the instant it was (re-)opened. They change nothing, the extent
+    /// the instant it was (re-)opened. They change nothing, the observation time
     /// included, as though they had not been fed.
     ///
     /// [`insert`]: TimeIntervalSequence::insert
@@ -74,10 +75,9 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
         // Marking more of a state covered does not change which state it is, so
         // the description carries over untouched.
         let spans = normalize(combined);
-        let mut observed = std::mem::take(&mut self.observed);
-        observed.grow(&spans);
+        let observation_time = ObservationTime::hull(self.observation_time, &spans);
         let (open, unit) = (self.open, self.unit);
-        *self = Self::from_parts(self.label.clone(), spans, observed);
+        *self = Self::from_parts(self.label.clone(), spans, observation_time);
         self.open = open;
         self.unit = unit;
         self.settle_open_span();

@@ -2,7 +2,7 @@
 
 Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline is not the business of a sequence, which holds
-data, extent and the set algebra and nothing else, nor of a stream system,
+data, its observation time and the set algebra and nothing else, nor of a stream system,
 which holds and records streams: it is a `Processor` evaluated over a
 `StreamSystem`. A `Processor` is one recipe: an id of its own (a
 `ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
@@ -54,7 +54,7 @@ assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 
 `While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
 which is half-open like a span. The formula is unknown before the first sample
-of the extent, and the last sample holds to the end of the extent.
+of the observation time, and the last sample holds to its end.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -88,24 +88,24 @@ assert!(!room.intervals("hot").unwrap().is_observed(-1));
 
 ## Spans, holds and logical formulas
 
-A span runs from a start to the next end, and is known where the extent was
+A span runs from a start to the next end, and is known where its streams were
 observed. A start that no end follows gives an open span, read as a start on a
-timeline is: known active up to the end of the extent, and on a new timeline
-at the start only, the extent growing from its data. `Occurs` is
+timeline is: known active up to the end of the observation time, and on a new
+timeline at the start only, the observation time growing from its data. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
 least one: it panics otherwise). `Not`, `And`, `Or` and `Shift` mean exactly
-what `complement`, `intersection`, `union` and `transform` mean, extents
-included, except that a `Shift` never fails: a span that reaches the
+what `complement`, `intersection`, `union` and `transform` mean, observation
+times included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
-that denotes the same spans and extent (whether it is open may differ), and
+that denotes the same spans and observation time (whether it is open may differ), and
 `Events::Matching` and `Events::changes` are the outputs that are points rather
 than a timeline.
 
 ```rust
-use chronoloom::{Extent, Processor, StreamSystem};
+use chronoloom::{ObservationTime, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
@@ -114,7 +114,7 @@ room.insert_stream(TimePointSequence::from_events("door", vec![
     TimePointEvent::new(10, "open".to_owned()),
     TimePointEvent::new(12, "open".to_owned()),
     TimePointEvent::new(30, "open".to_owned()),
-]).with_observed(Extent::everything())).unwrap();
+]).with_observation_time(ObservationTime::everything())).unwrap();
 
 // Recently opened: three ticks from each opening, merged where they overlap.
 let recent = Formula::hold(Pattern::new("door", Condition::Equals("open".to_owned())), 3);
@@ -133,20 +133,20 @@ their outputs inserted, in the order they depend on each other. A formula
 reading its own output is `ProcessError::Cycle`.
 
 ```rust
-use chronoloom::{Extent, Processor, StreamSystem};
+use chronoloom::{ObservationTime, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
 // Both streams were recording over [0, 100).
-let recording = Extent::from_spans(vec![TimeIntervalEvent::span(0, 100).unwrap()]);
+let recording = ObservationTime::new(0, 100).unwrap();
 let mut room = StreamSystem::batch();
 room.insert_stream(TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
-]).with_observed(recording.clone())).unwrap();
+]).with_observation_time(recording)).unwrap();
 room.insert_stream(TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
-]).with_observed(recording)).unwrap();
+]).with_observation_time(recording)).unwrap();
 
 let present = Processor::new("present", "present", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
@@ -213,7 +213,7 @@ sequence shape: it is a point sequence of its changes read with `While`, as
 above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
 silent: a sample stops holding `timeout` ticks after it was taken, and until the
 next one the formula is inactive; after the last one's timeout it is unknown.
-The extent is one span, so a silence between two samples cannot be unknown. `Events::changes(stream)` is the
+The observation time is one span, so a silence between two samples cannot be unknown. `Events::changes(stream)` is the
 canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 

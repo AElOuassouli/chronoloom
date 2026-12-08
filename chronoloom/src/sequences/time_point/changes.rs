@@ -6,10 +6,10 @@ use super::TimePointSequence;
 
 impl<T: Clone + PartialEq> TimePointSequence<T> {
     /// The sequence without the points equal to the sample before them, the
-    /// first sample of the extent kept.
+    /// first sample of the observation time kept.
     ///
     /// Of the points sharing an instant, only the last recorded is a sample:
-    /// the others are dropped. The label, the extent and the unit are kept.
+    /// the others are dropped. The label, the observation time and the unit are kept.
     pub(crate) fn changes(&self) -> Self {
         let events: Vec<&TimePointEvent<T>> = self.iter().collect();
         let mut kept = Vec::new();
@@ -34,7 +34,7 @@ impl<T: Clone + PartialEq> TimePointSequence<T> {
 
         Self {
             unit: self.unit,
-            ..Self::from_parts(self.label.clone(), kept, self.observed().clone())
+            ..Self::from_parts(self.label.clone(), kept, self.observation_time)
         }
     }
 }

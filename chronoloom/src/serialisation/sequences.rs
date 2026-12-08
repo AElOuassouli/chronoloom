@@ -5,7 +5,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
 use crate::sequences::interval::normalization::normalize;
-use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence, Unit};
+use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence, Unit};
 
 use super::point_values::{
     DocumentForm, DocumentValue, DocumentValueRef, StandaloneValue, StandaloneValueRef,
@@ -19,9 +19,9 @@ pub(super) struct PointsBody<T> {
     /// Missing when the sequence has no unit.
     #[serde(default)]
     unit: Option<Unit>,
-    /// Missing when the extent grows from the data, as in code.
+    /// Missing when the observation time grows from the data, as in code.
     #[serde(default)]
-    observed: Option<Extent>,
+    observation_time: Option<ObservationTime>,
     events: Vec<TimePointEvent<T>>,
 }
 
@@ -31,7 +31,8 @@ pub(super) struct PointsBodyRef<'a, E> {
     label: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<Unit>,
-    observed: &'a Extent,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_time: Option<ObservationTime>,
     events: E,
 }
 
@@ -42,7 +43,7 @@ impl<'a, T> PointsBodyRef<'a, StandaloneEvents<'a, T>> {
         Self {
             label: sequence.label(),
             unit: sequence.unit(),
-            observed: sequence.observed(),
+            observation_time: sequence.observation_time(),
             events: StandaloneEvents(sequence.as_slice()),
         }
     }
@@ -54,7 +55,7 @@ impl<'a, T> PointsBodyRef<'a, DocumentEvents<'a, T>> {
         Self {
             label: sequence.label(),
             unit: sequence.unit(),
-            observed: sequence.observed(),
+            observation_time: sequence.observation_time(),
             events: DocumentEvents(sequence.as_slice()),
         }
     }
@@ -93,7 +94,7 @@ impl<T> PointsBody<StandaloneValue<T>> {
         PointsBody {
             label: self.label,
             unit: self.unit,
-            observed: self.observed,
+            observation_time: self.observation_time,
             events: self
                 .events
                 .into_iter()
@@ -109,7 +110,7 @@ impl<T> PointsBody<DocumentValue<T>> {
         PointsBody {
             label: self.label,
             unit: self.unit,
-            observed: self.observed,
+            observation_time: self.observation_time,
             events: self
                 .events
                 .into_iter()
@@ -120,31 +121,31 @@ impl<T> PointsBody<DocumentValue<T>> {
 }
 
 impl<T> PointsBody<T> {
-    /// The sequence, with its events sorted and checked against the extent.
+    /// The sequence, with its events sorted and checked against the
+    /// observation time.
     pub(super) fn build(self) -> Result<TimePointSequence<T>, String> {
         let mut events = self.events;
         events.sort_by_key(TimePointEvent::timestamp);
-        let observed = self.observed.unwrap_or_else(|| {
-            Extent::from_spans(
-                events
-                    .iter()
-                    .map(TimePointEvent::timestamp)
-                    .filter(|&at| at != Timestamp::MAX)
-                    .map(|at| TimeIntervalEvent::raw(at, at + 1))
-                    .collect(),
-            )
+        let observation_time = self.observation_time.or_else(|| {
+            let instants: Vec<TimeIntervalEvent<()>> = events
+                .iter()
+                .map(TimePointEvent::timestamp)
+                .filter(|&at| at != Timestamp::MAX)
+                .map(|at| TimeIntervalEvent::raw(at, at + 1))
+                .collect();
+            ObservationTime::hull(None, &instants)
         });
         if let Some(event) = events.iter().find(|event| {
             let at = event.timestamp();
-            at != Timestamp::MAX && !observed.contains(at)
+            at != Timestamp::MAX && !observation_time.is_some_and(|observed| observed.contains(at))
         }) {
             return Err(format!(
-                "the event at {} lies outside the extent the sequence was observed over",
+                "the event at {} lies outside the observation time of the sequence",
                 event.timestamp()
             ));
         }
 
-        let mut sequence = TimePointSequence::from_parts(self.label, events, observed);
+        let mut sequence = TimePointSequence::from_parts(self.label, events, observation_time);
         sequence.set_unit(self.unit);
         Ok(sequence)
     }
@@ -157,9 +158,11 @@ pub(super) struct IntervalsBody {
     /// Missing when the sequence has no unit.
     #[serde(default)]
     unit: Option<Unit>,
-    /// Missing when the extent grows from the data, as in code.
-    #[serde(default)]
-    observed: Option<Extent>,
+    /// Missing when the observation time grows from the data, as in code;
+    /// `null` when the timeline was observed over no instant although it
+    /// holds an open span.
+    #[serde(default, deserialize_with = "present")]
+    observation_time: Option<Option<ObservationTime>>,
     /// `[start, end]` pairs, the end `null` for the open span.
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
@@ -170,7 +173,8 @@ pub(super) struct IntervalsBodyRef<'a> {
     label: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<Unit>,
-    observed: &'a Extent,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_time: Option<Option<ObservationTime>>,
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
 
@@ -179,16 +183,36 @@ impl<'a> IntervalsBodyRef<'a> {
         Self {
             label: timeline.label(),
             unit: timeline.unit(),
-            observed: timeline.observed(),
+            observation_time: written_observation_time(timeline),
             spans: written_spans(timeline),
         }
     }
 }
 
+/// The observation time of `timeline` as it is written: left out when it
+/// is `None` and the data grows none, and `null` when it is `None` and the
+/// open span would grow one on loading.
+fn written_observation_time(timeline: &TimeIntervalSequence) -> Option<Option<ObservationTime>> {
+    match timeline.observation_time() {
+        Some(observation_time) => Some(Some(observation_time)),
+        None if timeline.is_open() => Some(None),
+        None => None,
+    }
+}
+
+/// A key that is present, `null` included, as `Some`, for
+/// `#[serde(default, deserialize_with = ..)]`, which leaves a missing one
+/// `None`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 /// The spans of `timeline` as they are written: the closed ones with their
 /// ends, then the open span, if any, from the instant it was (re-)opened with
 /// the end `null` in place of its stored parts, which loading rebuilds from the
-/// extent.
+/// observation time.
 ///
 /// The closed spans are cut at that instant, and what was recorded across it
 /// is written as a closed span starting there, which loading reads back as
@@ -213,7 +237,8 @@ fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Time
 }
 
 impl IntervalsBody {
-    /// The timeline, with its spans normalized and checked against the extent.
+    /// The timeline, with its spans normalized and checked against the
+    /// observation time.
     ///
     /// A span with the end `null` is the open span, opened at its start; with
     /// several, the earliest is. A closed span holding that start is recorded
@@ -235,32 +260,26 @@ impl IntervalsBody {
         }
 
         let spans = normalize(closed);
-        let observed = self.observed.unwrap_or_else(|| {
-            let mut grown = Extent::from_spans(spans.clone());
-            if let Some(start) = open_start {
-                grown = Extent::from_spans(
-                    grown
-                        .as_slice()
-                        .iter()
-                        .copied()
-                        .chain([TimeIntervalEvent::raw(start, start + 1)])
-                        .collect(),
-                );
+        let observation_time = self.observation_time.unwrap_or_else(|| {
+            let grown = ObservationTime::hull(None, &spans);
+            match open_start {
+                Some(start) => {
+                    ObservationTime::hull(grown, &[TimeIntervalEvent::raw(start, start + 1)])
+                }
+                None => grown,
             }
-            grown
         });
-        if let Some(span) = spans
-            .iter()
-            .find(|span| !observed.covers(span.start(), span.end()))
-        {
+        if let Some(span) = spans.iter().find(|span| {
+            !observation_time.is_some_and(|observed| observed.covers(span.start(), span.end()))
+        }) {
             return Err(format!(
-                "the span [{}, {}) lies outside the extent the sequence was observed over",
+                "the span [{}, {}) lies outside the observation time of the sequence",
                 span.start(),
                 span.end()
             ));
         }
 
-        let mut timeline = TimeIntervalSequence::from_parts(self.label, spans, observed);
+        let mut timeline = TimeIntervalSequence::from_parts(self.label, spans, observation_time);
         timeline.set_unit(self.unit);
         if let Some(start) = open_start {
             timeline.reopen(start);
@@ -283,7 +302,7 @@ impl<T: Serialize + 'static> Serialize for TimePointSequence<T> {
 
 impl<'de, T: Deserialize<'de> + 'static> Deserialize<'de> for TimePointSequence<T> {
     /// Sorts the events, keeping the order of those at one instant, and refuses
-    /// one outside the extent. An `f64` value is read as a system reads one.
+    /// one outside the observation time. An `f64` value is read as a system reads one.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,
@@ -307,7 +326,7 @@ impl Serialize for TimeIntervalSequence {
 }
 
 impl<'de> Deserialize<'de> for TimeIntervalSequence {
-    /// Normalizes the spans, and refuses one outside the extent.
+    /// Normalizes the spans, and refuses one outside the observation time.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,

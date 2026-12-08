@@ -1,7 +1,7 @@
 //! An always-ordered sequence of point events.
 
 use crate::primitives::{TimePointEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 mod accessors;
@@ -62,13 +62,14 @@ mod traits;
 ///
 /// # What was observed
 ///
-/// A sequence also knows the instants it was observed over, its [`observed`]
-/// [`Extent`], so that "no event" can be told from "not observed" with
-/// [`is_observed`]. A new sequence is observed over no instant, and its extent
-/// grows from its events: inserting an event outside it grows the extent to
-/// the smallest span holding both, so the instants between them read as known
-/// to hold no event. [`with_observed`] sets the extent and drops the events
-/// outside it. Equality includes the extent.
+/// A sequence also knows the instants it was observed over, its
+/// [`observation_time`], an [`ObservationTime`] or `None`, so that "no event"
+/// can be told from "not observed" with [`is_observed`]. A new sequence is
+/// observed over no instant, and its observation time grows from its events:
+/// inserting an event outside it grows the observation time to the smallest
+/// span holding both, so the instants between them read as known to hold no
+/// event. [`with_observation_time`] sets it and drops the events outside it.
+/// Equality includes the observation time.
 ///
 /// # Unit
 ///
@@ -80,8 +81,8 @@ mod traits;
 /// [`set_label`]: TimePointSequence::set_label
 /// [`set_unit`]: TimePointSequence::set_unit
 /// [`is_observed`]: TimePointSequence::is_observed
-/// [`observed`]: TimePointSequence::observed
-/// [`with_observed`]: TimePointSequence::with_observed
+/// [`observation_time`]: TimePointSequence::observation_time
+/// [`with_observation_time`]: TimePointSequence::with_observation_time
 /// [`from_events`]: TimePointSequence::from_events
 /// [`insert`]: TimePointSequence::insert
 /// [`remove`]: TimePointSequence::remove
@@ -94,9 +95,10 @@ pub struct TimePointSequence<T> {
     /// The label: what the sequence is a record of, and its identity. Never
     /// absent, for the same reason a timeline always has one.
     label: String,
-    /// The instants the sequence was observed over. `events` always lies inside
-    /// it, except an event stamped `i64::MAX`, which no extent can cover.
-    observed: Extent,
+    /// The instants the sequence was observed over, `None` when no instant
+    /// was. `events` always lies inside it, except an event stamped
+    /// `i64::MAX`, which no observation time can cover.
+    observation_time: Option<ObservationTime>,
     /// The unit the values are in, `None` when the sequence does not say.
     unit: Option<Unit>,
 }
@@ -108,7 +110,7 @@ impl<T> TimePointSequence<T> {
         Self {
             events: Vec::new(),
             label: label.into(),
-            observed: Extent::nothing(),
+            observation_time: None,
             unit: None,
         }
     }
@@ -144,11 +146,11 @@ impl<T> TimePointSequence<T> {
         let mut sequence = Self {
             events,
             label: label.into(),
-            observed: Extent::nothing(),
+            observation_time: None,
             unit: None,
         };
         // Sorted, so the first event and the last one below `i64::MAX`, which
-        // adds nothing, bound the extent.
+        // adds nothing, bound the observation time.
         let first = sequence.events.first().map(TimePointEvent::timestamp);
         let last = sequence
             .events
@@ -163,19 +165,20 @@ impl<T> TimePointSequence<T> {
         sequence
     }
 
-    /// Wrap events already in time order, keeping `observed` as given.
+    /// Wrap events already in time order, keeping `observation_time` as
+    /// given.
     ///
-    /// Unlike `with_observed` it does not clip, because the edges of a timeline
-    /// sit on the exclusive end of its extent.
+    /// Unlike `with_observation_time` it does not clip, because the edges of a
+    /// timeline sit on the exclusive end of its observation time.
     pub(crate) const fn from_parts(
         label: String,
         events: Vec<TimePointEvent<T>>,
-        observed: Extent,
+        observation_time: Option<ObservationTime>,
     ) -> Self {
         Self {
             events,
             label,
-            observed,
+            observation_time,
             unit: None,
         }
     }

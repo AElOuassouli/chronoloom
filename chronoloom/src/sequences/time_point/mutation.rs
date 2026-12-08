@@ -2,6 +2,7 @@
 //! before it returns.
 
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
+use crate::sequences::observation_time::ObservationTime;
 
 use super::TimePointSequence;
 
@@ -59,9 +60,11 @@ impl<T> TimePointSequence<T> {
 
     /// An event is evidence that its instant was observed.
     pub(super) fn observe_instant(&mut self, timestamp: Timestamp) {
-        if timestamp < Timestamp::MAX && !self.observed.contains(timestamp) {
-            self.observed
-                .grow(&[TimeIntervalEvent::raw(timestamp, timestamp + 1)]);
+        if timestamp < Timestamp::MAX && !self.is_observed(timestamp) {
+            self.observation_time = ObservationTime::hull(
+                self.observation_time,
+                &[TimeIntervalEvent::raw(timestamp, timestamp + 1)],
+            );
         }
     }
 }

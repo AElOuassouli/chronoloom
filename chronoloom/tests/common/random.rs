@@ -1,10 +1,10 @@
 //! The generators of the harness, with no oracle: a seeded generator, random
-//! spans and extents, and the runner of properties over seeds. Test files that
+//! spans and observation times, and the runner of properties over seeds. Test files that
 //! need nothing else include this file alone, so no oracle sits unused in them.
 
 use std::panic::{self, AssertUnwindSafe};
 
-use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
 
 /// First instant generated inputs can use.
 pub const DOMAIN_START: i64 = 0;
@@ -132,13 +132,16 @@ pub fn bounds(timeline: &TimeIntervalSequence) -> Vec<(i64, i64)> {
     timeline.iter().map(TimeIntervalEvent::bounds).collect()
 }
 
-/// A random extent: everything one time in four, otherwise the one span
-/// holding up to three random spans inside the domain, or nothing when none
-/// is drawn.
-pub fn extent(random: &mut Random) -> Extent {
+/// A random observation time: everything one time in four, otherwise the one
+/// span holding up to three random spans inside the domain, or `None` when
+/// none is drawn.
+pub fn observation_time(random: &mut Random) -> Option<ObservationTime> {
     if random.chance(1, 4) {
-        Extent::everything()
+        Some(ObservationTime::everything())
     } else {
-        Extent::from_spans(spans(random, 3))
+        let drawn = spans(random, 3);
+        let start = drawn.iter().map(TimeIntervalEvent::start).min()?;
+        let end = drawn.iter().map(TimeIntervalEvent::end).max()?;
+        Some(ObservationTime::new(start, end).expect("a hull of spans is not empty"))
     }
 }

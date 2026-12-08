@@ -6,27 +6,30 @@
 mod between;
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/observed_over.rs"]
+mod observed_over;
 #[path = "common/update.rs"]
 mod update;
 
 use chronoloom::{
-    Condition, Events, Extent, Formula, Pattern, ProcessError, Processor, Recipe, StreamSystem,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
+    Condition, Events, Formula, ObservationTime, Pattern, ProcessError, Processor, Recipe,
+    StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use between::between_states;
 use update::Evaluate;
 
 use common::{
-    bounds, extent, for_each_seed, property_cases, span, Random, DOMAIN_END, DOMAIN_START,
+    bounds, for_each_seed, observation_time, property_cases, span, Random, DOMAIN_END, DOMAIN_START,
 };
+use observed_over::ObservedOver;
 
 /// First and one past the last instant the per-instant oracles look at: the
 /// domain, and a margin on each side where nothing ever happens.
 const CHECK: std::ops::Range<i64> = (DOMAIN_START - 20)..(DOMAIN_END + 20);
 
-fn window(start: i64, end: i64) -> Extent {
-    Extent::from_spans(vec![span(start, end)])
+fn window(start: i64, end: i64) -> ObservationTime {
+    ObservationTime::new(start, end).unwrap()
 }
 
 fn words(label: &str, events: &[(i64, &str)]) -> TimePointSequence<String> {
@@ -70,8 +73,11 @@ fn motion_spans(events: &[(i64, &'static str)]) -> Vec<(i64, i64)> {
     bounds(&timeline)
 }
 
-fn extent_bounds(extent: &Extent) -> Vec<(i64, i64)> {
-    extent.as_slice().iter().map(|span| span.bounds()).collect()
+fn observed_bounds(observation_time: Option<ObservationTime>) -> Vec<(i64, i64)> {
+    observation_time
+        .map(|observed| (observed.start(), observed.end()))
+        .into_iter()
+        .collect()
 }
 
 fn timeline(label: &str, spans: &[(i64, i64)]) -> TimeIntervalSequence {
@@ -230,7 +236,7 @@ fn between_spans_from_a_start_to_the_next_end() {
 
     assert_eq!(bounds(&active), [(10, 25), (40, 50)]);
     // Observed from the first point to the last, as the points are.
-    assert_eq!(active.observed(), &window(10, 51));
+    assert_eq!(active.observation_time(), Some(window(10, 51)));
     assert_eq!(
         active.label(),
         "between(motion = \"start\", motion = \"end\")"
@@ -291,19 +297,19 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
 }
 
 #[test]
-fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
+fn an_open_span_stops_at_the_end_of_its_run_of_the_observation_time() {
     let open = [(4, "start")];
 
     // Grown from the one point: known at the start only.
     let grown = system_with(words("motion", &open));
     let active = motion_between().evaluate_over(&grown).unwrap();
     assert_eq!(bounds(&active), [(4, 5)]);
-    assert_eq!(extent_bounds(active.observed()), [(4, 5)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(4, 5)]);
 
-    let bounded = system_with(words("motion", &open).with_observed(window(0, 30)));
+    let bounded = system_with(words("motion", &open).with_observation_time(window(0, 30)));
     let active = motion_between().evaluate_over(&bounded).unwrap();
     assert_eq!(bounds(&active), [(4, 30)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 30)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, 30)]);
     assert!(!active.contains(30) && !active.is_observed(30));
 }
 
@@ -318,11 +324,12 @@ fn a_start_with_no_end_is_an_open_span() {
     let mut started = TimeIntervalSequence::new("motion");
     started.start_at(4).unwrap();
     assert!(active.covers_same(&started));
-    assert_eq!(active.observed(), started.observed());
+    assert_eq!(active.observation_time(), started.observation_time());
 
-    // Over a bounded extent, known up to its end and unknown after.
+    // Over a bounded observation time, known up to its end and unknown after.
     let bounded = system_with(
-        words("motion", &[(1, "start"), (2, "end"), (4, "start")]).with_observed(window(0, 30)),
+        words("motion", &[(1, "start"), (2, "end"), (4, "start")])
+            .with_observation_time(window(0, 30)),
     );
     let mut active = motion_between().evaluate_over(&bounded).unwrap();
     assert_eq!(bounds(&active), [(1, 2), (4, 30)]);
@@ -336,48 +343,49 @@ fn a_start_with_no_end_is_an_open_span() {
             "motion",
             &[(1, "start"), (2, "end"), (4, "start"), (40, "end")],
         )
-        .with_observed(window(0, 41)),
+        .with_observation_time(window(0, 41)),
     );
     let expected = motion_between().evaluate_over(&ended).unwrap();
     assert!(active.covers_same(&expected));
-    assert_eq!(extent_bounds(active.observed()), [(0, 40)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, 40)]);
 }
 
 #[test]
-fn a_span_left_open_is_known_to_the_end_of_the_extent_as_a_start_is() {
+fn a_span_left_open_is_known_to_the_end_of_the_observation_time_as_a_start_is() {
     let seen = window(0, 60);
-    let earlier = system_with(words("motion", &[(10, "start")]).with_observed(seen.clone()));
+    let earlier = system_with(words("motion", &[(10, "start")]).with_observation_time(seen));
     let active = motion_between().evaluate_over(&earlier).unwrap();
     assert_eq!(bounds(&active), [(10, 60)]);
     assert_eq!(active.open_start(), Some(10));
-    assert_eq!(active.observed(), &seen);
+    assert_eq!(active.observation_time(), Some(seen));
 
-    // As a start on a timeline over the same extent.
-    let mut started = TimeIntervalSequence::new("motion").with_observed(seen.clone());
+    // As a start on a timeline over the same observation time.
+    let mut started = TimeIntervalSequence::new("motion").with_observation_time(seen);
     started.start_at(10).unwrap();
     assert!(active.covers_same(&started));
-    assert_eq!(active.observed(), started.observed());
+    assert_eq!(active.observation_time(), started.observation_time());
     assert_eq!(active.open_start(), started.open_start());
 
     // A later start finds the span still open, so it is read as the timeline
     // would refuse it: the span stays open since 10.
     let restarted =
-        system_with(words("motion", &[(10, "start"), (35, "start")]).with_observed(seen.clone()));
+        system_with(words("motion", &[(10, "start"), (35, "start")]).with_observation_time(seen));
     let active = motion_between().evaluate_over(&restarted).unwrap();
     assert_eq!(bounds(&active), [(10, 60)]);
     assert_eq!(active.open_start(), Some(10));
 
     // Closed, then opened again: the last span is open.
     let last = system_with(
-        words("motion", &[(10, "start"), (35, "end"), (40, "start")]).with_observed(seen),
+        words("motion", &[(10, "start"), (35, "end"), (40, "start")]).with_observation_time(seen),
     );
     let active = motion_between().evaluate_over(&last).unwrap();
     assert_eq!(bounds(&active), [(10, 35), (40, 60)]);
     assert_eq!(active.open_start(), Some(40));
 
     // An end at the instant of the start lasts one tick, closed.
-    let tick =
-        system_with(words("motion", &[(7, "start"), (7, "end")]).with_observed(window(0, 8)));
+    let tick = system_with(
+        words("motion", &[(7, "start"), (7, "end")]).with_observation_time(window(0, 8)),
+    );
     let active = motion_between().evaluate_over(&tick).unwrap();
     assert_eq!(bounds(&active), [(7, 8)]);
     assert!(!active.is_open());
@@ -387,7 +395,7 @@ fn a_span_left_open_is_known_to_the_end_of_the_extent_as_a_start_is() {
 fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
     let observed = window(0, 100);
     let open_at = |label: &str, at: i64| {
-        let mut timeline = TimeIntervalSequence::new(label).with_observed(observed.clone());
+        let mut timeline = TimeIntervalSequence::new(label).with_observation_time(observed);
         timeline.start_at(at).unwrap();
         timeline
     };
@@ -396,7 +404,8 @@ fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
     system.insert_stream(open_at("b", 30)).unwrap();
     system
         .insert_stream(
-            TimeIntervalSequence::from_spans("closed", vec![span(0, 100)]).with_observed(observed),
+            TimeIntervalSequence::from_spans("closed", vec![span(0, 100)])
+                .with_observation_time(observed),
         )
         .unwrap();
     let open_start = |formula: Formula| formula.evaluate_over(&system).unwrap().open_start();
@@ -414,7 +423,7 @@ fn formulas_over_open_timelines_are_open_where_they_are_ongoing() {
         open_start(Formula::state("a").or(Formula::state("closed"))),
         Some(0)
     );
-    // Ended by what is not ongoing: a closed input unknown after its extent,
+    // Ended by what is not ongoing: a closed input unknown after its observation time,
     // a complement, a shift.
     assert_eq!(
         open_start(Formula::state("a").and(Formula::state("closed"))),
@@ -434,9 +443,10 @@ fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
     // `b` records `[50, 60)` after the instant `a` was opened, apart from it:
     // an end of the `Or` at 30 would cut it off, so the `Or` is closed
     // although `a` is still ongoing.
-    let mut a = TimeIntervalSequence::new("a").with_observed(window(0, 100));
+    let mut a = TimeIntervalSequence::new("a").with_observation_time(window(0, 100));
     a.start_at(20).unwrap();
-    let b = TimeIntervalSequence::from_spans("b", vec![span(50, 60)]).with_observed(window(0, 200));
+    let b = TimeIntervalSequence::from_spans("b", vec![span(50, 60)])
+        .with_observation_time(window(0, 200));
     let mut system = StreamSystem::batch();
     system.insert_stream(a).unwrap();
     system.insert_stream(b).unwrap();
@@ -453,9 +463,9 @@ fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
 fn openness_depends_on_how_the_formula_is_written() {
     // `a` open since 93 with closed spans apart from it, `b` open since 10.
     let mut a = TimeIntervalSequence::from_spans("a", vec![span(62, 63), span(72, 82)])
-        .with_observed(window(0, 100));
+        .with_observation_time(window(0, 100));
     a.start_at(93).unwrap();
-    let mut b = TimeIntervalSequence::new("b").with_observed(window(0, 100));
+    let mut b = TimeIntervalSequence::new("b").with_observation_time(window(0, 100));
     b.start_at(10).unwrap();
     let mut system = StreamSystem::batch();
     system.insert_stream(a).unwrap();
@@ -471,10 +481,10 @@ fn openness_depends_on_how_the_formula_is_written() {
         Formula::state("b"),
     ]));
 
-    // The same spans and extent, three times.
+    // The same spans and observation time, three times.
     for result in [&nested, &grouped] {
         assert!(result.covers_same(&flat));
-        assert_eq!(result.observed(), flat.observed());
+        assert_eq!(result.observation_time(), flat.observation_time());
     }
     // But `a ∨ b` is closed by the spans of `a` apart from its open block,
     // while the outer `Or` of `a ∨ (a ∨ b)` is open since `a` is.
@@ -483,14 +493,14 @@ fn openness_depends_on_how_the_formula_is_written() {
     assert_eq!(nested.open_start(), Some(10));
     assert_ne!(nested, flat);
 
-    // The normal form keeps spans and extent, not openness.
+    // The normal form keeps spans and observation time, not openness.
     let normal = evaluate(
         Formula::state("a")
             .or(Formula::Or(vec![Formula::state("a"), Formula::state("b")]))
             .conjunctive_normal_form(),
     );
     assert!(normal.covers_same(&nested));
-    assert_eq!(normal.observed(), nested.observed());
+    assert_eq!(normal.observation_time(), nested.observation_time());
 }
 
 #[test]
@@ -498,21 +508,23 @@ fn between_two_members_is_observed_where_both_are() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            words("door", &[(5, "open"), (10, "open"), (60, "open")]).with_observed(window(0, 100)),
+            words("door", &[(5, "open"), (10, "open"), (60, "open")])
+                .with_observation_time(window(0, 100)),
         )
         .unwrap();
     system
         .insert_stream(
-            words("light", &[(5, "off"), (30, "off"), (70, "off")]).with_observed(window(0, 50)),
+            words("light", &[(5, "off"), (30, "off"), (70, "off")])
+                .with_observation_time(window(0, 50)),
         )
         .unwrap();
     let formula = Formula::between(word("door", "open"), word("light", "off"));
     let active = formula.evaluate_over(&system).unwrap();
 
     // At 5 the start comes before the end, so the span lasts one tick; then
-    // 10 opens another until 30. The points past 50 are outside the extent.
+    // 10 opens another until 30. The points past 50 are outside the observation time.
     assert_eq!(bounds(&active), [(5, 6), (10, 30)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 50)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, 50)]);
 }
 
 // While
@@ -527,7 +539,9 @@ fn while_holds_the_last_sample() {
         .collect();
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(numbers("count", &events).with_observed(Extent::everything()))
+        .insert_stream(
+            numbers("count", &events).with_observation_time(ObservationTime::everything()),
+        )
         .unwrap();
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
     let active = crowded.evaluate_over(&system).unwrap();
@@ -536,21 +550,21 @@ fn while_holds_the_last_sample() {
     assert_eq!(active.label(), "while(count > 5)");
     // Unknown before the first sample, known from it on.
     assert!(!active.is_observed(-1) && active.is_observed(0));
-    assert_eq!(extent_bounds(active.observed()), [(0, i64::MAX)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, i64::MAX)]);
 }
 
 #[test]
-fn while_holds_the_last_sample_to_the_end_of_the_extent() {
+fn while_holds_the_last_sample_to_the_end_of_the_observation_time() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(numbers("count", &[(10, 2), (20, 9)]).with_observed(window(0, 100)))
+        .insert_stream(numbers("count", &[(10, 2), (20, 9)]).with_observation_time(window(0, 100)))
         .unwrap();
     let active = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)))
         .evaluate_over(&system)
         .unwrap();
 
     assert_eq!(bounds(&active), [(20, 100)]);
-    assert_eq!(extent_bounds(active.observed()), [(10, 100)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(10, 100)]);
 }
 
 #[test]
@@ -559,7 +573,7 @@ fn while_takes_the_last_recorded_of_the_samples_sharing_an_instant() {
     let spans_of = |events: &[(i64, i64)]| {
         let mut system = StreamSystem::batch();
         system
-            .insert_stream(numbers("count", events).with_observed(window(0, 40)))
+            .insert_stream(numbers("count", events).with_observation_time(window(0, 40)))
             .unwrap();
         bounds(&crowded.evaluate_over(&system).unwrap())
     };
@@ -573,7 +587,8 @@ fn while_within_reads_a_range() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            numbers("level", &[(0, 4), (10, 5), (20, 9), (30, 10)]).with_observed(window(0, 50)),
+            numbers("level", &[(0, 4), (10, 5), (20, 9), (30, 10)])
+                .with_observation_time(window(0, 50)),
         )
         .unwrap();
     let active = Formula::while_matching(Pattern::new(
@@ -600,14 +615,14 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
                 "door",
                 &[(5, "open"), (9, "open"), (9, "open"), (12, "close")],
             )
-            .with_observed(window(0, 20)),
+            .with_observation_time(window(0, 20)),
         )
         .unwrap();
     let opened = Formula::occurs(word("door", "open"));
     let active = opened.evaluate_over(&system).unwrap();
 
     assert_eq!(bounds(&active), [(5, 6), (9, 10)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 20)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, 20)]);
     assert!(active.is_observed(7) && !active.contains(7));
 
     // Holding an event for three ticks is a shift of the upper bound.
@@ -620,10 +635,10 @@ fn occurs_is_active_on_the_instant_of_each_matching_point() {
 fn two_states() -> StreamSystem {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(timeline("a", &[(0, 10), (20, 30)]).with_observed(window(0, 40)))
+        .insert_stream(timeline("a", &[(0, 10), (20, 30)]).with_observation_time(window(0, 40)))
         .unwrap();
     system
-        .insert_stream(timeline("b", &[(5, 25)]).with_observed(window(0, 50)))
+        .insert_stream(timeline("b", &[(5, 25)]).with_observation_time(window(0, 50)))
         .unwrap();
     system
 }
@@ -636,7 +651,11 @@ fn the_algebra_nodes_are_the_operations_of_the_sequences() {
     let same = |formula: Formula, expected: &TimeIntervalSequence| {
         let evaluated = formula.evaluate_over(&system).unwrap();
         assert!(evaluated.covers_same(expected), "{formula}");
-        assert_eq!(evaluated.observed(), expected.observed(), "{formula}");
+        assert_eq!(
+            evaluated.observation_time(),
+            expected.observation_time(),
+            "{formula}"
+        );
         assert_eq!(evaluated.label(), formula.to_string());
     };
     let (fa, fb) = (Formula::state("a"), Formula::state("b"));
@@ -657,11 +676,17 @@ fn an_empty_and_is_everywhere_and_an_empty_or_nowhere() {
     let system = StreamSystem::batch();
     let everywhere = Formula::And(vec![]).evaluate_over(&system).unwrap();
     assert_eq!(bounds(&everywhere), [(i64::MIN, i64::MAX)]);
-    assert_eq!(everywhere.observed(), &Extent::everything());
+    assert_eq!(
+        everywhere.observation_time(),
+        Some(ObservationTime::everything())
+    );
 
     let nowhere = Formula::Or(vec![]).evaluate_over(&system).unwrap();
     assert!(nowhere.is_empty());
-    assert_eq!(nowhere.observed(), &Extent::everything());
+    assert_eq!(
+        nowhere.observation_time(),
+        Some(ObservationTime::everything())
+    );
 }
 
 // Errors
@@ -721,9 +746,10 @@ fn evaluation_names_what_went_wrong() {
 
 #[test]
 fn a_shift_keeps_the_end_of_time_and_saturates_other_bounds() {
-    // Over an extent to the end of time an open span reaches it; shifting it
+    // Over an observation time to the end of time an open span reaches it; shifting it
     // must neither fail nor move that end.
-    let system = system_with(words("motion", &[(10, "start")]).with_observed(window(0, i64::MAX)));
+    let system =
+        system_with(words("motion", &[(10, "start")]).with_observation_time(window(0, i64::MAX)));
     let widened = motion_between()
         .shift(-2, 5)
         .evaluate_over(&system)
@@ -770,7 +796,7 @@ fn nested_algebra_over_between_while_and_shift_matches_the_sequence_algebra() {
         .complement();
     let evaluated = evaluate(&formula);
     assert!(evaluated.covers_same(&expected), "{formula}");
-    assert_eq!(evaluated.observed(), expected.observed());
+    assert_eq!(evaluated.observation_time(), expected.observation_time());
 }
 
 #[test]
@@ -816,7 +842,7 @@ fn a_recipe_evaluates_like_its_formula_and_keeps_the_label() {
         .unwrap();
     let timeline = through.as_time_interval().expect("a timeline");
     assert!(timeline.covers_same(&direct));
-    assert_eq!(timeline.observed(), direct.observed());
+    assert_eq!(timeline.observation_time(), direct.observation_time());
     assert_eq!(timeline.label(), formula.to_string());
 
     assert_eq!(
@@ -853,7 +879,8 @@ fn matching_keeps_the_points_and_their_values() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
-            words("door", &[(5, "open"), (7, "close"), (9, "open")]).with_observed(window(0, 20)),
+            words("door", &[(5, "open"), (7, "close"), (9, "open")])
+                .with_observation_time(window(0, 20)),
         )
         .unwrap();
     let matched = Events::Matching(word("door", "open"))
@@ -867,7 +894,7 @@ fn matching_keeps_the_points_and_their_values() {
         .collect();
     assert_eq!(listed, [(5, "open"), (9, "open")]);
     assert_eq!(points.label(), "matching(door = \"open\")");
-    assert_eq!(points.observed(), &window(0, 20));
+    assert_eq!(points.observation_time(), Some(window(0, 20)));
 
     assert!(matches!(
         Events::Matching(Pattern::new("door", Condition::Equals(1_i64))).evaluate_over(&system),
@@ -905,7 +932,7 @@ fn matching_and_between_report_what_cannot_be_read() {
 }
 
 #[test]
-fn changes_drop_the_repeats_and_keep_the_first_point_of_the_extent() {
+fn changes_drop_the_repeats_and_keep_the_first_point_of_the_observation_time() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(
@@ -920,7 +947,7 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_the_extent() {
                     (32, "open"),
                 ],
             )
-            .with_observed(window(7, 40)),
+            .with_observation_time(window(7, 40)),
         )
         .unwrap();
     let changes = Events::changes("door").evaluate_over(&system).unwrap();
@@ -930,13 +957,13 @@ fn changes_drop_the_repeats_and_keep_the_first_point_of_the_extent() {
         .iter()
         .map(|event| (event.timestamp(), event.value().as_str()))
         .collect();
-    // 7 is the first point of the extent, so it is kept although it repeats
-    // the point at 5 dropped outside the extent.
+    // 7 is the first point of the observation time, so it is kept although it repeats
+    // the point at 5 dropped outside the observation time.
     assert_eq!(listed, [(7, "open"), (9, "close"), (32, "open")]);
     assert_eq!(points.label(), "changes(door)");
     assert_eq!(
-        points.observed(),
-        system.points::<String>("door").unwrap().observed()
+        points.observation_time(),
+        system.points::<String>("door").unwrap().observation_time()
     );
 }
 
@@ -1011,7 +1038,7 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
         let once = derived.points::<i64>("changes").unwrap();
         let twice = derived.points::<i64>("again").unwrap();
         assert!(once.iter().eq(twice.iter()), "applying it twice");
-        assert_eq!(once.observed(), twice.observed());
+        assert_eq!(once.observation_time(), twice.observation_time());
 
         // No two consecutive samples are equal unless an unobserved instant
         // lies between them.
@@ -1033,7 +1060,7 @@ fn changes_are_idempotent_and_leave_while_unchanged() {
             .evaluate_over(&together)
             .unwrap();
         assert!(original.covers_same(&reduced));
-        assert_eq!(original.observed(), reduced.observed());
+        assert_eq!(original.observation_time(), reduced.observation_time());
     });
 }
 
@@ -1104,7 +1131,7 @@ fn a_failing_output_leaves_the_system_untouched() {
 
 // Per-instant oracles
 
-/// A random point sequence of small numbers, observed over a random extent.
+/// A random point sequence of small numbers, observed over a random observation time.
 fn random_numbers(random: &mut Random) -> TimePointSequence<i64> {
     let drawn = random.below(13);
     let events = (0..drawn)
@@ -1115,7 +1142,7 @@ fn random_numbers(random: &mut Random) -> TimePointSequence<i64> {
             )
         })
         .collect();
-    TimePointSequence::from_events("p", events).with_observed(extent(random))
+    TimePointSequence::from_events("p", events).with_observed_over(observation_time(random))
 }
 
 /// A random condition on the small numbers, with its meaning as a closure.
@@ -1182,7 +1209,7 @@ fn hold_is_active_for_a_duration_from_each_matching_point() {
     system
         .insert_stream(
             words("p", &[(0, "a"), (2, "a"), (3, "b"), (10, "a"), (20, "a")])
-                .with_observed(Extent::everything()),
+                .with_observation_time(ObservationTime::everything()),
         )
         .unwrap();
     let pattern = word("p", "a");
@@ -1277,7 +1304,7 @@ fn while_matches_its_definition_at_every_instant() {
         for instant in CHECK {
             let expected = if points.is_observed(instant) {
                 let from = observed_start(instant, &|t| points.is_observed(t));
-                // The last sample at or before the instant, in the extent.
+                // The last sample at or before the instant, in the observation time.
                 points
                     .iter()
                     .rfind(|event| (from..=instant).contains(&event.timestamp()))
@@ -1306,7 +1333,7 @@ fn while_within_matches_its_definition_at_every_instant() {
         for instant in CHECK {
             let expected = if points.is_observed(instant) {
                 let from = observed_start(instant, &|t| points.is_observed(t));
-                // The last sample at or before the instant, in the extent, holds
+                // The last sample at or before the instant, in the observation time, holds
                 // for `timeout` ticks; then inactive until a later sample, and
                 // unknown when none comes.
                 let later = points.iter().any(|event| {
@@ -1367,15 +1394,17 @@ fn while_within_equals_while_matching_when_no_gap_outlasts_the_timeout() {
 fn while_within_is_inactive_after_a_timeout_and_unknown_after_the_last() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(numbers("count", &[(10, 9), (50, 1), (60, 9)]).with_observed(window(0, 100)))
+        .insert_stream(
+            numbers("count", &[(10, 9), (50, 1), (60, 9)]).with_observation_time(window(0, 100)),
+        )
         .unwrap();
     let crowded = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 15);
     let active = crowded.evaluate_over(&system).unwrap();
 
     assert_eq!(bounds(&active), [(10, 25), (60, 75)]);
     // Inactive from a timeout to the next sample, and unknown from the last
-    // timeout to the end of the extent.
-    assert_eq!(extent_bounds(active.observed()), [(10, 75)]);
+    // timeout to the end of the observation time.
+    assert_eq!(observed_bounds(active.observation_time()), [(10, 75)]);
     assert!(active.is_observed(30) && !active.contains(30));
     assert!(!active.is_observed(90));
     assert_eq!(active.label(), "while(count > 5, within 15)");
@@ -1419,20 +1448,21 @@ fn not_of_a_state_started_on_a_new_timeline_is_unknown_after_the_start() {
 #[test]
 fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
     for_each_seed(property_cases(), |random, _| {
-        // A bounded extent, the case where the two could part.
-        let extent = extent(random);
-        if extent == Extent::everything() {
+        // A bounded observation time, the case where the two could part.
+        let Some(observed_over) =
+            observation_time(random).filter(|drawn| *drawn != ObservationTime::everything())
+        else {
             return;
-        }
+        };
         // Starts and ends taking turns at observed instants, in time order,
         // the last start sometimes left open.
         let inputs: Vec<(i64, &str)> = (DOMAIN_START..DOMAIN_END)
-            .filter(|&instant| extent.contains(instant) && random.chance(1, 6))
+            .filter(|&instant| observed_over.contains(instant) && random.chance(1, 6))
             .enumerate()
             .map(|(index, instant)| (instant, if index % 2 == 0 { "start" } else { "end" }))
             .collect();
 
-        // The timeline fed by them, then observed over the extent.
+        // The timeline fed by them, then observed over the observation time.
         let mut fed = TimeIntervalSequence::new("fed");
         for &(instant, word) in &inputs {
             if word == "start" {
@@ -1441,13 +1471,19 @@ fn state_over_a_timeline_fed_by_starts_and_ends_is_between_over_its_points() {
                 fed.end_at(instant).unwrap();
             }
         }
-        let mut system = system_with(words("motion", &inputs).with_observed(extent.clone()));
-        system.insert_stream(fed.with_observed(extent)).unwrap();
+        let mut system = system_with(words("motion", &inputs).with_observation_time(observed_over));
+        system
+            .insert_stream(fed.with_observation_time(observed_over))
+            .unwrap();
 
         let state = Formula::state("fed").evaluate_over(&system).unwrap();
         let between = motion_between().evaluate_over(&system).unwrap();
         assert_eq!(bounds(&state), bounds(&between), "{inputs:?}");
-        assert_eq!(state.observed(), between.observed(), "{inputs:?}");
+        assert_eq!(
+            state.observation_time(),
+            between.observation_time(),
+            "{inputs:?}"
+        );
         assert_eq!(state.open_start(), between.open_start(), "{inputs:?}");
     });
 }
@@ -1484,11 +1520,11 @@ fn between_matches_its_definition_at_every_instant() {
         }
 
         // Open exactly when a span is open after every point, its last span
-        // ending where the extent does.
+        // ending where the observation time does.
         assert_eq!(active.open_start().is_some(), oracle.ongoing.is_some());
         if oracle.ongoing.is_some() {
             let observed_end = active
-                .observed()
+                .observation_time()
                 .as_slice()
                 .last()
                 .map(|observed| observed.end());

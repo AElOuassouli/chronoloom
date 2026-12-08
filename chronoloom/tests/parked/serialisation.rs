@@ -8,6 +8,8 @@
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/observed_over.rs"]
+mod observed_over;
 #[path = "common/time_order.rs"]
 mod time_order;
 #[cfg(feature = "json-schema")]
@@ -19,12 +21,13 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update};
 use chronoloom::{
-    Condition, Events, Extent, Formula, Input, IntervalError, DType, Pattern, Processor, Sequence,
+    Condition, Events, ObservationTime, Formula, Input, IntervalError, DType, Pattern, Processor, Sequence,
     TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
+use observed_over::ObservedOver;
 use common::{
-    bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, observation_time, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
 };
 use time_order::spans_in_time_order;
 
@@ -56,7 +59,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
     system
         .insert_stream(
             "count",
-            TimePointSequence::from_events("count", count.collect()).with_observed(extent(random)),
+            TimePointSequence::from_events("count", count.collect()).with_observed_over(observation_time(random)),
         )
         .unwrap();
     let temperature = (0..random.below(5))
@@ -85,7 +88,7 @@ fn full_system(random: &mut Random) -> StreamSystem {
     system
         .insert_stream(
             "up",
-            TimeIntervalSequence::from_spans("up", spans(random, 5)).with_observed(extent(random)),
+            TimeIntervalSequence::from_spans("up", spans(random, 5)).with_observed_over(observation_time(random)),
         )
         .unwrap();
     system
@@ -563,7 +566,7 @@ fn world(random: &mut Random) -> StreamSystem {
         system
             .insert_stream(
                 id,
-                TimePointSequence::from_events(id, events).with_observed(extent(random)),
+                TimePointSequence::from_events(id, events).with_observed_over(observation_time(random)),
             )
             .unwrap();
     }
@@ -572,7 +575,7 @@ fn world(random: &mut Random) -> StreamSystem {
             .insert_stream(
                 id,
                 TimeIntervalSequence::from_spans(id, spans(random, 4))
-                    .with_observed(extent(random)),
+                    .with_observed_over(observation_time(random)),
             )
             .unwrap();
     }

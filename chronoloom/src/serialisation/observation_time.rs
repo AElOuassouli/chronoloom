@@ -1,45 +1,22 @@
-//! Extents, spans and the events that carry a value.
+//! Observation times and the events that carry a value.
 
 use serde::{de, ser::SerializeStruct, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::Extent;
+use crate::sequences::ObservationTime;
 
-/// Spans as a list of `[start, end]` pairs, for `#[serde(with = ..)]`.
-///
-/// Reading refuses a pair with `start >= end` and leaves the order and the
-/// overlaps to the caller, which normalizes.
-mod spans {
-    use super::{de, Deserialize, Deserializer, Serializer, TimeIntervalEvent, Timestamp};
-
-    pub(crate) fn serialize<S: Serializer>(
-        spans: &[TimeIntervalEvent<()>],
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(spans.iter().map(TimeIntervalEvent::bounds))
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Vec<TimeIntervalEvent<()>>, D::Error> {
-        Vec::<(Timestamp, Timestamp)>::deserialize(deserializer)?
-            .into_iter()
-            .map(|(start, end)| TimeIntervalEvent::span(start, end).map_err(de::Error::custom))
-            .collect()
-    }
-}
-
-impl Serialize for Extent {
+impl Serialize for ObservationTime {
+    /// Writes the pair `[start, end]`.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        spans::serialize(self.as_slice(), serializer)
+        (self.start(), self.end()).serialize(serializer)
     }
 }
 
-impl<'de> Deserialize<'de> for Extent {
-    /// Takes the smallest span holding every pair, as [`Extent::from_spans`]
-    /// does: two disjoint pairs give their hull.
+impl<'de> Deserialize<'de> for ObservationTime {
+    /// Reads the pair `[start, end]`, refusing `start >= end`.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        spans::deserialize(deserializer).map(Self::from_spans)
+        let (start, end) = <(Timestamp, Timestamp)>::deserialize(deserializer)?;
+        Self::new(start, end).map_err(de::Error::custom)
     }
 }
 

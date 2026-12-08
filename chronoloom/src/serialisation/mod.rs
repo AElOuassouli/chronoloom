@@ -6,7 +6,7 @@
 //! tests and the examples use. Four types are documents on their own and
 //! start with a format version, `{ "format": 3, .. }`: [`TimePointSequence`],
 //! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and
-//! [`Processor`]. Everything nested inside them (extents, events,
+//! [`Processor`]. Everything nested inside them (observation times, events,
 //! formulas) carries no version of its own, so the version belongs to the
 //! document and a nested value is the same in every document.
 //!
@@ -51,7 +51,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":3,"label":"up","observed":[[0,10]],"spans":[[0,10]]}"#
+//!     r#"{"format":3,"label":"up","observation_time":[0,10],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -62,14 +62,14 @@
 //! it was written. Loading goes through the same constructors and checks as
 //! building the value in code:
 //!
-//! - A span with `start >= end` is refused. Spans and extents that are
-//!   unsorted, overlapping or touching are normalized, as
+//! - A span or an observation time with `start >= end` is refused. Spans
+//!   that are unsorted, overlapping or touching are normalized, as
 //!   [`TimeIntervalSequence::from_spans`] does.
 //! - Point events are sorted by timestamp, events at one instant keeping the
 //!   order they were stored in.
-//! - Data lies inside the extent it was observed over, and a document that
-//!   places a span or an event outside it is refused, bar one documented
-//!   exception: a point stamped `i64::MAX` (see [`Extent`]).
+//! - Data lies inside the observation time of its sequence, and a document
+//!   that places a span or an event outside it is refused, bar one documented
+//!   exception: a point stamped `i64::MAX` (see [`ObservationTime`]).
 //! - A processor passes [`Processor::check`], no label appears twice in a
 //!   system, and no stream twice among the inputs a processor declares. A `While` timeout is
 //!   positive.
@@ -127,11 +127,11 @@
 //!
 //! # Shapes
 //!
-//! - An [`Extent`] and the spans of a timeline are lists of `[start, end]`
-//!   pairs. An extent is one pair or none, and a list of several pairs loads
-//!   as the smallest span holding them all. The open last span of a timeline is written with the end `null`,
-//!   from the instant it was (re-)opened, and read back as open, as a start
-//!   reads it: covering the extent past that instant; the closed spans are cut there, and a closed
+//! - An [`ObservationTime`] is one `[start, end]` pair, and the spans of a
+//!   timeline are a list of them. The open last span of a timeline is written
+//!   with the end `null`, from the instant it was (re-)opened, and read back as
+//!   open, as a start reads it: covering the observation time past that
+//!   instant; the closed spans are cut there, and a closed
 //!   span holding that instant is recorded across it, kept when the open span
 //!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
 //!   which is a closed span to the end of time. Names are lower case with
@@ -139,9 +139,14 @@
 //!   object when it does: `"any"`, `{"equals": 5}`.
 //! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
 //!   `"milliseconds"` (the key is left out when it has none, and a document
-//!   without it loads with none), its `observed` extent (a document without
-//!   it loads with the extent its data grows, as built in code), and its
-//!   `events` or `spans`.
+//!   without it loads with none), its `observation_time` (left out when the
+//!   sequence was observed over no instant; a document without it loads with
+//!   the observation time its data grows, as built in code), and its `events`
+//!   or `spans`. A `null` observation time is read by document kind: in a
+//!   timeline document it means observed over no instant, which is how a timeline observed over no instant that
+//!   holds an open span is written, so a closed span beside it is refused; in a
+//!   point document it reads as a missing key, and the observation time grows
+//!   from the events.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
 //!   `streams` in label order: `{ "format": 3, "mode", "streams" }`. A stream
@@ -203,7 +208,7 @@
 //!
 //! A format 1 or 2 document is refused, as any number this version does not know.
 //!
-//! [`Extent`]: crate::Extent
+//! [`ObservationTime`]: crate::ObservationTime
 //! [`DType`]: crate::DType
 //! [`DType::Bool`]: crate::DType::Bool
 //! [`DType::Integer`]: crate::DType::Integer
@@ -224,7 +229,7 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::primitives::Timestamp;
 
-mod extent;
+mod observation_time;
 mod point_values;
 mod processor;
 #[cfg(feature = "json-schema")]

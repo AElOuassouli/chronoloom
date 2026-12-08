@@ -1,5 +1,5 @@
 //! `While`: each sample holds until the next one, or until its timeout, within
-//! the extent.
+//! the observation time.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::Sequence;
-use crate::sequences::{Extent, TimeIntervalSequence};
+use crate::sequences::{ObservationTime, TimeIntervalSequence};
 
 use super::reading::read;
 
@@ -29,14 +29,14 @@ impl While {
         let marks = read(&self.pattern, inputs)?;
         let mut spans = Vec::new();
         let mut known = Vec::new();
-        let Some(observed) = marks.observed.span() else {
+        let Some(observed) = marks.observation_time else {
             return Ok(TimeIntervalSequence::from_parts(
                 format!("while({})", self.pattern),
                 Vec::new(),
-                Extent::nothing(),
+                None,
             ));
         };
-        let (observed_start, observed_end) = observed.bounds();
+        let (observed_start, observed_end) = (observed.start(), observed.end());
 
         let first = marks
             .points
@@ -44,7 +44,7 @@ impl While {
         let last = marks.points.partition_point(|point| point.0 < observed_end);
         let samples = &marks.points[first..last];
 
-        // Before the first sample of the extent nothing is known.
+        // Before the first sample of the observation time nothing is known.
         let mut index = 0;
         while index < samples.len() {
             // Of the points sharing an instant, the last recorded is the sample.
@@ -74,7 +74,7 @@ impl While {
             normalize(spans),
             // One span from the first sample to the last one's end: between a
             // timeout and the next sample the state reads inactive.
-            Extent::from_spans(known),
+            ObservationTime::hull(None, &known),
         ))
     }
 }

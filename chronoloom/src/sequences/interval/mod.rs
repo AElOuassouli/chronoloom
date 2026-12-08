@@ -1,7 +1,7 @@
 //! A normalized timeline of the spans during which one state was active.
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use self::normalization::{normalize, span_ticks, OVERFLOW};
@@ -32,7 +32,8 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// Normalization means a sequence records *which instants are covered*, not
 /// which spans were inserted. Two timelines of the same state are equal exactly
-/// when they cover the same instants over the same extent, and are open from
+/// when they cover the same instants over the same observation time, and are
+/// open from
 /// the same instant or both closed, however they were built ([`covers_same`]
 /// asks about the coverage alone), and [`len`]
 /// counts the spans that remain after merging rather than the number inserted.
@@ -62,17 +63,18 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// [`TimeIntervalEvent`] always has both bounds, and one that ends at
 /// [`Timestamp::MAX`] is an ordinary span covered until the end of time.
 ///
-/// The open span is known only where the timeline was [`observed`]: it covers
-/// the extent from the instant it was opened on, and the instants after the
-/// extent's end are unknown. A start grows the extent to its own instant
-/// only, so the open span is known there alone until the extent is widened
-/// with [`with_observed`], which extends the open span to the new end. Its
-/// stored part ends where the extent does; narrowing the extent with
-/// [`observe`] or [`slice`] cuts it, and it stays open. [`end_at`] closes it at
-/// the instant given, even one past the extent, which grows the extent to that
-/// end: starting at `s` then ending at `e` covers what inserting `[s, e)`
-/// covers, with the same extent when the start left nothing unknown.
-/// [`active_duration`] counts the open span up to the extent's end.
+/// The open span is known only over the timeline's [`observation_time`],
+/// `T_obs = [t_start, t_end)`: it covers `T_obs` from the instant it was
+/// opened on, and the instants from `t_end` on are unknown. A start grows
+/// `T_obs` to its own instant only, so the open span is known there alone
+/// until `t_end` is moved later with [`with_observation_time`], which extends
+/// the open span to the new end. Its stored part ends at `t_end`; narrowing
+/// the observation time with [`observe`] or [`slice`] cuts it, and it stays
+/// open. [`end_at`] closes it at the instant given, even one past `t_end`,
+/// which grows `T_obs` to that end: starting at `s` then ending at `e` covers
+/// what inserting `[s, e)` covers, with the same observation time when the
+/// start left nothing unknown. [`active_duration`] counts the open span up to
+/// `t_end`.
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
@@ -85,7 +87,8 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// The set operations carry openness through: their result is open when it is
 /// ongoing because an operand is, reading an open operand as active until an
-/// end not known yet and a closed one by what its extent says of the end of
+/// end not known yet and a closed one by what its observation time says of the
+/// end of
 /// time, known up to it or unknown. A [`union`] is open when an operand is
 /// open and neither is known active to the end of time, since the instant the
 /// earliest open operand was opened. An [`intersection`] is open when both
@@ -105,21 +108,22 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// closing it keeps it. That is one block from the open instant at most: when
 /// it is more, a span apart from the open one that an end would cut off, the
 /// result is closed. Openness is decided by each operation from its operands,
-/// so two expressions with the same spans and extent may differ in it:
+/// so two expressions with the same spans and observation time may differ in
+/// it:
 /// `a.union(&a.union(&b))` may be open where `a.union(&b)` is closed.
-/// [`slice`], [`observe`], [`with_observed`] and loading a saved timeline keep
+/// [`slice`], [`observe`], [`with_observation_time`] and loading a saved timeline keep
 /// an open span open; every other operation on closed timelines gives a closed
 /// one.
 ///
 /// ```
 /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-/// use chronoloom::sequences::{Extent, TimeIntervalSequence};
+/// use chronoloom::sequences::{ObservationTime, TimeIntervalSequence};
 ///
-/// let mut up = TimeIntervalSequence::new("up")
-///     .with_observed(Extent::from_spans(vec![TimeIntervalEvent::span(0, 100)?]));
+/// let mut up =
+///     TimeIntervalSequence::new("up").with_observation_time(ObservationTime::new(0, 100)?);
 /// up.start_at(10)?;
 ///
-/// // Known active up to the extent's end, unknown after it.
+/// // Known active up to the end of the observation time, unknown after it.
 /// assert!(up.is_open());
 /// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 100)));
 /// assert!(!up.is_observed(150));
@@ -129,7 +133,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///     Err(IntervalError::AfterOpenSpan { open: 10, start: 20 }),
 /// );
 ///
-/// // Ending past the extent closes the span there and grows the extent.
+/// // Ending past the observation time closes the span there and grows it.
 /// up.end_at(120)?;
 /// assert!(!up.is_open());
 /// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 120)));
@@ -186,13 +190,13 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// # What was observed
 ///
 /// A timeline also knows the instants it was observed over, its
-/// [`observed`] [`Extent`], so that "inactive" can be told from "not observed"
-/// with [`is_observed`]. A new timeline is observed over no instant, and its
-/// extent grows from its data, to the smallest span holding every span and
-/// start recorded; the set operations,
-/// [`transform`] and [`complement`] carry it through: see [`Extent`] for what
-/// each result is observed over. Equality includes the extent;
-/// [`covers_same`] does not.
+/// [`observation_time`], an [`ObservationTime`] or `None`, so that "inactive"
+/// can be told from "not observed" with [`is_observed`]. A new timeline is
+/// observed over no instant, and its observation time grows from its data, to
+/// the smallest span holding every span and start recorded; the set
+/// operations, [`transform`] and [`complement`] carry it through: see
+/// [`ObservationTime`] for what each result is observed over. Equality
+/// includes the observation time; [`covers_same`] does not.
 ///
 /// # Active duration
 ///
@@ -222,15 +226,15 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// `A[1, 2][3, 4]`, rather than folding them into one.
 ///
 /// At `t` the result reads the closed window from `t - max(alpha, beta)` to
-/// `t - min(alpha, beta)`, and its [`observed`] extent holds the instants whose
-/// whole window lies inside the extent, one span or none, with the spans cut
-/// to it.
+/// `t - min(alpha, beta)`, and its [`observation_time`] holds the instants
+/// whose whole window lies inside the operand's, one span or none, with the
+/// spans cut to it.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at
 /// [`observe`]: TimeIntervalSequence::observe
 /// [`start_at`]: TimeIntervalSequence::start_at
-/// [`with_observed`]: TimeIntervalSequence::with_observed
+/// [`with_observation_time`]: TimeIntervalSequence::with_observation_time
 /// [`label`]: TimeIntervalSequence::label
 /// [`set_label`]: TimeIntervalSequence::set_label
 /// [`set_unit`]: TimeIntervalSequence::set_unit
@@ -243,7 +247,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// [`insert`]: TimeIntervalSequence::insert
 /// [`Sequence::record_batch`]: crate::sequences::Sequence::record_batch
 /// [`is_observed`]: TimeIntervalSequence::is_observed
-/// [`observed`]: TimeIntervalSequence::observed
+/// [`observation_time`]: TimeIntervalSequence::observation_time
 /// [`len`]: TimeIntervalSequence::len
 /// [`slice`]: TimeIntervalSequence::slice
 /// [`transform`]: TimeIntervalSequence::transform
@@ -261,9 +265,10 @@ pub struct TimeIntervalSequence {
     /// identity. Never absent: a timeline that did not say what it describes
     /// would be a list of spans, not a state over time.
     label: String,
-    /// The instants this was observed over. `spans` always lies inside it:
-    /// whatever sets the extent clips the spans, and inserting past it grows it.
-    observed: Extent,
+    /// The instants this was observed over, `None` when no instant was.
+    /// `spans` always lies inside it: whatever sets the observation time clips
+    /// the spans, and inserting past it grows it.
+    observation_time: Option<ObservationTime>,
     /// The open last span, `None` when every span is closed.
     open: Option<OpenSpan>,
     /// The unit the timeline names, `None` when it does not say.
@@ -281,7 +286,7 @@ pub struct TimeIntervalSequence {
 ///
 /// A saved or derived timeline may know the state active over
 /// `[since, recorded_until)` whatever the end: an end before `recorded_until`
-/// keeps that part. It lies inside the extent, and is empty,
+/// keeps that part. It lies inside the observation time, and is empty,
 /// `recorded_until == since`, otherwise. [`insert`] never adds to it, since it
 /// refuses a span reaching past `since`.
 ///
@@ -312,7 +317,7 @@ impl TimeIntervalSequence {
             spans: Vec::new(),
             active_duration: 0,
             label: label.into(),
-            observed: Extent::nothing(),
+            observation_time: None,
             open: None,
             unit: None,
         }
@@ -327,15 +332,11 @@ impl TimeIntervalSequence {
     #[must_use]
     pub fn from_spans(label: impl Into<String>, spans: Vec<TimeIntervalEvent<()>>) -> Self {
         let spans = normalize(spans);
-        let observed = Extent::from_spans(
-            spans
-                .first()
-                .zip(spans.last())
-                .map(|(first, last)| TimeIntervalEvent::raw(first.start(), last.end()))
-                .into_iter()
-                .collect(),
-        );
-        Self::from_parts(label.into(), spans, observed)
+        let observation_time = spans
+            .first()
+            .zip(spans.last())
+            .and_then(|(first, last)| ObservationTime::between(first.start(), last.end()));
+        Self::from_parts(label.into(), spans, observation_time)
     }
 
     /// Wrap spans that are already in canonical form, under a label, as a
@@ -353,7 +354,7 @@ impl TimeIntervalSequence {
     pub(crate) fn from_parts(
         label: String,
         spans: Vec<TimeIntervalEvent<()>>,
-        observed: Extent,
+        observation_time: Option<ObservationTime>,
     ) -> Self {
         let active_duration = spans.iter().fold(0u64, |total, span| {
             total.checked_add(span_ticks(span)).expect(OVERFLOW)
@@ -363,7 +364,7 @@ impl TimeIntervalSequence {
             spans,
             active_duration,
             label,
-            observed,
+            observation_time,
             open: None,
             unit: None,
         }

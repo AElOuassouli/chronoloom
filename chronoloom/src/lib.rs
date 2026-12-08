@@ -84,10 +84,12 @@
 //!
 //! # What was observed
 //!
-//! Every sequence carries an [`Extent`], the instants it was observed over. An
-//! instant inside it with no span is inactive; outside it, nothing is known. A
-//! new sequence is observed over no instant, and its extent grows from its
-//! data, to the smallest span holding every event recorded. Operations keep a result wherever it can be decided, and
+//! Every sequence carries an [`ObservationTime`], `T_obs = [t_start, t_end)`,
+//! the instants it was observed over. An instant inside it with no span is
+//! inactive; outside it, nothing is known. A new sequence is observed over no
+//! instant, and its observation time grows from its data, to the smallest
+//! span holding every event recorded. Operations keep a result wherever it can
+//! be decided, and
 //! [`TimeIntervalSequence::complement`] is the observed instants that are not
 //! active.
 //!
@@ -102,7 +104,7 @@
 //! recorded stream is never rewritten: cleaning one is evaluating a processor
 //! and inserting its output as a new stream. As a dataset,
 //! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow every stream to
-//! an extent or a window of time at once.
+//! an observation time or a window of time at once.
 //!
 //! # Processors
 //!
@@ -252,5 +254,7 @@ pub use primitives::{
 };
 pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, Recipe};
 pub use processor::{Processor, ProcessorId};
-pub use sequences::{Extent, SequenceError, TimeIntervalSequence, TimePointSequence, Unit};
+pub use sequences::{
+    ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+};
 pub use stream_system::{DatasetMode, PointValue, RecordError, Sequence, StreamSystem};

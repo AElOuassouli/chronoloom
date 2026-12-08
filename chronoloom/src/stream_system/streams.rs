@@ -1,12 +1,12 @@
 //! The streams of a system, a map from label to sequence: recording a batch
 //! into them across streams, relabelling one, and cutting all of them to an
-//! extent or a window of time.
+//! observation time or a window of time.
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use crate::primitives::{Event, Timestamp};
-use crate::sequences::{Extent, Sequence};
+use crate::sequences::{ObservationTime, Sequence};
 use crate::stream_system::RecordError;
 
 /// The streams of a system, by label: each key equals its sequence's
@@ -85,11 +85,11 @@ pub(crate) fn relabel(streams: &mut Streams, old: &str, new: String) -> Result<(
     Ok(())
 }
 
-/// Narrow the extent of every stream to its overlap with `extent`, cutting
-/// the data outside it.
-pub(super) fn observe(streams: &mut Streams, extent: &Extent) {
+/// Narrow the observation time of every stream to its overlap with
+/// `observation_time`, cutting the data outside it.
+pub(super) fn observe(streams: &mut Streams, observation_time: &ObservationTime) {
     for stream in streams.values_mut() {
-        stream.observe(extent);
+        stream.observe(observation_time);
     }
 }
 

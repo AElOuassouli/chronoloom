@@ -1,5 +1,5 @@
-use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent};
-use chronoloom::sequences::{Extent, TimePointSequence, Unit};
+use chronoloom::primitives::TimePointEvent;
+use chronoloom::sequences::{ObservationTime, TimePointSequence, Unit};
 use std::collections::BTreeSet;
 use std::ops::Bound;
 
@@ -548,9 +548,7 @@ fn every_operation_returning_a_sequence_keeps_the_unit() {
     assert_eq!(
         latency
             .clone()
-            .with_observed(Extent::from_spans(vec![
-                TimeIntervalEvent::span(0, 25).unwrap()
-            ]))
+            .with_observation_time(ObservationTime::new(0, 25).unwrap())
             .unit(),
         unit
     );
@@ -559,9 +557,7 @@ fn every_operation_returning_a_sequence_keeps_the_unit() {
     changed.insert(TimePointEvent::new(40, 4));
     changed.extend([TimePointEvent::new(5, 0)]);
     changed.remove(20);
-    changed.observe(&Extent::from_spans(vec![
-        TimeIntervalEvent::span(0, 35).unwrap()
-    ]));
+    changed.observe(&ObservationTime::new(0, 35).unwrap());
     assert_eq!(changed.unit(), unit);
     changed.clear();
     assert_eq!(changed.unit(), unit);

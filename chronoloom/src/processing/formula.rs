@@ -11,7 +11,8 @@ use crate::stream_system::StreamSystem;
 
 use super::condition::Pattern;
 
-/// What a state is, as a tree: every node denotes a timeline, with an extent.
+/// What a state is, as a tree: every node denotes a timeline, with an
+/// observation time.
 ///
 /// Leaves read the streams of a [`StreamSystem`] and inner nodes combine what the leaves
 /// denote with the set algebra of [`TimeIntervalSequence`], so a formula is
@@ -38,22 +39,22 @@ use super::condition::Pattern;
 /// # Three-valued
 ///
 /// Every node denotes a [`TimeIntervalSequence`]: each instant is active,
-/// inactive or unknown, and the node's extent says where it is known. `Not`,
+/// inactive or unknown, and the node's observation time says where it is known. `Not`,
 /// `And`, `Or` and `Shift` call [`complement`], [`intersection`], [`union`] and
-/// [`transform`], so they mean exactly what those mean, extent included, and an
+/// [`transform`], so they mean exactly what those mean, observation time included, and an
 /// empty `And` is active everywhere while an empty `Or` is active nowhere, both
 /// observed everywhere. One difference: a `Shift` never fails. A bound at
 /// either end of the timestamp range stands for "without end" and stays put,
-/// as an extent's does, and any other bound saturates. A span observed always
-/// (`Extent::everything()`) may reach the end of time, so a formula shifting it must not
+/// as an observation time's does, and any other bound saturates. A span observed always
+/// (`ObservationTime::everything()`) may reach the end of time, so a formula shifting it must not
 /// overflow, and its result is closed, an open span included. The leaves are
 /// defined here.
 ///
-/// - **`State`** is the stream's timeline, extent included, open span
+/// - **`State`** is the stream's timeline, observation time included, open span
 ///   included.
 /// - **`Between`** reads two patterns, which may name one stream or two. The
 ///   formula is observed over the instants both streams are, starting
-///   inactive, and points outside that extent are ignored. The points matching
+///   inactive, and points outside that observation time are ignored. The points matching
 ///   either pattern are walked in time order, ties in the order they were
 ///   recorded, and when the streams differ the points of `start` come before
 ///   those of `end` at one instant. A point is read once: while inactive, a
@@ -62,22 +63,24 @@ use super::condition::Pattern;
 ///   the formula is total and a malformed stream is no error. A span that
 ///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
 ///   A span that no end closes is open, "ongoing", and read as a start on a
-///   timeline is (see [open spans][open]): known active up to the extent's
-///   end, and unknown after it. So [`State`](Self::State) over a timeline
-///   fed by starts and ends, then given a bounded extent with
-///   [`with_observed`](TimeIntervalSequence::with_observed), is `Between`
-///   over the points that fed it, observed over the same extent. Left to grow
-///   from their data, the two extents differ: a timeline ends its extent at
+///   timeline is (see [open spans][open]): known active up to the end of
+///   the observation time, and unknown after it. So [`State`](Self::State) over a timeline
+///   fed by starts and ends, then given a bounded observation time with
+///   [`with_observation_time`](TimeIntervalSequence::with_observation_time),
+///   is `Between` over the points that fed it, observed over the same
+///   observation time. Left to grow from their data, the two observation times
+///   differ: a timeline ends its observation time at
 ///   its last end, or one tick after its last start, and the points one tick
 ///   after the last of them.
 /// - **`While`** holds the last sample: at `t` it is active when the last
-///   point of the stream at or before `t`, within its extent, matches, and
+///   point of the stream at or before `t`, within its observation time, matches, and
 ///   where several points share an instant the last recorded one is the
-///   sample. Before the first point of the extent the value is unknown, so the
-///   formula is observed from there to the end of the extent. With a
+///   sample. Before the first point of the observation time the value is unknown,
+///   so the formula is observed from there to the end of the observation
+///   time. With a
 ///   `timeout`, a sample at `t` holds on `[t, min(next sample, t + timeout))`
 ///   and the formula is inactive from `t + timeout` to the next sample, and
-///   unknown after the last sample's timeout: the extent is one span, so it
+///   unknown after the last sample's timeout: the observation time is one span, so it
 ///   cannot leave the silence between two samples unknown.
 /// - **`Occurs`** is observed wherever the stream is, and active on the
 ///   instant of each matching point: a point says nothing about the instants
@@ -91,7 +94,7 @@ use super::condition::Pattern;
 /// A result is open when its state is ongoing because an input's is: an open
 /// span means "active until an end that is not known yet", so the result is
 /// open exactly when, reading every open input as active for good past its
-/// extent, it is active for good, and it would not be without them. `Not`,
+/// observation time, it is active for good, and it would not be without them. `Not`,
 /// `And` and `Or` follow [`complement`], [`intersection`] and [`union`]:
 ///
 /// - `And` is open when every part is open or known active to the end of time,
@@ -99,7 +102,7 @@ use super::condition::Pattern;
 /// - `Or` is open when a part is open and none is known active to the end of
 ///   time, from the earliest instant a part was opened;
 /// - `Not` is closed: where the input is open, its complement is inactive up
-///   to the extent's end and unknown after, so nothing about it is ongoing.
+///   to the end of the observation time and unknown after, so nothing about it is ongoing.
 ///
 /// A result is opened at the instant the list above gives, which may be later
 /// than the instants its inputs were opened at. Closing it keeps what the
@@ -111,19 +114,19 @@ use super::condition::Pattern;
 /// `While` and `Occurs`, which read points, are closed.
 ///
 /// Openness is decided operation by operation, from what each operand says,
-/// so formulas with the same spans and extent may differ in it. For one,
+/// so formulas with the same spans and observation time may differ in it. For one,
 /// `a ∨ (a ∨ b)` may be open where `a ∨ b` is closed. The closed spans of `a`
 /// after the instant `a ∨ b` opens at, not one block with it, close `a ∨ b`.
 /// The outer `Or`, open from the later instant `a` was opened at, finds one
 /// block from there in what the closed `a ∨ b` covers, and reads as one span
 /// with the block before it. Compare such results with
 /// [`covers_same`](TimeIntervalSequence::covers_same) and
-/// [`observed`](TimeIntervalSequence::observed) rather than `==`, which
+/// [`observation_time`](TimeIntervalSequence::observation_time) rather than `==`, which
 /// includes openness.
 ///
 /// Do not end a derived timeline by hand. Closing it before its own open
 /// instant is refused although its inputs accept that end, and
-/// [`end_at`](TimeIntervalSequence::end_at) inside its extent makes the
+/// [`end_at`](TimeIntervalSequence::end_at) inside its observation time makes the
 /// instants after the end known inactive, where evaluating again from the
 /// closed inputs says unknown: send ends to the recorded streams it reads,
 /// and evaluate again.
@@ -135,11 +138,11 @@ use super::condition::Pattern;
 /// span starts and after which every span was opened, to one common end, and
 /// every closed input observed to the end of time. For an `And` or `Or` of
 /// `State`s whose result is open, closed at or after the common end, the
-/// timelines are equal; closed before it, inside the extents, the spans are,
+/// timelines are equal; closed before it, inside the observation times, the spans are,
 /// and what is known may differ, since an end makes the instants after it
 /// known inactive in the input and not always in the result. A closed result
-/// has no end to take, so it keeps its extent where the closed inputs grow
-/// theirs: the spans agree over its extent. With `Not` over
+/// has no end to take, so it keeps its observation time where the closed inputs
+/// grow theirs: the spans agree over its observation time. With `Not` over
 /// some of the `State`s, closed at or after the common end, the spans are
 /// still the same, but the closed result does not know what closing an input
 /// tells: that its complement is inactive from the common end to `t`. Under
@@ -186,7 +189,7 @@ use super::condition::Pattern;
 ///
 /// [`conjunctive_normal_form`] rewrites a formula as an `And` of `Or`s of
 /// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
-/// the same spans and extent; whether it is open may differ, since openness
+/// the same spans and observation time; whether it is open may differ, since openness
 /// is decided operation by operation (see open spans above). It pushes every
 /// `Not` inward and distributes `Or` over `And`, which three-valued logic
 /// allows because it is Kleene's: its "and" and "or" are distributive and
@@ -386,8 +389,8 @@ impl Formula {
         }
     }
 
-    /// An `And` of `Or`s of literals that denotes the same spans and extent as
-    /// this formula; whether it is open may differ.
+    /// An `And` of `Or`s of literals that denotes the same spans and
+    /// observation time as this formula; whether it is open may differ.
     ///
     /// A literal is a leaf (`State`, `Between`, `While`, `Occurs`) or a
     /// `Shift`, plain or under one `Not`. The result is always an `And`, of one

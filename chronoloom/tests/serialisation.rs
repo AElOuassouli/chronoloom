@@ -5,6 +5,8 @@
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/observed_over.rs"]
+mod observed_over;
 #[path = "common/time_order.rs"]
 mod time_order;
 #[cfg(feature = "json-schema")]
@@ -16,13 +18,15 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
-    Condition, DType, Extent, Formula, Input, IntervalError, Pattern, Processor, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
+    Condition, DType, Formula, Input, IntervalError, ObservationTime, Pattern, Processor,
+    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
 use common::{
-    bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,
+    DOMAIN_START,
 };
+use observed_over::ObservedOver;
 use time_order::spans_in_time_order;
 
 fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
@@ -46,8 +50,8 @@ fn refusal<T: serde::de::DeserializeOwned>(document: &Json) -> String {
 #[test]
 fn random_timelines_round_trip_losslessly() {
     for_each_seed(property_cases(), |random, _| {
-        let mut timeline =
-            TimeIntervalSequence::from_spans("up", spans(random, 6)).with_observed(extent(random));
+        let mut timeline = TimeIntervalSequence::from_spans("up", spans(random, 6))
+            .with_observed_over(observation_time(random));
         match random.below(3) {
             0 => timeline = timeline.transform(-2, 3).unwrap(),
             1 => timeline = timeline.complement(),
@@ -59,7 +63,7 @@ fn random_timelines_round_trip_losslessly() {
 
         assert_eq!(loaded, timeline);
         assert_eq!(bounds(&loaded), bounds(&timeline));
-        assert_eq!(loaded.observed(), timeline.observed());
+        assert_eq!(loaded.observation_time(), timeline.observation_time());
         assert_eq!(loaded.label(), timeline.label());
         assert_eq!(loaded.unit(), timeline.unit());
         assert_eq!(loaded.active_duration(), timeline.active_duration());
@@ -74,8 +78,8 @@ fn random_point_sequences_round_trip_losslessly() {
                 TimePointEvent::new(random.between(DOMAIN_START, DOMAIN_END), order as i64)
             })
             .collect();
-        let mut points =
-            TimePointSequence::from_events("readings", events).with_observed(extent(random));
+        let mut points = TimePointSequence::from_events("readings", events)
+            .with_observed_over(observation_time(random));
         points.set_unit(random_unit(random));
 
         assert_eq!(round_trip(&points), points);
@@ -94,14 +98,14 @@ fn random_unit(random: &mut Random) -> Option<Unit> {
 #[test]
 fn a_timeline_document_has_a_stable_shape() {
     let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10), span(20, 30)])
-        .with_observed(Extent::from_spans(vec![span(0, 40)]));
+        .with_observation_time(ObservationTime::new(0, 40).unwrap());
 
     assert_eq!(
         serde_json::to_value(&up).unwrap(),
         json!({
             "format": 3,
             "label": "up",
-            "observed": [[0, 40]],
+            "observation_time": [0, 40],
             "spans": [[0, 10], [20, 30]]
         })
     );
@@ -120,7 +124,7 @@ fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
     assert_eq!(round_trip(&latency), latency);
 
     let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
-        .with_observed(Extent::from_spans(vec![span(0, 40)]));
+        .with_observation_time(ObservationTime::new(0, 40).unwrap());
     assert!(serde_json::to_value(&up).unwrap().get("unit").is_none());
     up.set_unit(Some(Unit::Seconds));
     assert_eq!(
@@ -129,7 +133,7 @@ fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
             "format": 3,
             "label": "up",
             "unit": "seconds",
-            "observed": [[0, 40]],
+            "observation_time": [0, 40],
             "spans": [[0, 10]]
         })
     );
@@ -254,8 +258,8 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 10], [20, null]]));
-    // The extent grew from the span and the start's instant.
-    assert_eq!(document["observed"], json!([[0, 21]]));
+    // The observation time grew from the span and the start's instant.
+    assert_eq!(document["observation_time"], json!([0, 21]));
 
     let loaded = round_trip(&up);
     assert_eq!(loaded, up);
@@ -263,12 +267,12 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 }
 
 #[test]
-fn an_open_span_over_a_narrower_extent_is_written_from_its_start_and_round_trips() {
+fn an_open_span_over_a_narrower_observation_time_is_written_from_its_start_and_round_trips() {
     let mut up =
-        TimeIntervalSequence::new("up").with_observed(Extent::from_spans(vec![span(0, 30)]));
+        TimeIntervalSequence::new("up").with_observation_time(ObservationTime::new(0, 30).unwrap());
     up.insert(span(0, 5)).unwrap();
     up.start_at(10).unwrap();
-    // Known to the end of the extent.
+    // Known to the end of the observation time.
     assert_eq!(bounds(&up), [(0, 5), (10, 30)]);
 
     let document = serde_json::to_value(&up).unwrap();
@@ -301,12 +305,13 @@ fn a_re_opened_span_is_written_from_the_instant_it_was_opened_and_round_trips() 
 
 #[test]
 fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
-    let up_to_twenty = Extent::from_spans(vec![span(i64::MIN, 20)]);
-    let mut opened = TimeIntervalSequence::new("up").with_observed(up_to_twenty.clone());
+    let up_to_twenty = ObservationTime::new(i64::MIN, 20).unwrap();
+    let mut opened = TimeIntervalSequence::new("up").with_observation_time(up_to_twenty);
     opened.start_at(10).unwrap();
     // Derived: `insert` refuses a span reaching across the open instant.
     let up = opened.union(
-        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)]).with_observed(up_to_twenty),
+        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)])
+            .with_observation_time(up_to_twenty),
     );
 
     let document = serde_json::to_value(&up).unwrap();
@@ -320,13 +325,13 @@ fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
 
 #[test]
 fn a_recorded_span_starting_at_the_open_instant_round_trips() {
-    let mut opened =
-        TimeIntervalSequence::new("up").with_observed(Extent::from_spans(vec![span(0, 100)]));
+    let mut opened = TimeIntervalSequence::new("up")
+        .with_observation_time(ObservationTime::new(0, 100).unwrap());
     opened.start_at(10).unwrap();
     // Derived: `insert` refuses a span reaching across the open instant.
     let up = opened.union(
         &TimeIntervalSequence::from_spans("up", vec![span(5, 20)])
-            .with_observed(Extent::from_spans(vec![span(0, 100)])),
+            .with_observation_time(ObservationTime::new(0, 100).unwrap()),
     );
 
     // Sliced from the open instant: nothing closed before it.
@@ -335,9 +340,9 @@ fn a_recorded_span_starting_at_the_open_instant_round_trips() {
         serde_json::to_value(&sliced).unwrap()["spans"],
         json!([[10, 20], [10, null]])
     );
-    // Narrowed to an extent starting inside the span closed before it.
+    // Narrowed to an observation time starting inside the span closed before it.
     let mut narrowed = up.clone();
-    narrowed.observe(&Extent::from_spans(vec![span(7, 100)]));
+    narrowed.observe(&ObservationTime::new(7, 100).unwrap());
     assert_eq!(
         serde_json::to_value(&narrowed).unwrap()["spans"],
         json!([[7, 10], [10, 20], [10, null]])
@@ -358,7 +363,7 @@ fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
         let Some(&(since, _)) = pieces.last() else {
             return;
         };
-        let mut up = TimeIntervalSequence::new("up").with_observed(extent(random));
+        let mut up = TimeIntervalSequence::new("up").with_observed_over(observation_time(random));
         for &(start, end) in &pieces[..pieces.len() - 1] {
             up.start_at(start).unwrap();
             up.end_at(end).unwrap();
@@ -371,7 +376,7 @@ fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
         }
 
         // Sliced at a random window, sometimes one starting at the open
-        // instant, or narrowed to a random extent.
+        // instant, or narrowed to a random observation time.
         let cut = match random.below(3) {
             0 => up.slice(since..since + random.between(1, DOMAIN_END)),
             1 => {
@@ -380,7 +385,7 @@ fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
             }
             _ => {
                 let mut narrowed = up.clone();
-                narrowed.observe(&extent(random));
+                narrowed.narrow_to(observation_time(random));
                 narrowed
             }
         };
@@ -401,11 +406,14 @@ fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     }))
     .unwrap();
     assert_eq!(open.open_start(), Some(8));
-    // Without an extent, it grows from the data: known at the start only, as
-    // after a start.
+    // Without an observation time, it grows from the data: known at the start
+    // only, as after a start.
     assert_eq!(bounds(&open), [(0, 5), (8, 9)]);
     assert!(!open.is_observed(9));
-    assert_eq!(open.observed().as_slice()[0].bounds(), (0, 9));
+    assert_eq!(
+        open.observation_time(),
+        Some(ObservationTime::new(0, 9).unwrap())
+    );
 
     let closed: TimeIntervalSequence = load(&json!({
         "format": 3, "label": "up", "spans": [[0, 5], [8, i64::MAX]]
@@ -429,7 +437,7 @@ fn spans_after_an_open_span_load_merged_into_it() {
     ] {
         let timeline: TimeIntervalSequence = load(&json!({
             "format": 3, "label": "up", "spans": spans,
-            "observed": [[-100, 100]]
+            "observation_time": [-100, 100]
         }))
         .unwrap();
         assert_eq!(bounds(&timeline), [(0, 100)]);
@@ -438,16 +446,18 @@ fn spans_after_an_open_span_load_merged_into_it() {
 }
 
 #[test]
-fn an_open_span_loads_known_to_the_end_of_an_extent_of_two_disjoint_pairs() {
+fn an_open_span_loads_known_to_the_end_of_the_observation_time() {
     let timeline: TimeIntervalSequence = load(&json!({
         "format": 3, "label": "up", "spans": [[10, null], [35, 40]],
-        "observed": [[0, 20], [30, 60]]
+        "observation_time": [0, 60]
     }))
     .unwrap();
 
-    // The two pairs load as the one span holding both, and the open span
-    // covers it to its end, as after a start.
-    assert_eq!(timeline.observed(), &Extent::from_spans(vec![span(0, 60)]));
+    // The open span covers the observation time to its end, as after a start.
+    assert_eq!(
+        timeline.observation_time(),
+        Some(ObservationTime::new(0, 60).unwrap())
+    );
     assert_eq!(bounds(&timeline), [(10, 60)]);
     assert_eq!(timeline.open_start(), Some(10));
     assert!(!timeline.is_observed(60));
@@ -455,26 +465,123 @@ fn an_open_span_loads_known_to_the_end_of_an_extent_of_two_disjoint_pairs() {
 }
 
 #[test]
-fn an_extent_of_two_disjoint_pairs_loads_as_their_hull() {
-    let extent: Extent = serde_json::from_value(json!([[20, 30], [0, 10]])).unwrap();
-    assert_eq!(extent, Extent::from_spans(vec![span(0, 30)]));
-    assert!(extent.contains(15));
-    assert_eq!(serde_json::to_value(&extent).unwrap(), json!([[0, 30]]));
+fn an_observation_time_is_one_pair() {
+    let observed = ObservationTime::new(0, 30).unwrap();
+    assert_eq!(serde_json::to_value(observed).unwrap(), json!([0, 30]));
+    assert_eq!(round_trip(&observed), observed);
+    assert_eq!(
+        round_trip(&ObservationTime::everything()),
+        ObservationTime::everything()
+    );
 
-    let nothing: Extent = serde_json::from_value(json!([])).unwrap();
-    assert_eq!(nothing, Extent::nothing());
-    assert_eq!(serde_json::to_value(&nothing).unwrap(), json!([]));
+    // An empty or reversed pair observes no instant, and is refused, as is
+    // anything but one pair.
+    for refused in [
+        json!([5, 5]),
+        json!([6, 5]),
+        json!([[0, 10]]),
+        json!([]),
+        json!([0, 10, 20]),
+    ] {
+        assert!(
+            serde_json::from_value::<ObservationTime>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn a_sequence_round_trips_with_and_without_an_observation_time() {
+    // Observed over no instant: the key is left out.
+    let unobserved = TimeIntervalSequence::new("up");
+    let document = serde_json::to_value(&unobserved).unwrap();
+    assert!(document.get("observation_time").is_none(), "{document}");
+    assert_eq!(round_trip(&unobserved), unobserved);
+
+    let readings = TimePointSequence::<i64>::new("readings");
+    let document = serde_json::to_value(&readings).unwrap();
+    assert!(document.get("observation_time").is_none(), "{document}");
+    assert_eq!(round_trip(&readings), readings);
+
+    // A point at the last instant adds nothing, so the key is left out too.
+    let mut last = TimePointSequence::new("readings");
+    last.insert(TimePointEvent::new(i64::MAX, 1_i64));
+    assert_eq!(last.observation_time(), None);
+    assert_eq!(round_trip(&last), last);
+
+    // Observed over a span wider than the data: the key holds it.
+    let up = TimeIntervalSequence::from_spans("up", vec![span(2, 5)])
+        .with_observation_time(ObservationTime::new(0, 10).unwrap());
+    let document = serde_json::to_value(&up).unwrap();
+    assert_eq!(document["observation_time"], json!([0, 10]));
+    assert_eq!(round_trip(&up), up);
+
+    let readings = TimePointSequence::from_events("readings", vec![TimePointEvent::new(3, 1_i64)])
+        .with_observation_time(ObservationTime::everything());
+    let document = serde_json::to_value(&readings).unwrap();
+    assert_eq!(document["observation_time"], json!([i64::MIN, i64::MAX]));
+    assert_eq!(round_trip(&readings), readings);
+}
+
+#[test]
+fn a_sequence_refuses_an_empty_observation_time() {
+    for observation_time in [json!([10, 10]), json!([10, 0])] {
+        refusal::<TimeIntervalSequence>(&json!({
+            "format": 3, "label": "up", "observation_time": observation_time, "spans": []
+        }));
+        refusal::<TimePointSequence<i64>>(&json!({
+            "format": 3, "label": "p", "observation_time": observation_time, "events": []
+        }));
+    }
+}
+
+#[test]
+fn a_timeline_document_with_a_null_observation_time_refuses_a_closed_span() {
+    let refused = refusal::<TimeIntervalSequence>(&json!({
+        "format": 3, "label": "up", "observation_time": null, "spans": [[0, 5]]
+    }));
+    assert!(refused.contains("[0, 5)"), "{refused}");
+}
+
+#[test]
+fn a_timeline_document_with_a_null_observation_time_and_no_spans_is_unobserved() {
+    let timeline: TimeIntervalSequence = load(&json!({
+        "format": 3, "label": "up", "observation_time": null, "spans": []
+    }))
+    .unwrap();
+    assert_eq!(timeline.observation_time(), None);
+    assert!(!timeline.is_open());
+    assert!(timeline.is_empty());
+}
+
+#[test]
+fn a_point_document_with_a_null_observation_time_grows_it_from_its_events() {
+    // In a point document, `null` reads as a missing key.
+    let points: TimePointSequence<i64> = load(&json!({
+        "format": 3, "label": "readings", "observation_time": null,
+        "events": [{"timestamp": 7, "value": 1}, {"timestamp": 2, "value": 2}]
+    }))
+    .unwrap();
+    assert_eq!(
+        points.observation_time(),
+        Some(ObservationTime::new(2, 8).unwrap())
+    );
 }
 
 #[test]
 fn a_derived_open_span_storing_nothing_round_trips() {
     let mut f =
-        TimeIntervalSequence::new("f").with_observed(Extent::from_spans(vec![span(0, 100)]));
+        TimeIntervalSequence::new("f").with_observation_time(ObservationTime::new(0, 100).unwrap());
     f.start_at(20).unwrap();
-    let g =
-        TimeIntervalSequence::new("g").with_observed(Extent::from_spans(vec![span(200, i64::MAX)]));
+    let g = TimeIntervalSequence::new("g")
+        .with_observation_time(ObservationTime::new(200, i64::MAX).unwrap());
     let difference = f.difference(&g);
     assert_eq!(difference.open_start(), Some(200));
+    // Observed over no instant, and open: written `null`, since a missing
+    // key would load the observation time the open span grows.
+    assert_eq!(difference.observation_time(), None);
+    let document = serde_json::to_value(&difference).unwrap();
+    assert_eq!(document.get("observation_time"), Some(&Json::Null));
 
     let loaded = round_trip(&difference);
     assert_eq!(loaded, difference);
@@ -484,7 +591,7 @@ fn a_derived_open_span_storing_nothing_round_trips() {
 #[test]
 fn a_derived_tail_to_the_end_of_time_is_saved_as_a_number() {
     let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
-        .with_observed(Extent::everything());
+        .with_observation_time(ObservationTime::everything());
     let not_up = up.complement();
     assert_eq!(bounds(&not_up), [(i64::MIN, 0), (10, i64::MAX)]);
 
@@ -513,22 +620,24 @@ fn an_interval_event_writes_its_end_as_a_number() {
 }
 
 #[test]
-fn spans_and_extents_that_are_not_normalized_are_normalized() {
+fn spans_that_are_not_normalized_are_normalized() {
     let timeline: TimeIntervalSequence = load(&json!({
         "format": 3,
         "label": "up",
-        "observed": [[20, 40], [0, 25]],
+        "observation_time": [0, 40],
         "spans": [[20, 30], [0, 5], [5, 9], [7, 12]]
     }))
     .unwrap();
 
     assert_eq!(bounds(&timeline), [(0, 12), (20, 30)]);
-    assert_eq!(timeline.observed().as_slice().len(), 1);
-    assert_eq!(timeline.observed().as_slice()[0].bounds(), (0, 40));
+    assert_eq!(
+        timeline.observation_time(),
+        Some(ObservationTime::new(0, 40).unwrap())
+    );
 }
 
 #[test]
-fn a_point_at_the_last_instant_loads_without_an_extent_and_adds_nothing() {
+fn a_point_at_the_last_instant_loads_without_an_observation_time_and_adds_nothing() {
     let points: TimePointSequence<i64> = load(&json!({
         "format": 3,
         "label": "readings",
@@ -536,7 +645,7 @@ fn a_point_at_the_last_instant_loads_without_an_extent_and_adds_nothing() {
     }))
     .unwrap();
 
-    assert_eq!(points.observed(), &Extent::nothing());
+    assert_eq!(points.observation_time(), None);
     assert_eq!(points.len(), 1);
     assert_eq!(points[0].timestamp(), i64::MAX);
 }
@@ -560,17 +669,20 @@ fn events_are_sorted_keeping_the_order_of_ties() {
         .map(|event| (event.timestamp(), *event.value()))
         .collect();
     assert_eq!(order, [(3, 1), (3, 3), (9, 0), (9, 2)]);
-    // An omitted extent grows from the data, as in code.
-    assert_eq!(points.observed().as_slice()[0].bounds(), (3, 10));
-    assert!(!points.observed().contains(0));
+    // An omitted observation time grows from the data, as in code.
+    assert_eq!(
+        points.observation_time(),
+        Some(ObservationTime::new(3, 10).unwrap())
+    );
+    assert!(!points.is_observed(0));
 }
 
 #[test]
-fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
+fn a_point_at_the_end_of_time_is_kept_outside_every_observation_time() {
     let points: TimePointSequence<i64> = load(&json!({
         "format": 3,
         "label": "readings",
-        "observed": [[0, 10]],
+        "observation_time": [0, 10],
         "events": [{"timestamp": i64::MAX, "value": 1}]
     }))
     .unwrap();
@@ -579,12 +691,12 @@ fn a_point_at_the_end_of_time_is_kept_outside_every_extent() {
 }
 
 #[test]
-fn sequences_refuse_data_outside_their_extent() {
+fn sequences_refuse_data_outside_their_observation_time() {
     let timeline = refusal::<TimeIntervalSequence>(&json!({
-        "format": 3, "label": "up", "observed": [[0, 10]], "spans": [[5, 12]]
+        "format": 3, "label": "up", "observation_time": [0, 10], "spans": [[5, 12]]
     }));
     let points = refusal::<TimePointSequence<i64>>(&json!({
-        "format": 3, "label": "p", "observed": [[0, 10]],
+        "format": 3, "label": "p", "observation_time": [0, 10],
         "events": [{"timestamp": 10, "value": 1}]
     }));
 
@@ -603,7 +715,7 @@ fn a_span_that_ends_before_it_starts_is_refused() {
         }));
         assert!(message.contains("strictly after"), "{message}");
     }
-    assert!(load::<Extent>(&json!([[4, 4]])).is_err());
+    assert!(load::<ObservationTime>(&json!([[4, 4]])).is_err());
 
     let event = refusal::<TimeIntervalEvent<String>>(&json!({"start": 3, "end": 1, "value": "x"}));
     assert!(event.contains("strictly after"), "{event}");
@@ -886,12 +998,12 @@ fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_doe
             TimePointEvent::new(7, f64::from_bits(0x7ff8_0000_0000_0001)),
         ],
     )
-    .with_observed(Extent::from_spans(vec![span(0, 10)]));
+    .with_observation_time(ObservationTime::new(0, 10).unwrap());
 
     let text = serde_json::to_string(&points).expect("the sequence serialises");
     assert_eq!(
         text,
-        r#"{"format":3,"label":"temperature","observed":[[0,10]],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
+        r#"{"format":3,"label":"temperature","observation_time":[0,10],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
     );
 
     let loaded: TimePointSequence<f64> = serde_json::from_str(&text).expect("the document loads");
@@ -912,7 +1024,7 @@ fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_doe
         ]
     );
     assert_eq!(loaded.label(), points.label());
-    assert_eq!(loaded.observed(), points.observed());
+    assert_eq!(loaded.observation_time(), points.observation_time());
 }
 
 #[test]
@@ -1396,12 +1508,12 @@ fn a_stream_of_record_values_is_refused_by_label() {
 }
 
 #[test]
-fn a_stream_with_data_outside_its_extent_is_refused_by_label() {
+fn a_stream_with_data_outside_its_observation_time_is_refused_by_label() {
     let mut outside = stream(
         "p",
         points("integer", json!([{"timestamp": 50, "value": 1}])),
     );
-    outside["observed"] = json!([[0, 10]]);
+    outside["observation_time"] = json!([0, 10]);
 
     let message = refusal::<StreamSystem>(&system_of(vec![outside]));
     assert!(
@@ -1479,7 +1591,8 @@ fn full_system(random: &mut Random) -> StreamSystem {
     let count = (0..random.below(6)).map(|_| TimePointEvent::new(at(random), random.between(0, 4)));
     system
         .insert_stream(
-            TimePointSequence::from_events("count", count.collect()).with_observed(extent(random)),
+            TimePointSequence::from_events("count", count.collect())
+                .with_observed_over(observation_time(random)),
         )
         .unwrap();
     let temperature = (0..random.below(5))
@@ -1501,7 +1614,8 @@ fn full_system(random: &mut Random) -> StreamSystem {
         .unwrap();
     system
         .insert_stream(
-            TimeIntervalSequence::from_spans("up", spans(random, 5)).with_observed(extent(random)),
+            TimeIntervalSequence::from_spans("up", spans(random, 5))
+                .with_observed_over(observation_time(random)),
         )
         .unwrap();
     system
@@ -1569,10 +1683,10 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
         "streams": [
             {
                 "type": "integer", "label": "count",
-                "observed": [[3, 4]], "events": [{"timestamp": 3, "value": 7}]
+                "observation_time": [3, 4], "events": [{"timestamp": 3, "value": 7}]
             },
             {
-                "type": "intervals", "label": "up", "observed": [[0, 5]], "spans": [[0, 5]]
+                "type": "intervals", "label": "up", "observation_time": [0, 5], "spans": [[0, 5]]
             }
         ]
     });

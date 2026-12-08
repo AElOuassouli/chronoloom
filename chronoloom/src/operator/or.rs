@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::processing::ProcessError;
 use crate::sequences::Sequence;
-use crate::sequences::{Extent, TimeIntervalSequence};
+use crate::sequences::{ObservationTime, TimeIntervalSequence};
 
 use super::plan::Node;
 
@@ -25,7 +25,9 @@ impl Or {
         let mut parts = self.parts.iter();
         let Some(first) = parts.next() else {
             // The identity of the union: active nowhere, observed everywhere.
-            return Ok(TimeIntervalSequence::new("⊥").with_observed(Extent::everything()));
+            return Ok(
+                TimeIntervalSequence::new("⊥").with_observation_time(ObservationTime::everything())
+            );
         };
 
         let mut timeline = first.batch(inputs)?;

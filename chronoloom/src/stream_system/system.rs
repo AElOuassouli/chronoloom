@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
 use crate::primitives::{Event, Timestamp};
-use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
+use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
 
 use super::streams::{self, Streams};
@@ -16,7 +16,7 @@ use super::{DatasetMode, RecordError};
 /// [`Sequence`] held under its [`label`](Sequence::label), which is unique
 /// within the system. A stream is the raw data: a point sequence of a basic
 /// value type (see [`PointValue`](crate::PointValue)) or a timeline, with its
-/// extent.
+/// observation time.
 ///
 /// # Modes
 ///
@@ -218,15 +218,15 @@ impl StreamSystem {
         }
     }
 
-    /// Narrow every stream to `extent`, cutting the data outside it.
+    /// Narrow every stream to `observation_time`, cutting the data outside it.
     ///
     /// # Errors
     ///
     /// None for now.
-    pub fn observe(&mut self, extent: &Extent) -> Result<(), RecordError> {
+    pub fn observe(&mut self, observation_time: &ObservationTime) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                streams::observe(&mut self.streams, extent);
+                streams::observe(&mut self.streams, observation_time);
                 Ok(())
             }
         }

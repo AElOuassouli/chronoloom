@@ -13,7 +13,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
-use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
+use super::common::{observation_time, spans, Random, DOMAIN_END, DOMAIN_START};
 
 /// Events to record into a system, by the label of the stream they go to.
 pub type Batch = BTreeMap<String, Vec<Event>>;
@@ -206,10 +206,9 @@ pub fn stream(random: &mut Random) -> Stream {
         pending.insert(id, Pending::Texts(texts));
     }
     let drawn = [
-        extent(random)
-            .as_slice()
-            .iter()
-            .map(TimeIntervalEvent::bounds)
+        observation_time(random)
+            .map(|observed| (observed.start(), observed.end()))
+            .into_iter()
             .collect::<Vec<_>>(),
         spans(random, 5)
             .iter()

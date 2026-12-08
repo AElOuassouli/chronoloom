@@ -15,7 +15,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
-use common::{bounds, extent, for_each_seed, property_cases, span, spans, Random};
+use common::{bounds, for_each_seed, observation_time, property_cases, span, spans, Random};
 
 fn point(timestamp: i64, value: impl Into<Value>) -> Event {
     Event::Point(TimePointEvent::new(timestamp, value.into()))
@@ -297,8 +297,8 @@ fn a_system_built_on_sequences_records_points_and_intervals_together() {
 }
 
 /// A system of up to four random sequences under distinct labels, the
-/// labels holding spaces and symbols, narrowed to a random extent one time in
-/// four.
+/// labels holding spaces and symbols, narrowed to a random observation time one
+/// time in four when one is drawn.
 fn random_system(random: &mut Random) -> StreamSystem {
     let mut system = StreamSystem::batch();
     for label in ["room 1 / temperature (°C)", "door: open?", "log", "état #2"] {
@@ -309,9 +309,11 @@ fn random_system(random: &mut Random) -> StreamSystem {
         }
     }
     if random.chance(1, 4) {
-        system
-            .observe(&extent(random))
-            .expect("observing never fails");
+        if let Some(observation_time) = observation_time(random) {
+            system
+                .observe(&observation_time)
+                .expect("observing never fails");
+        }
     }
     system
 }

@@ -69,7 +69,7 @@ impl TimeIntervalSequence {
     }
 
     /// A copy of the spans that recording from `from` on can reach, with the
-    /// open span, the extent, the label and the unit.
+    /// open span, the observation time, the label and the unit.
     ///
     /// An interval starting at or after `from` can only reach the spans that
     /// end at or after it: a span merges with the spans ending at or after its
@@ -79,7 +79,7 @@ impl TimeIntervalSequence {
         let mut tail = Self::from_parts(
             self.label.clone(),
             self.spans[reached..].to_vec(),
-            self.observed.clone(),
+            self.observation_time,
         );
         tail.open = self.open;
         tail.unit = self.unit;

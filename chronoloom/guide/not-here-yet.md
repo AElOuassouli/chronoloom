@@ -16,14 +16,14 @@ What is open:
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
 - The complement of an open span, inactive until an end that is not known yet,
-  is closed, known up to the end of the extent: nested negations of an open
+  is closed, known up to the end of the observation time: nested negations of an open
   timeline lose that it is ongoing.
-- An extent is one span: a sensor silent between two observed stretches
+- An observation time is one span: a sensor silent between two observed stretches
   cannot be stated, and the instants between them read as known inactive. A
   set operation is observed only where both operands are, so what one side
   alone saw is lost.
 - Openness of a derived timeline is decided operation by operation, so two
-  formulas with the same spans and extent may differ in it, and
+  formulas with the same spans and observation time may differ in it, and
   `conjunctive_normal_form` may change it.
 
 ## Modes

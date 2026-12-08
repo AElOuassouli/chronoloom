@@ -13,14 +13,17 @@ use chronoloom::{TimeIntervalEvent, TimePointEvent};
 
 mod between;
 mod knowledge;
+mod observed_over;
 mod random;
 mod range_ends;
 mod time_order;
 
 pub use between::between_states;
 pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END, CHECK_START};
+pub use observed_over::ObservedOver;
 pub use random::{
-    bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,
+    DOMAIN_START,
 };
 pub use range_ends::Window;
 pub use time_order::spans_in_time_order;
@@ -121,7 +124,7 @@ impl InstantSet {
     }
 
     /// Every instant from the first of `self` and `other` to the last of
-    /// them: how an extent grows to hold another span.
+    /// them: how an observation time grows to hold another span.
     pub fn hull(&self, other: &Self) -> Self {
         let both = self.union(other);
         match (both.instants.first(), both.instants.last()) {

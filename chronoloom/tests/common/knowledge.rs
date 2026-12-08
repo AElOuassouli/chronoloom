@@ -1,7 +1,7 @@
 //! The three-valued oracle: what is known of each instant of a timeline that
 //! may not have been observed everywhere.
 
-use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
 
 use super::{bounds, span, InstantSet, DOMAIN_END, DOMAIN_START};
 
@@ -61,7 +61,7 @@ impl Truth {
 /// [`CHECK_START`] to [`CHECK_END`].
 ///
 /// Every operation is defined by the truth value of each instant, so none of
-/// them restates the extent formulas the library uses.
+/// them restates the observation time formulas the library uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Knowledge {
     /// The instants whose state is known.
@@ -180,7 +180,7 @@ impl Knowledge {
 /// Check `timeline` against `expected`: the same active spans, and the same
 /// instants observed, on every instant the oracle can decide.
 pub fn assert_knows(timeline: &TimeIntervalSequence, expected: &Knowledge, context: &str) {
-    // The extent of everything reaches past the range the oracle knows about.
+    // The observation time of everything reaches past the range the oracle knows about.
     let within_range: Vec<(i64, i64)> = bounds(timeline)
         .into_iter()
         .map(|(start, end)| (start.max(CHECK_START), end.min(CHECK_END)))
@@ -207,13 +207,12 @@ pub fn assert_knows(timeline: &TimeIntervalSequence, expected: &Knowledge, conte
     }
 }
 
-/// The oracle's observed set for `extent`, within the checked range.
-pub fn observed_instants(extent: &Extent) -> InstantSet {
+/// The oracle's observed set for `observation_time`, within the checked range.
+pub fn observed_instants(observation_time: Option<ObservationTime>) -> InstantSet {
     let range = span(CHECK_START, CHECK_END);
-    let inside: Vec<TimeIntervalEvent<()>> = extent
-        .as_slice()
-        .iter()
-        .filter_map(|observed| observed.intersection(&range))
+    let inside: Vec<TimeIntervalEvent<()>> = observation_time
+        .and_then(|observed| span(observed.start(), observed.end()).intersection(&range))
+        .into_iter()
         .collect();
     InstantSet::from_spans(&inside)
 }

@@ -1,6 +1,6 @@
 //! One stream of a system: a point sequence of any dtype, or a timeline.
 
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::{Holds, TimeIntervalSequence, TimePointSequence, Unit};
 
 use crate::primitives::PointValue;
@@ -176,23 +176,24 @@ impl Sequence {
         );
     }
 
-    /// The instants the sequence was observed over.
+    /// The instants the sequence was observed over, `None` when it was
+    /// observed over no instant.
     #[must_use]
-    pub fn observed(&self) -> &Extent {
+    pub fn observation_time(&self) -> Option<ObservationTime> {
         match_sequence!(
             self,
-            points => points.observed(),
-            timeline => timeline.observed()
+            points => points.observation_time(),
+            timeline => timeline.observation_time()
         )
     }
 
-    /// Narrow the extent to its overlap with `extent`, cutting the data
-    /// outside it.
-    pub(crate) fn observe(&mut self, extent: &Extent) {
+    /// Narrow the observation time to its overlap with `observation_time`,
+    /// cutting the data outside it.
+    pub(crate) fn observe(&mut self, observation_time: &ObservationTime) {
         match_sequence!(
             self,
-            points => points.observe(extent),
-            timeline => timeline.observe(extent)
+            points => points.observe(observation_time),
+            timeline => timeline.observe(observation_time)
         );
     }
 
@@ -214,7 +215,7 @@ impl Sequence {
     }
 
     /// The point sequence without the points equal to the sample before them,
-    /// the first sample of the extent kept; `None` for a timeline.
+    /// the first sample of the observation time kept; `None` for a timeline.
     pub(crate) fn changes(&self) -> Option<Self> {
         match_sequence!(
             self,

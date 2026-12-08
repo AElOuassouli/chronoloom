@@ -16,7 +16,7 @@ mod update;
 use chronoloom::processor::Processor;
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Condition, Events, Extent, Formula, IntervalError, Pattern, ProcessError, TimeIntervalSequence,
+    Condition, Events, ObservationTime, Formula, IntervalError, Pattern, ProcessError, TimeIntervalSequence,
     TimePointEvent, TimePointSequence,
 };
 
@@ -627,7 +627,7 @@ fn derived_streams_always_equal_the_processors_run_from_scratch() {
         // Narrowing every stream to the window the stream was observed over
         // evaluates every processor again, as a run from scratch would.
         if stream.from < stream.horizon {
-            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            let window = ObservationTime::new(stream.from, stream.horizon).unwrap();
             let previous = system.clone();
             let report = system.observe(&window).unwrap();
             oracle.observe(&window).unwrap();
@@ -845,9 +845,9 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
 /// A system holding one empty timeline, `up`.
 /// What the `up` timeline of [`up_system`] is observed over: one span holding
 /// every input, so that a start is known up to its end, and starting then
-/// ending gives the extent inserting the span gives.
-fn up_extent() -> Extent {
-    Extent::from_spans(vec![span(i64::MIN, 100)])
+/// ending gives the observation time inserting the span gives.
+fn up_observation_time() -> ObservationTime {
+    ObservationTime::new(i64::MIN, 100).unwrap()
 }
 
 fn up_system() -> StreamSystem {
@@ -855,7 +855,7 @@ fn up_system() -> StreamSystem {
     system
         .insert_stream(
             "up",
-            TimeIntervalSequence::new("up").with_observed(up_extent()),
+            TimeIntervalSequence::new("up").with_observation_time(up_observation_time()),
         )
         .unwrap();
     system
@@ -865,10 +865,10 @@ fn up_system() -> StreamSystem {
 fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
     // Observed over one span, a start is known up to its end.
     let mut room = room();
-    room.observe(&up_extent()).unwrap();
+    room.observe(&up_observation_time()).unwrap();
     room.insert_stream(
         "lamp",
-        TimeIntervalSequence::new("lamp").with_observed(up_extent()),
+        TimeIntervalSequence::new("lamp").with_observation_time(up_observation_time()),
     )
     .unwrap();
     room.add_processor(Processor::new(
@@ -1034,7 +1034,7 @@ fn a_live_system_answers_every_operation_as_a_batch_one() {
             system.relabel(list[0].output().as_str(), "renamed")
         });
         if stream.from < stream.horizon {
-            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            let window = ObservationTime::new(stream.from, stream.horizon).unwrap();
             alike(&mut live, &mut batch, |system| system.observe(&window));
         }
         // Refused while read, then taken out once nothing reads them.

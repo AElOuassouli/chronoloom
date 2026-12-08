@@ -1,7 +1,10 @@
 """Draw the pixel logo, a stopwatch then L, infinity and m, into docs/assets.
 
-Each glyph is a grid of text: `#` is a pixel, `.` is empty. Edit a grid and run
-`python3 logo.py` from this folder to redraw every variant.
+Each glyph is a grid of text: `#` is a pixel, `.` is empty. Edit a grid, then
+redraw every variant (the `chronoloom-pixel-*.svg` files) from the repository
+root, in the uv project of site/, or with `make logo`:
+
+    uv run --locked --project site python site/logo.py
 """
 
 from pathlib import Path

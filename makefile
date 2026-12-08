@@ -61,6 +61,9 @@ test-rust: ## Run both crates' Rust tests
 site: ## Build the project site into site/_build with Zensical (needs uv)
 	uv run --locked --project site python site/build.py
 
+logo: ## Redraw the logo SVGs of site/docs/assets from the grids of site/logo.py (needs uv)
+	uv run --locked --project site python site/logo.py
+
 test-site: ## Test site/build.py with pytest (needs uv)
 	uv run --locked --project site pytest site/tests
 
@@ -98,4 +101,4 @@ chronoloompy-release-major: ## Release chronoloompy: bump major, commit and tag
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-25s\033[0m %s\n", $$1, $$2}'
 
-.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust site test-site lint-site chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help
+.PHONY: setup fmt lint test clean fmt-rust lint-rust test-rust site logo test-site lint-site chronoloom-release-fix chronoloom-release-minor chronoloom-release-major chronoloompy-release-fix chronoloompy-release-minor chronoloompy-release-major help

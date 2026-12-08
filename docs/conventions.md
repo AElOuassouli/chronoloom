@@ -77,6 +77,7 @@ The root [makefile](../makefile) fans out to both libraries:
 | `make test` | Tests both libraries |
 | `make clean` | Removes build artifacts and caches |
 | `make site` | Builds the project site with Zensical, with the guide, into `site/_build`; needs uv |
+| `make site-serve` | Builds the site, then serves it at http://127.0.0.1:8123/ until stopped with Ctrl-C; `SITE_PORT=8200` changes the port; needs uv |
 | `make logo` | Redraws the logo SVGs of `site/docs/assets` from the grids of `site/logo.py`; needs uv |
 | `make test-site` | Tests `site/build.py` with pytest, in `site/tests`; needs uv |
 | `make lint-site` | Lints and format-checks `site/` with ruff and the settings of `chronoloompy`; needs uv |

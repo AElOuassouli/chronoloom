@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       # ruff over site/, with the settings of chronoloompy.
       - run: make lint-site
       # The tests of site/build.py, such as which lines of the guide's Rust

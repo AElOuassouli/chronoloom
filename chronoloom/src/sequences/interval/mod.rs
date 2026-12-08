@@ -81,10 +81,11 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
-/// call or batch or in the same [`record_batch`]; a span ending at or before it is
-/// accepted, and merges into the open span when it touches it. A start at the end of
-/// the last span re-opens it: the two read as one span, but [`end_at`] refuses
-/// an end at or before the start, so the span recorded before is never cut.
+/// call, or in the same batch given to [`Sequence::record_batch`]; a span
+/// ending at or before it is accepted, and merges into the open span when it
+/// touches it. A start at the end of the last span re-opens it: the two read
+/// as one span, but [`end_at`] refuses an end at or before the start, so the
+/// span recorded before is never cut.
 /// A closed span reaching [`Timestamp::MAX`] is not open.
 ///
 /// The set operations carry openness through: their result is open when it is
@@ -245,7 +246,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// [`symmetric_difference`]: TimeIntervalSequence::symmetric_difference
 /// [`union`]: TimeIntervalSequence::union
 /// [`insert`]: TimeIntervalSequence::insert
-/// [`record_batch`]: crate::sequences::Sequence::record_batch
+/// [`Sequence::record_batch`]: crate::sequences::Sequence::record_batch
 /// [`is_observed`]: TimeIntervalSequence::is_observed
 /// [`observed`]: TimeIntervalSequence::observed
 /// [`len`]: TimeIntervalSequence::len

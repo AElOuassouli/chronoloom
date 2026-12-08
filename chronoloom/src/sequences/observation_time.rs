@@ -28,8 +28,7 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 /// mentions its observation time is unknown before its first event and after
 /// its last one. [`ObservationTime::everything`] says "observed always", for a
 /// sequence given it with `with_observation_time`. The instant [`i64::MAX`] is
-/// outside every observation time, since the span is half-open, and a point
-/// event stamped there is kept although no observation time covers it.
+/// outside every observation time, since the span is half-open.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -58,6 +57,12 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 /// start at `at` adds `[at, at + 1)`, and the open span is stored up to
 /// `t_end`, unknown after it. Moving `t_end` later extends the open span to
 /// the new end, until an end closes it and grows `T_obs` to the closed span.
+///
+/// A point stamped `i64::MAX` is the one exception: no observation time can
+/// cover it, yet inserting it keeps it, and so does widening the observation
+/// time (a stream system does that when its observation time grows). Narrowing
+/// drops it, like any event outside: `with_observation_time` and `observe`
+/// drop it, and `slice` keeps it only when the range reaches `i64::MAX`.
 ///
 /// ```
 /// use chronoloom::primitives::TimePointEvent;

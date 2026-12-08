@@ -12,9 +12,11 @@ inactive from unknown.
 A new sequence is observed over no instant, and its observation time grows
 from its data: recording an event widens it to the smallest span holding the
 observation time and the event, their hull. A point at `t` adds `[t, t + 1)`, a
-span adds itself, and a start adds its own instant; a point at `i64::MAX` is
-kept, and adds nothing. `ObservationTime::everything()` says "observed always",
-given with `with_observation_time`.
+span adds itself, and a start adds its own instant. A point at `i64::MAX`, the
+one instant no observation time covers, is kept and adds nothing, until
+narrowing drops it (the `ObservationTime` documentation says when).
+`ObservationTime::everything()` says "observed always", given with
+`with_observation_time`.
 
 ```rust
 use chronoloom::{ObservationTime, TimePointEvent, TimePointSequence};
@@ -70,8 +72,8 @@ assert!(up.is_observed(20) && !up.contains(20));
 ```
 
 `with_observation_time` sets the observation time and cuts the data to it, and
-`StreamSystem::observe` narrows the system's and every member's at once. Equality includes the
-observation time; `covers_same` does not.
+`StreamSystem::observe` narrows the system's and every stream's at once.
+Equality includes the observation time; `covers_same` does not.
 
 ## Datasets
 

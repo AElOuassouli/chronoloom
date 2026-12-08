@@ -45,8 +45,7 @@ While the span is open, `insert` refuses a span ending after the instant it was
 opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before
 that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot
 fail, skips the spans `insert` refuses. Closing the span with `end_at`, even
-past the observation time, covers what inserting the whole span covers and
-grows the observation time to the end: on a bounded observation time, it gives
+past the observation time, grows the observation time to the end and gives
 the timeline inserting the whole span gives, observation time included.
 
 ```rust

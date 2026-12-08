@@ -53,9 +53,8 @@ and one that ends before it starts is refused; point events are sorted, ties
 keeping their stored order; an observation time that ends before it starts is
 refused, and so is data outside the observation time of its sequence (a point
 stamped `i64::MAX` excepted, as documented), and a sequence saved without its
-observation time loads with the one its data grows; and a
-processor must pass `Processor::check`, so a stored processor that loads is a
-valid one. A refusal says what was wrong and names the stream's label, and
+observation time loads with the one its data grows; and a processor must pass
+`Processor::check`, so a stored processor that loads is a valid one. A refusal says what was wrong and names the stream's label, and
 a label that appears twice in a system is refused.
 
 ## Value types

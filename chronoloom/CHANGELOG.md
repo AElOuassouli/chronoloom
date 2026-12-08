@@ -62,29 +62,34 @@
   `ObservationTime::everything()` is `[i64::MIN, i64::MAX)`, and `start()`,
   `end()`, `duration()` (`end - start`, saturating at `i64::MAX`) and
   `contains(t)` read it. Every `TimeIntervalSequence` and `TimePointSequence`
-  carries an `Option<ObservationTime>`. A new sequence is observed over no
-  instant (`None`), and its observation time grows from its data: `from_spans` and
-  `from_events` give the smallest span holding their data, a point at `t`
-  adds `[t, t + 1)` (a point at `i64::MAX` is kept and adds nothing), a span
-  adds itself and a start its own instant. So a sequence is unknown before
-  its first event and after its last one, where it read as inactive before,
-  and two sequences built apart are observed together only where their data
-  overlaps: `with_observation_time(ObservationTime::everything())` says
-  "observed always". A sequence saved without its observation time loads with
-  the one its data grows. `observation_time()`, `is_observed(t)`,
-  `with_observation_time(observation_time)` and `observe(&observation_time)`
-  read, set and narrow it, clipping the data to it. Inserting an event outside the observation time
-  grows it to the span holding both, so the instants between are known
-  inactive. Equality includes the observation time; `covers_same` does not.
+  carries an `Option<ObservationTime>`, read with `observation_time()` and
+  `is_observed(t)`; equality includes it, `covers_same` does not.
+  - A new sequence is observed over no instant (`None`), and its observation
+    time grows from its data to their hull: `from_spans` and `from_events`
+    give the smallest span holding their data, and inserting an event outside
+    it grows it to the span holding both, so the instants between are known
+    inactive. A point at `t` adds `[t, t + 1)`, a span adds itself and a start
+    its own instant. A sequence is therefore unknown before its first event
+    and after its last one, and two sequences built apart are observed
+    together only where their data overlaps:
+    `with_observation_time(ObservationTime::everything())` says "observed
+    always".
+  - `with_observation_time(observation_time)` sets it and
+    `observe(&observation_time)` narrows it, both cutting the data to it.
+  - A point at `i64::MAX`, which no observation time covers, adds nothing: it
+    is kept when inserted and when the observation time widens, and dropped by
+    `with_observation_time` and `observe`, and by a `slice` that does not
+    reach `i64::MAX`.
 - The set operations and `transform` of `TimeIntervalSequence` are
-  three-valued: an instant is active, inactive or unknown, and the observation time says
-  where it is known. The result of `∪ ∩ \ △` is observed where both operands
-  are, its spans cut there, and a `transform` where the whole window each
-  instant reads is. `TimeIntervalSequence::complement` is the observed instants
-  that are not active, over the same observation time, labelled `¬A`.
+  three-valued: an instant is active, inactive or unknown, and the
+  observation time says where it is known. The result of `∪ ∩ \ △` is
+  observed where both operands are, its spans cut there, and a `transform`
+  where the whole window each instant reads is.
+  `TimeIntervalSequence::complement` is the observed instants that are not
+  active, over the same observation time, labelled `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
-  `StreamSystem`: the data and observation time inside the range, with labels kept. A
-  reversed range gives an empty, unobserved result.
+  `StreamSystem`: the data and observation time inside the range, with
+  labels kept. A reversed range gives an empty, unobserved result.
 - Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
   new last span and `end_at(t)` closes it, in time order. A start is refused
   while a span is open (`IntervalError::AfterOpenSpan`) or before the end of
@@ -95,22 +100,21 @@
   and an end at or before that start is refused, on the sequence as in one or
   several batches (`record_batch`), so the span recorded before is never cut.
   A start grows the observation time to its own instant and an end grows it to
-  the closed span, so a start then an end cover what inserting the whole span
-  covers, and give the same timeline, observation time included, when the start left
-  nothing unknown.
+  the closed span, so a start then an end give the timeline inserting the
+  whole span gives, observation time included.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
   open span is known only where it was observed: it covers the observation time from
   its start on, so its stored part and `active_duration` stop at the end of
-  the observation time. A start adds its own instant to the observation time, so on a new
-  timeline the open span is known there only and `complement` is unknown
-  after it; widening the end of the observation time with `with_observation_time` extends the open
-  span to the new end, and over
-  `ObservationTime::everything()` it reaches the end of time. Narrowing the observation time
-  (`observe`, `slice`, `with_observation_time`) and loading a saved timeline keep the
-  span open.
+  the observation time. A start adds its own instant to the observation time,
+  so on a new timeline the open span is known there only and `complement` is
+  unknown after it; moving the end of the observation time later with
+  `with_observation_time` extends the open span to the new end, and over
+  `ObservationTime::everything()` it reaches the end of time. Narrowing the
+  observation time (`observe`, `slice`, `with_observation_time`) and loading
+  a saved timeline keep the span open.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
   (`record_batch`) holding both the start and the span gives, so the result
@@ -219,16 +223,17 @@
     with its streams in label order, each a sequence document tagged with its
     type and keyed by its `label`; a label that appears twice is refused,
     naming it, and so is a stream whose observation time differs from the
-    system's, naming its label and both observation times. A system is saved without processors, and a
-    `processors` field in a system document is ignored on load. A pattern and
+    system's, naming its label and both observation times. A system is saved
+    without processors, and a `processors` field in a system document is
+    ignored on load. A pattern and
     a declared input name the stream they read under `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans are normalized, a span or an observation time
     that ends before it starts is refused, events are sorted, data outside
-    the observation time is
-    refused (a point at `i64::MAX` excepted), and a processor must pass
-    `Processor::check`.
+    the observation time is refused (a point at `i64::MAX` excepted), and a
+    processor must pass `Processor::check`. A sequence saved without its
+    observation time loads with the one its data grows.
   - Point streams of a system and the patterns of a processor are tagged with
     the `DType` of their values, as a `DType` is saved (`bool`, `integer`,
     `float` or `text`), the same names a declared input uses; any other tag is

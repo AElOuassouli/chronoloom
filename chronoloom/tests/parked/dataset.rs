@@ -10,7 +10,7 @@
 
 use chronoloom::stream_system::UpdateError;
 use chronoloom::{
-    Condition, Extent, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
+    Condition, ObservationTime, Formula, Pattern, Processor, StreamSystem, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence,
 };
 
@@ -27,16 +27,19 @@ fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).unwrap()
 }
 
-fn recording() -> Extent {
-    Extent::from_spans(vec![span(0, 600)])
+fn recording() -> ObservationTime {
+    ObservationTime::new(0, 600).unwrap()
 }
 
 fn bounds(timeline: &TimeIntervalSequence) -> Vec<(i64, i64)> {
     timeline.iter().map(|span| span.bounds()).collect()
 }
 
-fn extent_bounds(extent: &Extent) -> Vec<(i64, i64)> {
-    extent.as_slice().iter().map(|span| span.bounds()).collect()
+fn observed_bounds(observation_time: Option<ObservationTime>) -> Vec<(i64, i64)> {
+    observation_time
+        .map(|observed| (observed.start(), observed.end()))
+        .into_iter()
+        .collect()
 }
 
 fn text(pairs: &[(i64, &str)]) -> Vec<TimePointEvent<String>> {
@@ -61,7 +64,7 @@ fn motion_points() -> TimePointSequence<String> {
             (460, "motion_end"),
         ]),
     )
-    .with_observed(recording())
+    .with_observation_time(recording())
 }
 
 /// The motion state: active from each start to the next end.
@@ -78,7 +81,7 @@ fn occupancy_points() -> TimePointSequence<i64> {
         .enumerate()
         .map(|(index, count)| TimePointEvent::new(60 * index as i64, *count))
         .collect();
-    TimePointSequence::from_events("people counted", events).with_observed(recording())
+    TimePointSequence::from_events("people counted", events).with_observation_time(recording())
 }
 
 /// Level signal: crowded while the last count is above five, held to the end
@@ -98,11 +101,11 @@ fn crossing_points() -> TimePointSequence<String> {
             (30, "in"),
         ]),
     )
-    .with_observed(recording())
+    .with_observation_time(recording())
 }
 
 fn agent_timeline(label: &str, start: i64, end: i64) -> TimeIntervalSequence {
-    TimeIntervalSequence::from_spans(label, vec![span(start, end)]).with_observed(recording())
+    TimeIntervalSequence::from_spans(label, vec![span(start, end)]).with_observation_time(recording())
 }
 
 /// The members derived from the others: motion, crowding and presence.
@@ -144,7 +147,7 @@ fn motion_edges_become_a_timeline_observed_like_the_events() {
     let active = system.intervals(MOTION_ACTIVE).unwrap();
 
     assert_eq!(bounds(active), [(100, 250), (400, 460)]);
-    assert_eq!(extent_bounds(active.observed()), [(0, 600)]);
+    assert_eq!(observed_bounds(active.observation_time()), [(0, 600)]);
     // Inactive and unknown differ: the sensor watched [0, 600).
     assert!(!active.contains(300) && active.is_observed(300));
     assert!(!active.contains(700) && !active.is_observed(700));
@@ -169,7 +172,7 @@ fn a_threshold_over_sampled_counts_gives_the_crowded_spans() {
     let crowded = system.intervals(CROWDED).unwrap();
     assert_eq!(bounds(crowded), [(120, 300), (420, 600)]);
     assert!(crowded.contains(120) && !crowded.contains(300));
-    assert_eq!(extent_bounds(crowded.observed()), [(0, 600)]);
+    assert_eq!(observed_bounds(crowded.observation_time()), [(0, 600)]);
 }
 
 #[test]
@@ -207,19 +210,15 @@ fn a_dataset_stopped_early_is_not_observed_after_the_stop() {
     let mut system = building();
     let stopped_at = 450;
     system
-        .observe(&Extent::from_spans(vec![span(i64::MIN, stopped_at)]))
+        .observe(&ObservationTime::new(i64::MIN, stopped_at).unwrap())
         .unwrap();
 
     // Every member ends at the stop, whatever it observed before.
     for id in system.stream_ids() {
-        let observed = system.get(id.as_str()).unwrap().observed();
+        let observed = system.get(id.as_str()).unwrap().observation_time().unwrap();
         assert!(observed.contains(stopped_at - 1), "{id} stops too early");
         assert!(!observed.contains(stopped_at), "{id} outlives the stop");
-        assert_eq!(
-            observed.as_slice().last().map(|span| span.bounds().1),
-            Some(stopped_at),
-            "{id}"
-        );
+        assert_eq!(observed.end(), stopped_at, "{id}");
     }
 
     // Before the stop there are instants observed and inactive: the sensor
@@ -285,8 +284,8 @@ fn a_playback_window_slices_every_member_and_keeps_what_describes_them() {
             "{id}"
         );
         // Every member is observed over the window and nowhere else.
-        let observed = window.get(id).unwrap().observed();
-        assert_eq!(extent_bounds(observed), [(100, 400)], "{id}");
+        let observed = window.get(id).unwrap().observation_time();
+        assert_eq!(observed_bounds(observed), [(100, 400)], "{id}");
     }
 
     assert_eq!(

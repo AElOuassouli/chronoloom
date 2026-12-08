@@ -289,7 +289,7 @@ fn marks_with<T: PointValue>(
     )
 }
 
-/// The points of `points` whose value `accepts`, values, extent and unit kept;
+/// The points of `points` whose value `accepts`, values, observation time and unit kept;
 /// `None` when the points carry another value type than `T`.
 fn matching_with<T: PointValue>(
     points: &Sequence,
@@ -303,7 +303,7 @@ fn matching_with<T: PointValue>(
         .collect();
 
     let mut matching =
-        TimePointSequence::from_parts(typed.label().to_owned(), events, typed.observed().clone());
+        TimePointSequence::from_parts(typed.label().to_owned(), events, typed.observation_time());
     matching.set_unit(typed.unit());
     Some(matching.into())
 }

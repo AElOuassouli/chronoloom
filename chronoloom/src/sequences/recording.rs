@@ -88,8 +88,8 @@ impl Sequence {
     /// only the last span may be open: with a span opened at 0 and not
     /// closed, `{5, Some(8)}` comes while it is open.
     ///
-    /// A span not closed yet is known active over the run of the timeline's
-    /// extent holding its start, from it on, and unknown after it (see [open
+    /// A span not closed yet is known active over the timeline's observation time from
+    /// its start on, and unknown after it (see [open
     /// spans][open]).
     ///
     /// ```

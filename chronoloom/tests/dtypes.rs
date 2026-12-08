@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chronoloom::primitives::{Event, TimeIntervalEvent, TimePointEvent, Timestamp, Value};
 use chronoloom::sequences::{
-    DType, Extent, SequenceError, TimeIntervalSequence, TimePointSequence,
+    DType, ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence,
 };
 use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamSystem};
 
@@ -25,7 +25,7 @@ const INSTANTS: [Timestamp; 9] = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 /// The distance between [`INSTANTS`]: the sample of an instant is picked by
 /// the instant divided by it.
 const STEP: Timestamp = 10;
-/// The instants left by [`SLICE`] and by [`observed_extent`].
+/// The instants left by [`SLICE`] and by [`stream_observation_time`].
 const KEPT: [Timestamp; 2] = [20, 30];
 /// The range the systems are sliced to.
 const SLICE: std::ops::Range<Timestamp> = 15..35;
@@ -157,7 +157,11 @@ impl<T: Same + Into<Value>> Row for Samples<T> {
             panic!("`{id}` holds {} points on one side only", T::DTYPE);
         };
         assert_eq!(left.label(), right.label(), "the label of `{id}`");
-        assert_eq!(left.observed(), right.observed(), "the extent of `{id}`");
+        assert_eq!(
+            left.observation_time(),
+            right.observation_time(),
+            "the observation time of `{id}`"
+        );
         assert_eq!(left.len(), right.len(), "the points of `{id}`");
         for (left, right) in left.iter().zip(right.iter()) {
             assert!(
@@ -200,9 +204,9 @@ fn span(start: Timestamp, end: Timestamp) -> TimeIntervalEvent<()> {
     TimeIntervalEvent::span(start, end).expect("test spans are valid")
 }
 
-/// The extent the systems are observed over, which keeps [`KEPT`].
-fn observed_extent() -> Extent {
-    Extent::from_spans(vec![span(18, 32)])
+/// The observation time the systems are observed over, which keeps [`KEPT`].
+fn stream_observation_time() -> ObservationTime {
+    ObservationTime::new(18, 32).unwrap()
 }
 
 /// A system holding one stream of `row`'s dtype under `id`, with a point at
@@ -390,13 +394,13 @@ fn observing_a_stream_of_every_dtype_keeps_its_dtype() {
         let mut system = recorded(row.as_ref(), "stream");
 
         system
-            .observe(&observed_extent())
+            .observe(&stream_observation_time())
             .expect("observing is accepted");
 
         assert_holds(&system, row.as_ref(), "stream", &KEPT);
         assert_eq!(
-            system.get("stream").map(Sequence::observed),
-            Some(&observed_extent())
+            system.get("stream").and_then(Sequence::observation_time),
+            Some(stream_observation_time())
         );
     }
 }
@@ -410,7 +414,15 @@ fn round_trip(system: &StreamSystem) -> StreamSystem {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
+    if system.observation_time().is_some() {
+        assert_eq!(
+            keys,
+            ["format", "mode", "observation_time", "streams"],
+            "{saved}"
+        );
+    } else {
+        assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
+    }
     assert_eq!(saved["format"], 3);
 
     let text = serde_json::to_string(system).expect("the system serialises");
@@ -510,7 +522,13 @@ fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
     system
         .record_batch(batch)
         .expect("every event matches its stream");
-    let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)]);
+    // The timeline shares the system's observation time, which the points grew.
+    let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)])
+        .with_observation_time(
+            system
+                .observation_time()
+                .expect("the batch grew the observation time"),
+        );
     assert_holds_every_dtype(&system, &INSTANTS, &timeline);
 
     // Refuse: every dtype recorded into the stream of the next dtype, after
@@ -557,10 +575,10 @@ fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
     // Observe.
     let mut observed = system.clone();
     observed
-        .observe(&observed_extent())
+        .observe(&stream_observation_time())
         .expect("observing is accepted");
     let mut observed_timeline = timeline.clone();
-    observed_timeline.observe(&observed_extent());
+    observed_timeline.observe(&stream_observation_time());
     assert_holds_every_dtype(&observed, &KEPT, &observed_timeline);
 
     // Save and load.

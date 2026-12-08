@@ -6,10 +6,11 @@
 //! the two — linear in their combined length, with no sorting. Each result
 //! describes itself as the operation applied to what its operands describe, so
 //! `up.union(&busy)` is `up ∪ busy`. The result keeps the operands' unit when
-//! they have the same one, and has none otherwise.
+//! they have the same one, and has none otherwise. It is observed over the
+//! instants both operands are observed over, and its spans are cut to them.
 
 use crate::primitives::TimeIntervalEvent;
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use super::labels;
@@ -27,13 +28,15 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{ObservationTime, TimeIntervalSequence};
     ///
-    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 5)?]);
+    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 5)?])
+    ///     .with_observation_time(ObservationTime::everything());
     /// let extra = TimeIntervalSequence::from_spans("extra", vec![
     ///     TimeIntervalEvent::span(5, 9)?,
     ///     TimeIntervalEvent::span(20, 30)?,
-    /// ]);
+    /// ])
+    /// .with_observation_time(ObservationTime::everything());
     ///
     /// let either = up.union(&extra);
     /// let bounds: Vec<(i64, i64)> = either.iter().map(TimeIntervalEvent::bounds).collect();
@@ -43,16 +46,19 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn union(&self, other: &Self) -> Self {
-        let spans = union_spans(&self.spans, &other.spans);
-        // Known where both are known, and wherever either is known active.
-        let observed = union_spans(&self.observed.intersection_spans(&other.observed), &spans);
+        let observation_time =
+            ObservationTime::shared(self.observation_time, other.observation_time);
+        let spans = intersection_spans(
+            &union_spans(&self.spans, &other.spans),
+            observation_time.map(ObservationTime::span).as_slice(),
+        );
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "∪", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                observation_time,
             )
         }
         .opened_since(union_since(self.tail(), other.tail()), || {
@@ -89,22 +95,16 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {
+        // Each side's spans lie inside its own observation time, so what they
+        // share lies inside both.
         let spans = intersection_spans(&self.spans, &other.spans);
-        // Known where both are known, and wherever either is known inactive.
-        let observed = union_spans(
-            &union_spans(
-                &self.observed.intersection_spans(&other.observed),
-                &difference_spans(self.observed.as_slice(), &self.spans),
-            ),
-            &difference_spans(other.observed.as_slice(), &other.spans),
-        );
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "∩", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                ObservationTime::shared(self.observation_time, other.observation_time),
             )
         }
         .opened_since(intersection_since(self.tail(), other.tail()), || {
@@ -118,13 +118,15 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{ObservationTime, TimeIntervalSequence};
     ///
-    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 100)?]);
+    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 100)?])
+    ///     .with_observation_time(ObservationTime::everything());
     /// let maintenance = TimeIntervalSequence::from_spans("maintenance", vec![
     ///     TimeIntervalEvent::span(10, 20)?,
     ///     TimeIntervalEvent::span(30, 40)?,
-    /// ]);
+    /// ])
+    /// .with_observation_time(ObservationTime::everything());
     ///
     /// let serving = up.difference(&maintenance);
     /// let bounds: Vec<(i64, i64)> = serving.iter().map(TimeIntervalEvent::bounds).collect();
@@ -136,22 +138,18 @@ impl TimeIntervalSequence {
     pub fn difference(&self, other: &Self) -> Self {
         let label = labels::combined(&self.label, "\\", &other.label);
 
-        // Known where both are known, where this is known inactive, and where
-        // `other` is known active.
-        let observed = union_spans(
-            &union_spans(
-                &self.observed.intersection_spans(&other.observed),
-                &difference_spans(self.observed.as_slice(), &self.spans),
-            ),
-            &other.spans,
-        );
+        let observation_time =
+            ObservationTime::shared(self.observation_time, other.observation_time);
         // Only what is known stays: an instant active here is unknown, not
         // active, where `other` was not observed.
-        let spans = intersection_spans(&difference_spans(&self.spans, &other.spans), &observed);
+        let spans = intersection_spans(
+            &difference_spans(&self.spans, &other.spans),
+            observation_time.map(ObservationTime::span).as_slice(),
+        );
 
         Self {
             unit: self.shared_unit(other),
-            ..Self::from_parts(label, spans, Extent::from_normalized(observed))
+            ..Self::from_parts(label, spans, observation_time)
         }
         .opened_since(difference_since(self.tail(), other.tail()), || {
             difference_spans(&self.recorded(), &other.recorded())
@@ -170,10 +168,12 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{ObservationTime, TimeIntervalSequence};
     ///
-    /// let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]);
-    /// let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(5, 15)?]);
+    /// let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?])
+    ///     .with_observation_time(ObservationTime::everything());
+    /// let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(5, 15)?])
+    ///     .with_observation_time(ObservationTime::everything());
     ///
     /// let only_one = a.symmetric_difference(&b);
     /// let bounds: Vec<(i64, i64)> = only_one.iter().map(TimeIntervalEvent::bounds).collect();
@@ -187,20 +187,23 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn symmetric_difference(&self, other: &Self) -> Self {
-        // Known only where both are.
-        let observed = self.observed.intersection_spans(&other.observed);
+        let observation_time =
+            ObservationTime::shared(self.observation_time, other.observation_time);
         let only_one = union_spans(
             &difference_spans(&self.spans, &other.spans),
             &difference_spans(&other.spans, &self.spans),
         );
-        let spans = intersection_spans(&only_one, &observed);
+        let spans = intersection_spans(
+            &only_one,
+            observation_time.map(ObservationTime::span).as_slice(),
+        );
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "△", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                observation_time,
             )
         }
         .opened_since(

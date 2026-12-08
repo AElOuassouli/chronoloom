@@ -1,7 +1,7 @@
 //! The three-valued oracle: what is known of each instant of a timeline that
 //! may not have been observed everywhere.
 
-use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
 
 use super::{bounds, span, InstantSet, DOMAIN_END, DOMAIN_START};
 
@@ -23,21 +23,27 @@ pub enum Truth {
 }
 
 impl Truth {
-    /// Kleene's "or": active as soon as either side is.
-    pub fn or(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Active, _) | (_, Self::Active) => Self::Active,
-            (Self::Inactive, Self::Inactive) => Self::Inactive,
-            _ => Self::Unknown,
+    /// Whether the state is known: active or inactive.
+    pub fn is_known(self) -> bool {
+        self != Self::Unknown
+    }
+
+    /// The state for `active`, known.
+    pub fn known(active: bool) -> Self {
+        if active {
+            Self::Active
+        } else {
+            Self::Inactive
         }
     }
 
-    /// Kleene's "and": inactive as soon as either side is.
-    pub fn and(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Inactive, _) | (_, Self::Inactive) => Self::Inactive,
-            (Self::Active, Self::Active) => Self::Active,
-            _ => Self::Unknown,
+    /// `rule` over both states where both are known, and unknown where either
+    /// is not: an operation is observed where both operands are.
+    pub fn where_both_known(self, other: Self, rule: impl Fn(bool, bool) -> bool) -> Self {
+        if self.is_known() && other.is_known() {
+            Self::known(rule(self == Self::Active, other == Self::Active))
+        } else {
+            Self::Unknown
         }
     }
 
@@ -49,22 +55,13 @@ impl Truth {
             Self::Unknown => Self::Unknown,
         }
     }
-
-    /// Exclusive or: decided only when both sides are.
-    pub fn exclusive_or(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
-            (left, right) if left == right => Self::Inactive,
-            _ => Self::Active,
-        }
-    }
 }
 
 /// The instants observed and the instants active, over the range
 /// [`CHECK_START`] to [`CHECK_END`].
 ///
 /// Every operation is defined by the truth value of each instant, so none of
-/// them restates the extent formulas the library uses.
+/// them restates the observation time formulas the library uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Knowledge {
     /// The instants whose state is known.
@@ -114,28 +111,34 @@ impl Knowledge {
         }
     }
 
-    fn combine(&self, other: &Self, rule: impl Fn(Truth, Truth) -> Truth) -> Self {
-        Self::from_states(|instant| rule(self.state(instant), other.state(instant)))
+    /// `rule` over the two states of each instant observed by both, unknown
+    /// elsewhere.
+    fn combine(&self, other: &Self, rule: impl Fn(bool, bool) -> bool) -> Self {
+        Self::from_states(|instant| {
+            self.state(instant)
+                .where_both_known(other.state(instant), &rule)
+        })
     }
 
-    /// Union, as Kleene's "or".
+    /// Union: either side active, where both are observed.
     pub fn union(&self, other: &Self) -> Self {
-        self.combine(other, Truth::or)
+        self.combine(other, |left, right| left || right)
     }
 
-    /// Intersection, as Kleene's "and".
+    /// Intersection: both sides active, where both are observed.
     pub fn intersection(&self, other: &Self) -> Self {
-        self.combine(other, Truth::and)
+        self.combine(other, |left, right| left && right)
     }
 
-    /// Difference, as "and not".
+    /// Difference: this side active and the other not, where both are
+    /// observed.
     pub fn difference(&self, other: &Self) -> Self {
-        self.combine(other, |left, right| left.and(right.not()))
+        self.combine(other, |left, right| left && !right)
     }
 
-    /// Symmetric difference, as exclusive or.
+    /// Symmetric difference: exactly one side active, where both are observed.
     pub fn symmetric_difference(&self, other: &Self) -> Self {
-        self.combine(other, Truth::exclusive_or)
+        self.combine(other, |left, right| left != right)
     }
 
     /// Complement, as negation.
@@ -144,13 +147,12 @@ impl Knowledge {
     }
 
     /// The transform, decided from the window of instants each result instant
-    /// reads.
+    /// reads, `[u - max(alpha, beta), u - min(alpha, beta)]`.
     ///
-    /// A widening transform (`alpha <= beta`) is active when the window
-    /// `[u - beta, u - alpha]` holds an active instant, and decided inactive
-    /// when all of it is observed. A narrowing one is active when the window
-    /// `[u - alpha, u - beta]` is all active, and decided inactive when it
-    /// holds an instant known inactive. Instants past the range are unknown.
+    /// An instant is observed when its whole window is. A widening transform
+    /// (`alpha <= beta`) is active there when the window holds an active
+    /// instant, and a narrowing one when all of the window is active. Instants
+    /// past the range are unknown.
     pub fn transform(&self, alpha: i64, beta: i64) -> Self {
         let (low, high) = (alpha.min(beta), alpha.max(beta));
         let widening = alpha <= beta;
@@ -164,22 +166,12 @@ impl Knowledge {
                     }
                 })
                 .collect();
-            let any = |wanted: Truth| window.contains(&wanted);
-            let all = |wanted: Truth| window.iter().all(|&state| state == wanted);
-            if widening {
-                if any(Truth::Active) {
-                    Truth::Active
-                } else if !any(Truth::Unknown) {
-                    Truth::Inactive
-                } else {
-                    Truth::Unknown
-                }
-            } else if all(Truth::Active) {
-                Truth::Active
-            } else if any(Truth::Inactive) {
-                Truth::Inactive
-            } else {
+            if !window.iter().all(|state| state.is_known()) {
                 Truth::Unknown
+            } else if widening {
+                Truth::known(window.contains(&Truth::Active))
+            } else {
+                Truth::known(window.iter().all(|&state| state == Truth::Active))
             }
         })
     }
@@ -188,7 +180,7 @@ impl Knowledge {
 /// Check `timeline` against `expected`: the same active spans, and the same
 /// instants observed, on every instant the oracle can decide.
 pub fn assert_knows(timeline: &TimeIntervalSequence, expected: &Knowledge, context: &str) {
-    // An extent of everything runs past the range the oracle knows about.
+    // The observation time of everything reaches past the range the oracle knows about.
     let within_range: Vec<(i64, i64)> = bounds(timeline)
         .into_iter()
         .map(|(start, end)| (start.max(CHECK_START), end.min(CHECK_END)))
@@ -215,13 +207,12 @@ pub fn assert_knows(timeline: &TimeIntervalSequence, expected: &Knowledge, conte
     }
 }
 
-/// The oracle's observed set for `extent`, within the checked range.
-pub fn observed_instants(extent: &Extent) -> InstantSet {
+/// The oracle's observed set for `observation_time`, within the checked range.
+pub fn observed_instants(observation_time: Option<ObservationTime>) -> InstantSet {
     let range = span(CHECK_START, CHECK_END);
-    let inside: Vec<TimeIntervalEvent<()>> = extent
-        .as_slice()
-        .iter()
-        .filter_map(|run| run.intersection(&range))
+    let inside: Vec<TimeIntervalEvent<()>> = observation_time
+        .and_then(|observed| span(observed.start(), observed.end()).intersection(&range))
+        .into_iter()
         .collect();
     InstantSet::from_spans(&inside)
 }

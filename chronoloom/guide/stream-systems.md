@@ -63,3 +63,40 @@ assert_eq!(
     })
 );
 ```
+
+## When the system was recording
+
+The system has an observation time of its own, `observation_time()`, `None`
+for a new system: when it was recording. Every stream shares it. Recording
+into any stream grows it to the hull of what every stream was observed over,
+and every stream gets it, so a stream that said nothing while another reported
+is known inactive there, and an open span is stored up to the shared end.
+`insert_stream` grows it to cover the inserted stream, and
+`set_observation_time` widens it, refusing one that does not cover it
+(`RecordError::NotCovering`). `observe` and `slice` narrow it, cutting the
+data outside. A refused change leaves it as it was.
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::{Event, ObservationTime, StreamSystem, TimeIntervalSequence};
+
+let mut house = StreamSystem::batch();
+house.insert_stream(TimeIntervalSequence::new("kitchen")).unwrap();
+house.insert_stream(TimeIntervalSequence::new("hall")).unwrap();
+house.record_batch(BTreeMap::from([
+    ("kitchen".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+    ("hall".to_owned(), vec![Event::Interval { start: 20, end: None }]),
+])).unwrap();
+
+// Both streams are observed over [0, 21): the kitchen is known inactive at 20.
+let recording = ObservationTime::new(0, 21).unwrap();
+assert_eq!(house.observation_time(), Some(recording));
+let kitchen = house.intervals("kitchen").unwrap();
+assert!(kitchen.is_observed(20) && !kitchen.contains(20));
+
+// Widening it extends the hall's open span to the new end.
+house.set_observation_time(ObservationTime::new(0, 60).unwrap()).unwrap();
+assert_eq!(house.intervals("hall").unwrap()[0].bounds(), (20, 60));
+assert!(house.intervals("hall").unwrap().is_open());
+```

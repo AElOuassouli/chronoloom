@@ -10,7 +10,7 @@ mod streams;
 use serde_json::json;
 
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
-use chronoloom::{Extent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalSequence};
 
 use common::{bounds, for_each_seed, property_cases, span};
 use streams::{empty_streams, stream, updates};
@@ -40,7 +40,7 @@ fn both_modes_save_the_same_format_3_document_but_for_the_mode_and_load_it_back(
             assert_eq!(live.record_batch(for_live), batch.record_batch(for_batch));
         }
         if stream.from < stream.horizon {
-            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            let window = ObservationTime::new(stream.from, stream.horizon).unwrap();
             assert_eq!(live.observe(&window), batch.observe(&window));
         }
 

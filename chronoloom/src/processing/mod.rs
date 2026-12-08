@@ -2,7 +2,7 @@
 //! that turn the streams of a system into new ones.
 //!
 //! A [`Formula`] says what a state is: active between one kind of event and
-//! the next, while a value stays within bounds, or wherever other states are.
+//! the next, held for a duration after an event, or wherever other states are.
 //! It is a tree whose leaves read a [`StreamSystem`] through [`Pattern`]s
 //! (a stream's label and a [`Condition`] on the points' values) and whose inner nodes are
 //! the set algebra of [`TimeIntervalSequence`]. [`Events`] are the formulas

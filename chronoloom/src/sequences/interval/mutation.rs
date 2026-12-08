@@ -2,7 +2,7 @@
 //! and the covered total before it returns.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 
 use super::normalization::{span_ticks, OVERFLOW, UNDERFLOW};
 use super::operations::{intersection_spans, union_spans};
@@ -40,8 +40,9 @@ impl TimeIntervalSequence {
     ///   and the start is then before its end, as [`start_at`] refuses it.
     ///
     /// A span ending at or before that instant is accepted; one touching or
-    /// overlapping the open span merges into it, and the extent it grows
-    /// extends the open span.
+    /// overlapping the open span merges into it. It cannot grow the
+    /// observation time past the open instant, so only a later end of it
+    /// (`with_observation_time`) extends the open span.
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
@@ -82,8 +83,10 @@ impl TimeIntervalSequence {
         }
 
         // An event is evidence that its instants were observed.
-        let grew = !self.observed.covers(span.start(), span.end());
-        self.observed.grow(&[span]);
+        let grew = !self
+            .observation_time
+            .is_some_and(|observed| observed.covers(span.start(), span.end()));
+        self.observation_time = ObservationTime::hull(self.observation_time, &[span]);
 
         // Both comparisons are non-strict, which is what makes merely touching
         // spans merge rather than sit adjacent. The invariant makes everything
@@ -134,14 +137,11 @@ impl TimeIntervalSequence {
     /// Open a new last span at `at`: the state became active then, and its end
     /// is not known yet.
     ///
-    /// The instant `at` is observed, so the [`observed`] extent grows to hold
-    /// it, and no further: the open span covers the run of the extent holding
-    /// `at`, from `at` on, and is unknown after it (see [the type
-    /// documentation][open]). The runs after it are left out of the extent,
-    /// since the span may have ended in the gap before them, and the extent of
-    /// everything, the default, is cut at `at`: a start alone says nothing of
-    /// the instants after it. A start at the end of the last span re-opens that
-    /// span, since the two would touch: reading the timeline sees one span,
+    /// The instant `at` is observed, so the [`observation_time`] grows to hold
+    /// it: the open span covers the observation time from `at` on, and is
+    /// unknown after it (see [the type documentation][open]). Moving the end
+    /// of the observation time later extends the open span to the new end. A start at the end of the last span
+    /// re-opens that span, since the two would touch: reading the timeline sees one span,
     /// and [`open_start`] is that span's start, but the span was re-opened at
     /// `at`, and [`end_at`] refuses an end at or before it. Ending it later with
     /// [`end_at`] covers what inserting the whole span covers.
@@ -164,9 +164,9 @@ impl TimeIntervalSequence {
     /// up.start_at(10)?;
     /// assert_eq!(up.start_at(12), Err(IntervalError::AfterOpenSpan { open: 10, start: 12 }));
     ///
-    /// // On the default extent, known at the start only: unknown after it.
+    /// // Observed at the start only: unknown after it.
     /// assert_eq!(up.active_duration(), 1);
-    /// assert!(up.is_observed(10) && !up.is_observed(11));
+    /// assert!(up.contains(10) && up.is_observed(10) && !up.is_observed(11));
     ///
     /// up.end_at(20)?;
     /// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 20)));
@@ -176,7 +176,7 @@ impl TimeIntervalSequence {
     /// ```
     ///
     /// [`end_at`]: TimeIntervalSequence::end_at
-    /// [`observed`]: TimeIntervalSequence::observed
+    /// [`observation_time`]: TimeIntervalSequence::observation_time
     /// [`open_start`]: TimeIntervalSequence::open_start
     /// [open]: TimeIntervalSequence#an-open-last-span
     pub fn start_at(&mut self, at: Timestamp) -> Result<(), IntervalError> {
@@ -199,11 +199,10 @@ impl TimeIntervalSequence {
         }
 
         // The start is evidence that its instant was observed, and of nothing
-        // after it. No span reaches past `at`, so cutting the extent after it
-        // cuts no span.
-        self.observed.grow(&[TimeIntervalEvent::raw(at, at + 1)]);
+        // after it.
+        self.observation_time =
+            ObservationTime::hull(self.observation_time, &[TimeIntervalEvent::raw(at, at + 1)]);
         self.open = Some(OpenSpan::at(at));
-        self.forget_after_open_run();
         self.settle_open_span();
         Ok(())
     }
@@ -212,10 +211,9 @@ impl TimeIntervalSequence {
     /// longer active.
     ///
     /// The span becomes `[since, at)`, from the instant it was (re-)opened, as
-    /// though it had been inserted whole: the [`observed`] extent grows to hold
-    /// it, so an end past the extent is accepted, and it covers a gap the
-    /// start left unknown. Ending at
-    /// [`Timestamp::MAX`] closes the span too, covered until the end of time.
+    /// though it had been inserted whole: the [`observation_time`] grows to
+    /// hold it, so an end past the observation time is accepted, and it covers what the
+    /// start left unknown. Ending at [`Timestamp::MAX`] closes the span too, covered until the end of time.
     /// The spans recorded before it stay as they were, and so does what a
     /// derived or loaded open span recorded past `at`.
     ///
@@ -244,7 +242,7 @@ impl TimeIntervalSequence {
     /// # Ok::<(), IntervalError>(())
     /// ```
     ///
-    /// [`observed`]: TimeIntervalSequence::observed
+    /// [`observation_time`]: TimeIntervalSequence::observation_time
     pub fn end_at(&mut self, at: Timestamp) -> Result<(), IntervalError> {
         let Some(open) = self.open.filter(|open| at > open.since) else {
             return Err(IntervalError::NoOpenSpan { end: at });
@@ -276,10 +274,9 @@ impl TimeIntervalSequence {
     }
 
     /// Open the timeline's last span at `start`, read back from a saved
-    /// timeline: unchecked, and extended over the first run of the extent past
-    /// `start`, absorbing the spans there, the runs after it left out of the
-    /// extent as after a start. The closed span holding `start`,
-    /// even one starting there, is what was recorded across it.
+    /// timeline: unchecked, and extended over the observation time past `start`,
+    /// absorbing the spans there. The closed span holding `start`, even one starting
+    /// there, is what was recorded across it.
     #[cfg(feature = "serde")]
     pub(crate) fn reopen(&mut self, start: Timestamp) {
         let mut open = OpenSpan::at(start);
@@ -287,14 +284,13 @@ impl TimeIntervalSequence {
             open.recorded_until = holding.end();
         }
         self.open = Some(open);
-        self.forget_after_open_run();
         self.clip();
         self.settle_open_span();
     }
 
     /// Restore the open span's invariant after an insert: in full when the
-    /// extent grew, and otherwise only its start, since a span inside the
-    /// extent adds no instant after the open instant that it does not cover
+    /// observation time grew, and otherwise only its start, since a span
+    /// inside the observation time adds no instant after the open instant that it does not cover
     /// already. Logarithmic then.
     fn follow_open_span(&mut self, grew: bool) {
         if grew {
@@ -316,53 +312,34 @@ impl TimeIntervalSequence {
         }
     }
 
-    /// Restore the open span's invariant after the extent narrowed: what was
-    /// recorded across the open instant lies inside the extent, up to the end
-    /// of the observed run holding that instant, and the start follows the
-    /// spans that are left.
+    /// Restore the open span's invariant after the observation time narrowed:
+    /// the observation time holds the open instant, moved to its start when it
+    /// begins later, and the timeline is closed when it ends at or before that
+    /// instant, since the open span is then known over no instant; what was
+    /// recorded across the open instant lies inside the observation time, and
+    /// the start follows the spans that are left.
     pub(super) fn fit_open_span(&mut self) {
         let Some(open) = &mut self.open else {
             return;
         };
-        let run_end = self
-            .observed
-            .as_slice()
-            .iter()
-            .find(|run| run.start() <= open.since && open.since < run.end())
-            .map(TimeIntervalEvent::end);
-        open.recorded_until = run_end.map_or(open.since, |end| open.recorded_until.min(end));
+        let Some(observed) = self
+            .observation_time
+            .filter(|observed| open.since < observed.end())
+        else {
+            self.open = None;
+            return;
+        };
+        if open.since < observed.start() {
+            open.since = observed.start();
+            open.recorded_until = open.recorded_until.max(open.since);
+        }
+        open.recorded_until = open.recorded_until.min(observed.end());
         self.follow_open_start();
     }
 
-    /// Cut the extent after the first observed run reaching past the instant
-    /// the open span was opened, the run holding it when it is observed: what
-    /// happened in a later run is unknown, since the span may have ended in the
-    /// gap before it. The extent of everything is no claim about the future, so
-    /// it is cut after that instant. Only the extent is cut; the caller cuts the
-    /// spans to it.
-    pub(super) fn forget_after_open_run(&mut self) {
-        let Some(since) = self.open.map(|open| open.since) else {
-            return;
-        };
-        let runs = self.observed.as_slice();
-        let cut = if self.observed == Extent::everything() {
-            since.saturating_add(1)
-        } else {
-            let first = runs.partition_point(|run| run.end() <= since);
-            runs.get(first).map_or(since, TimeIntervalEvent::end)
-        };
-        if runs.last().is_some_and(|run| run.end() > cut) {
-            self.observed
-                .narrow(&Extent::from_normalized(vec![TimeIntervalEvent::raw(
-                    Timestamp::MIN,
-                    cut,
-                )]));
-        }
-    }
-
-    /// Restore the open span's invariant after the spans or the extent changed:
-    /// it covers every observed instant from the instant it was opened on, and
-    /// starts where the span holding that instant does.
+    /// Restore the open span's invariant after the spans or the observation
+    /// time changed: it covers every observed instant from the instant it was
+    /// opened on, and starts where the span holding that instant does.
     pub(super) fn settle_open_span(&mut self) {
         let Some(since) = self.open.map(|open| open.since) else {
             return;
@@ -372,7 +349,7 @@ impl TimeIntervalSequence {
         }
         let tail = intersection_spans(
             &[TimeIntervalEvent::raw(since, Timestamp::MAX)],
-            self.observed.as_slice(),
+            self.observation_time.map(ObservationTime::span).as_slice(),
         );
         let spans = union_spans(&self.spans, &tail);
         self.active_duration = spans.iter().fold(0u64, |total, span| {

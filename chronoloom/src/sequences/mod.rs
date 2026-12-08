@@ -77,8 +77,8 @@
 
 mod dtypes;
 mod errors;
-pub mod extent;
 pub mod interval;
+pub mod observation_time;
 mod recording;
 mod sequence;
 mod sequence_slice;
@@ -88,8 +88,8 @@ mod unit;
 pub use crate::primitives::{DType, PointValue};
 pub(crate) use dtypes::{dtypes, Holds};
 pub use errors::SequenceError;
-pub use extent::Extent;
 pub use interval::TimeIntervalSequence;
+pub use observation_time::ObservationTime;
 pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
 pub use time_point::TimePointSequence;

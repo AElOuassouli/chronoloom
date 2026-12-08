@@ -1,5 +1,6 @@
-//! A [`StreamSystem`] as a document: its mode and its streams in label order,
-//! each a sequence document whose `label` is its key in the system.
+//! A [`StreamSystem`] as a document: its mode, its observation time and its
+//! streams in label order, each a sequence document whose `label` is its key
+//! in the system and whose observation time is the system's.
 
 use core::fmt;
 use std::collections::BTreeSet;
@@ -7,7 +8,7 @@ use std::collections::BTreeSet;
 use serde::de::{self, value, DeserializeSeed, IntoDeserializer, MapAccess};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::sequences::Sequence;
+use crate::sequences::{ObservationTime, Sequence};
 use crate::stream_system::{DatasetMode, StreamSystem};
 
 use super::point_values::DocumentValue;
@@ -53,11 +54,14 @@ crate::sequences::dtypes!(sequence_ref_with,);
 #[derive(Serialize)]
 struct SystemBodyRef<'a> {
     mode: DatasetMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_time: Option<ObservationTime>,
     streams: Vec<SequenceRef<'a>>,
 }
 
 impl Serialize for StreamSystem {
-    /// Saves the mode and the streams in label order, each point stream
+    /// Saves the mode, the observation time when there is one, and the
+    /// streams in label order, each point stream
     /// tagged with its [`DType`](crate::primitives::DType) (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
@@ -74,6 +78,7 @@ impl Serialize for StreamSystem {
             format: Format,
             body: SystemBodyRef {
                 mode: self.mode(),
+                observation_time: self.observation_time(),
                 streams,
             },
         }
@@ -228,12 +233,18 @@ impl<'de, A: MapAccess<'de>> LabelledMap<A> {
 #[derive(Deserialize)]
 struct SystemBody {
     mode: DatasetMode,
+    #[serde(default)]
+    observation_time: Option<ObservationTime>,
     streams: Vec<StreamBody>,
 }
 
 /// Build every stream of a document through the checks of its own, refusing
-/// a label that appears twice.
-fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Sequence>, E> {
+/// a label that appears twice and a stream whose observation time is not the
+/// system's.
+fn build_streams<E: de::Error>(
+    streams: Vec<StreamBody>,
+    observation_time: Option<ObservationTime>,
+) -> Result<Vec<Sequence>, E> {
     let mut seen = BTreeSet::new();
     let mut loaded = Vec::new();
     for StreamBody { label, sequence } in streams {
@@ -246,6 +257,16 @@ fn build_streams<E: de::Error>(streams: Vec<StreamBody>) -> Result<Vec<Sequence>
         let sequence = sequence
             .build()
             .map_err(|problem| E::custom(stream_error(&label, problem)))?;
+        if sequence.observation_time() != observation_time {
+            return Err(E::custom(stream_error(
+                &label,
+                format_args!(
+                    "observed over {}, not over the system's observation time {}",
+                    ObservationTime::describe(sequence.observation_time()),
+                    ObservationTime::describe(observation_time),
+                ),
+            )));
+        }
         loaded.push(sequence);
     }
     Ok(loaded)
@@ -256,8 +277,9 @@ impl<'de> Deserialize<'de> for StreamSystem {
     ///
     /// # Errors
     ///
-    /// Refuses a document of an unknown mode, a stream that breaks an invariant,
-    /// naming its label, and a label that appears twice.
+    /// Refuses a document of an unknown mode, a stream that breaks an invariant
+    /// or whose observation time differs from the system's, naming its label,
+    /// and a label that appears twice.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Document {
             format: Format,
@@ -265,13 +287,18 @@ impl<'de> Deserialize<'de> for StreamSystem {
         } = Document::<SystemBody>::deserialize(deserializer)?;
         let mut system = Self::batch();
 
-        for sequence in build_streams(body.streams)? {
+        for sequence in build_streams(body.streams, body.observation_time)? {
             let label = sequence.label().to_owned();
             system
                 .insert_stream(sequence)
                 .map_err(|error| de::Error::custom(stream_error(&label, error)))?;
         }
 
+        if let Some(observation_time) = body.observation_time {
+            system
+                .set_observation_time(observation_time)
+                .map_err(de::Error::custom)?;
+        }
         system.set_mode(body.mode);
         Ok(system)
     }

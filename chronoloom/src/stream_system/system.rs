@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
 use crate::primitives::{Event, Timestamp};
-use crate::sequences::{Extent, TimeIntervalSequence, TimePointSequence};
+use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
 
 use super::streams::{self, Streams};
@@ -12,11 +12,12 @@ use super::{DatasetMode, RecordError};
 
 /// The streams of a subject, kept up to date as data arrives.
 ///
-/// A stream system is two things: its [`DatasetMode`] and its streams, each a
-/// [`Sequence`] held under its [`label`](Sequence::label), which is unique
-/// within the system. A stream is the raw data: a point sequence of a basic
-/// value type (see [`PointValue`](crate::PointValue)) or a timeline, with its
-/// extent.
+/// A stream system is three things: its [`DatasetMode`], its observation
+/// time, and its streams, each a [`Sequence`] held under its
+/// [`label`](Sequence::label), which is unique within the system. A stream is
+/// the raw data: a point sequence of a basic value type (see
+/// [`PointValue`](crate::PointValue)) or a timeline, with its observation
+/// time.
 ///
 /// # Modes
 ///
@@ -37,6 +38,54 @@ use super::{DatasetMode, RecordError};
 /// streams they name, as [`Sequence::record_batch`] records them. Every
 /// change is all or nothing: if recording into any stream fails, the system
 /// is left as it was.
+///
+/// # Observation time
+///
+/// The system's [`observation_time`](StreamSystem::observation_time) is when
+/// it was recording, `None` for a new system. Every stream's observation time
+/// lies inside the system's, and in this version equals it: a stream is
+/// observed whenever the system is, whether or not it reported.
+///
+/// - Recording grows it to the hull of itself and of every stream's, as each
+///   stream grows its own from its data, and every stream gets it, so an open
+///   span in any stream is stored up to the shared end. A refused change
+///   leaves it as it was.
+/// - [`insert_stream`](StreamSystem::insert_stream) grows it to cover the
+///   inserted stream's, and every stream, the new one included, gets it.
+/// - [`set_observation_time`](StreamSystem::set_observation_time) widens it,
+///   and refuses one that does not cover it
+///   ([`RecordError::NotCovering`]).
+/// - [`observe`](StreamSystem::observe) and [`slice`](StreamSystem::slice)
+///   narrow it, cutting the data outside, to `None` when nothing is left.
+///
+/// Relabelling, removing a stream and switching the mode keep it.
+///
+/// ```
+/// use std::collections::BTreeMap;
+///
+/// use chronoloom::primitives::Event;
+/// use chronoloom::sequences::ObservationTime;
+/// use chronoloom::stream_system::StreamSystem;
+/// use chronoloom::TimeIntervalSequence;
+///
+/// let mut house = StreamSystem::batch();
+/// house.insert_stream(TimeIntervalSequence::new("kitchen"))?;
+/// house.insert_stream(TimeIntervalSequence::new("hall"))?;
+/// assert_eq!(house.observation_time(), None);
+///
+/// house.record_batch(BTreeMap::from([
+///     ("kitchen".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+///     ("hall".to_owned(), vec![Event::Interval { start: 20, end: Some(30) }]),
+/// ]))?;
+/// let recording = ObservationTime::new(0, 30)?;
+/// assert_eq!(house.observation_time(), Some(recording));
+///
+/// // The kitchen is known inactive while the hall reported, and the reverse.
+/// let kitchen = house.intervals("kitchen").unwrap();
+/// assert_eq!(kitchen.observation_time(), Some(recording));
+/// assert!(!kitchen.contains(25) && kitchen.is_observed(25));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// A processor reads a system without changing it: its result can be
 /// inserted as a new stream.
@@ -76,6 +125,9 @@ use super::{DatasetMode, RecordError};
 pub struct StreamSystem {
     /// How the system takes its data.
     mode: DatasetMode,
+    /// When the system was recording: every stream's observation time equals
+    /// it.
+    observation_time: Option<ObservationTime>,
     /// The streams, by label: each key equals its sequence's
     /// [`label`](Sequence::label), kept so by giving out only `&Sequence`.
     streams: Streams,
@@ -109,7 +161,63 @@ impl StreamSystem {
     const fn empty(mode: DatasetMode) -> Self {
         Self {
             mode,
+            observation_time: None,
             streams: BTreeMap::new(),
+        }
+    }
+
+    /// When the system was recording, `None` while it has observed no
+    /// instant. Every stream's observation time equals it.
+    #[must_use]
+    pub const fn observation_time(&self) -> Option<ObservationTime> {
+        self.observation_time
+    }
+
+    /// Widen the observation time of the system, and of every stream, to
+    /// `observation_time`, cutting nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`RecordError::NotCovering`] if `observation_time` does not cover the
+    /// system's; nothing changes then.
+    pub fn set_observation_time(
+        &mut self,
+        observation_time: ObservationTime,
+    ) -> Result<(), RecordError> {
+        match self.mode {
+            DatasetMode::Batch | DatasetMode::Live => {
+                if let Some(current) = self.observation_time {
+                    if !observation_time.covers(current.start(), current.end()) {
+                        return Err(RecordError::NotCovering {
+                            current,
+                            requested: observation_time,
+                        });
+                    }
+                }
+                self.observation_time = Some(observation_time);
+                self.share_observation_time();
+                Ok(())
+            }
+        }
+    }
+
+    /// Grow the system's observation time to the hull of itself and every
+    /// stream's, then give it to every stream that does not hold it yet: a
+    /// stream that already holds it is left untouched, so recording inside
+    /// the observation time costs nothing in the other streams.
+    fn share_observation_time(&mut self) {
+        self.observation_time = self
+            .streams
+            .values()
+            .fold(self.observation_time, |hull, stream| {
+                ObservationTime::joined(hull, stream.observation_time())
+            });
+        if let Some(observation_time) = self.observation_time {
+            for stream in self.streams.values_mut() {
+                if stream.observation_time() != Some(observation_time) {
+                    stream.widen_observation_time(observation_time);
+                }
+            }
         }
     }
 
@@ -125,7 +233,8 @@ impl StreamSystem {
     }
 
     /// Record `event` into the stream labelled `label`, as
-    /// [`Sequence::record_event`] records it.
+    /// [`Sequence::record_event`] records it, then share the observation time
+    /// it grew with every stream.
     ///
     /// # Errors
     ///
@@ -146,13 +255,16 @@ impl StreamSystem {
                     .map_err(|error| RecordError::Refused {
                         stream: label.to_owned(),
                         error,
-                    })
+                    })?;
+                self.share_observation_time();
+                Ok(())
             }
         }
     }
 
     /// Record each list of `events` into the stream under its label, as
-    /// [`Sequence::record_batch`] records it, all or nothing across streams.
+    /// [`Sequence::record_batch`] records it, all or nothing across streams,
+    /// then share the observation time it grew with every stream.
     ///
     /// # Errors
     ///
@@ -168,12 +280,16 @@ impl StreamSystem {
     ) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                streams::record_batch(&mut self.streams, events)
+                streams::record_batch(&mut self.streams, events)?;
+                self.share_observation_time();
+                Ok(())
             }
         }
     }
 
-    /// Add `sequence` under its [`label`](Sequence::label).
+    /// Add `sequence` under its [`label`](Sequence::label), growing the
+    /// system's observation time to cover the sequence's, and give it to
+    /// every stream, the new one included.
     ///
     /// # Errors
     ///
@@ -189,13 +305,15 @@ impl StreamSystem {
                     });
                 }
                 self.streams.insert(sequence.label().to_owned(), sequence);
+                self.share_observation_time();
                 Ok(())
             }
         }
     }
 
     /// Take the stream labelled `label` out of the system, and return it:
-    /// `None` if the system holds no stream labelled `label`.
+    /// `None` if the system holds no stream labelled `label`. The system keeps
+    /// its observation time.
     pub fn remove_stream(&mut self, label: &str) -> Option<Sequence> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => self.streams.remove(label),
@@ -218,15 +336,19 @@ impl StreamSystem {
         }
     }
 
-    /// Narrow every stream to `extent`, cutting the data outside it.
+    /// Narrow the system's observation time, and every stream's, to its
+    /// overlap with `observation_time`, cutting the data outside it: `None`
+    /// when they do not overlap.
     ///
     /// # Errors
     ///
     /// None for now.
-    pub fn observe(&mut self, extent: &Extent) -> Result<(), RecordError> {
+    pub fn observe(&mut self, observation_time: &ObservationTime) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                streams::observe(&mut self.streams, extent);
+                self.observation_time =
+                    ObservationTime::shared(self.observation_time, Some(*observation_time));
+                streams::observe(&mut self.streams, observation_time);
                 Ok(())
             }
         }
@@ -283,12 +405,18 @@ impl StreamSystem {
         self.streams.keys().map(String::as_str)
     }
 
-    /// The system cut to `range`: every stream sliced, labels and mode kept.
+    /// The system cut to `range`: its observation time narrowed to the range,
+    /// `None` when they do not overlap, every stream sliced, labels and mode
+    /// kept.
     #[must_use]
     pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());
         Self {
             mode: self.mode,
+            observation_time: ObservationTime::shared(
+                self.observation_time,
+                ObservationTime::of_range(&bounds),
+            ),
             streams: streams::slice(&self.streams, bounds),
         }
     }

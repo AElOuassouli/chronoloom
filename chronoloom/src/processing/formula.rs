@@ -11,7 +11,8 @@ use crate::stream_system::StreamSystem;
 
 use super::condition::Pattern;
 
-/// What a state is, as a tree: every node denotes a timeline, with an extent.
+/// What a state is, as a tree: every node denotes a timeline, with an
+/// observation time.
 ///
 /// Leaves read the streams of a [`StreamSystem`] and inner nodes combine what the leaves
 /// denote with the set algebra of [`TimeIntervalSequence`], so a formula is
@@ -23,14 +24,12 @@ use super::condition::Pattern;
 /// |---|---|---|
 /// | `State(stream)` | wherever the timeline `stream` is, as is | `up` |
 /// | `Between { start, end }` | from a point matching `start` until the next one matching `end` | `between(motion = "start", motion = "end")` |
-/// | `While { pattern, timeout }` | while the last sample of `pattern.stream` matches (sample and hold), for at most `timeout` ticks after it if there is one | `while(count > 5)`, `while(count > 5, within 30)` |
 /// | `Occurs(pattern)` | on `[t, t + 1)` for each matching point | `occurs(door = "open")` |
 /// | `Not(f)` | where `f` is observed and not active | `¬f` |
 /// | `And(fs)` / `Or(fs)` | where all / any of the `fs` are | `f ∧ g`, `f ∨ g` |
 /// | `Shift { formula, alpha, beta }` | `formula` with every span `[s, e)` moved to `[s + alpha, e + beta)` | `f[alpha, beta]` |
 ///
-/// A threshold (`count > 5`) is `While`, a range ("between this and that") is
-/// `While` with [`Condition::Within`], and a stream of starts and ends is `Between`.
+/// A stream of starts and ends is `Between`.
 /// Holding an event for `h` ticks is `Shift { Occurs(p), 0, h - 1 }`, which
 /// needs no variant of its own: [`hold`](Formula::hold) builds it, and holds
 /// that overlap or touch merge into one span like any other timeline.
@@ -38,22 +37,24 @@ use super::condition::Pattern;
 /// # Three-valued
 ///
 /// Every node denotes a [`TimeIntervalSequence`]: each instant is active,
-/// inactive or unknown, and the node's extent says where it is known. `Not`,
+/// inactive or unknown, and the node's observation time says where it is known. `Not`,
 /// `And`, `Or` and `Shift` call [`complement`], [`intersection`], [`union`] and
-/// [`transform`], so they mean exactly what those mean, extent included, and an
+/// [`transform`], so they mean exactly what those mean, observation time included, and an
 /// empty `And` is active everywhere while an empty `Or` is active nowhere, both
 /// observed everywhere. One difference: a `Shift` never fails. A bound at
 /// either end of the timestamp range stands for "without end" and stays put,
-/// as an extent's does, and any other bound saturates. A span on the default
-/// extent may reach the end of time, so a formula shifting it must not
-/// overflow, and its result is closed, an open span included. The leaves are
-/// defined here.
+/// as an observation time's does, and any other bound saturates. A span observed always
+/// (`ObservationTime::everything()`) may reach the end of time, so a formula shifting it must not
+/// overflow, and its result is closed, an open span included. The logic is
+/// weak Kleene (Bochvar's): an operation is known only where all its operands
+/// are, so `unknown ∨ true` is unknown, unlike SQL's `NULL`, where it is true.
+/// The leaves are defined here.
 ///
-/// - **`State`** is the stream's timeline, extent included, open span
+/// - **`State`** is the stream's timeline, observation time included, open span
 ///   included.
 /// - **`Between`** reads two patterns, which may name one stream or two. The
 ///   formula is observed over the instants both streams are, starting
-///   inactive, and points outside that extent are ignored. The points matching
+///   inactive, and points outside that observation time are ignored. The points matching
 ///   either pattern are walked in time order, ties in the order they were
 ///   recorded, and when the streams differ the points of `start` come before
 ///   those of `end` at one instant. A point is read once: while inactive, a
@@ -61,34 +62,16 @@ use super::condition::Pattern;
 ///   it there. A start while active and an end while inactive do nothing, so
 ///   the formula is total and a malformed stream is no error. A span that
 ///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
-///   A span runs from its start to its end across a gap in the extent too, as
-///   ending an open timeline does, known where the extent observed. A span
-///   that no end closes is open, "ongoing", and read as a start on a timeline
-///   is (see [open spans][open]): known active over the run of the extent
-///   holding its start, and unknown after it, the later runs included, since
-///   it may have ended in a gap. Over the extent of everything, the default,
-///   it is known at its start only. So [`State`](Self::State) over a timeline
-///   fed by starts and ends on the default extent, then given a bounded
-///   extent with [`with_observed`](TimeIntervalSequence::with_observed), is
-///   `Between` over the points that fed it, observed over the same extent.
-///   Only then: a start forgets the runs of the extent after its own, so a
-///   timeline fed over an extent with gaps set first, or narrowed afterwards
-///   as a [`StreamSystem`](crate::StreamSystem) narrows its streams, differs
-///   from `Between` after a later input: an end in a later run makes it read
-///   the gap before the end as active and the runs after the end as unknown,
-///   where `Between` reads them unknown and inactive. On the default extent
-///   a timeline knows only what its inputs say, the gaps between a span and
-///   the next start included, while `Between` reads the points as observed
-///   everywhere.
-/// - **`While`** holds the last sample: at `t` it is active when the last
-///   point of the stream at or before `t`, within the same run of its extent,
-///   matches, and where several points share an instant the last recorded
-///   one is the sample. Before the first point of a run the value is unknown,
-///   so the formula is observed from there to the end of the run. With a
-///   `timeout`, a sample at `t` holds on `[t, min(next sample, t + timeout))`
-///   and the formula is unknown from `t + timeout` to the next sample, or to
-///   the end of the run: a sensor that went silent says nothing about what
-///   follows, so the instants after it are neither active nor inactive.
+///   A span that no end closes is open, "ongoing", and read as a start on a
+///   timeline is (see [open spans][open]): known active up to the end of
+///   the observation time, and unknown after it. So [`State`](Self::State) over a timeline
+///   fed by starts and ends, then given a bounded observation time with
+///   [`with_observation_time`](TimeIntervalSequence::with_observation_time),
+///   is `Between` over the points that fed it, observed over the same
+///   observation time. Left to grow from their data, the two observation times
+///   differ: a timeline ends its observation time at
+///   its last end, or one tick after its last start, and the points one tick
+///   after the last of them.
 /// - **`Occurs`** is observed wherever the stream is, and active on the
 ///   instant of each matching point: a point says nothing about the instants
 ///   between points.
@@ -101,7 +84,7 @@ use super::condition::Pattern;
 /// A result is open when its state is ongoing because an input's is: an open
 /// span means "active until an end that is not known yet", so the result is
 /// open exactly when, reading every open input as active for good past its
-/// extent, it is active for good, and it would not be without them. `Not`,
+/// observation time, it is active for good, and it would not be without them. `Not`,
 /// `And` and `Or` follow [`complement`], [`intersection`] and [`union`]:
 ///
 /// - `And` is open when every part is open or known active to the end of time,
@@ -109,7 +92,7 @@ use super::condition::Pattern;
 /// - `Or` is open when a part is open and none is known active to the end of
 ///   time, from the earliest instant a part was opened;
 /// - `Not` is closed: where the input is open, its complement is inactive up
-///   to the extent's end and unknown after, so nothing about it is ongoing.
+///   to the end of the observation time and unknown after, so nothing about it is ongoing.
 ///
 /// A result is opened at the instant the list above gives, which may be later
 /// than the instants its inputs were opened at. Closing it keeps what the
@@ -118,22 +101,22 @@ use super::condition::Pattern;
 /// `Or` of an open `State` and a closed one with a span after the open instant,
 /// apart from the open span, is closed: a state still active reads as ended.
 /// `Between` is open when a start has no end, `Shift` closes its result, and
-/// `While` and `Occurs`, which read points, are closed.
+/// `Occurs`, which reads points, is closed.
 ///
 /// Openness is decided operation by operation, from what each operand says,
-/// so formulas with the same spans and extent may differ in it. For one,
+/// so formulas with the same spans and observation time may differ in it. For one,
 /// `a ∨ (a ∨ b)` may be open where `a ∨ b` is closed. The closed spans of `a`
 /// after the instant `a ∨ b` opens at, not one block with it, close `a ∨ b`.
 /// The outer `Or`, open from the later instant `a` was opened at, finds one
 /// block from there in what the closed `a ∨ b` covers, and reads as one span
 /// with the block before it. Compare such results with
 /// [`covers_same`](TimeIntervalSequence::covers_same) and
-/// [`observed`](TimeIntervalSequence::observed) rather than `==`, which
+/// [`observation_time`](TimeIntervalSequence::observation_time) rather than `==`, which
 /// includes openness.
 ///
 /// Do not end a derived timeline by hand. Closing it before its own open
 /// instant is refused although its inputs accept that end, and
-/// [`end_at`](TimeIntervalSequence::end_at) inside its extent makes the
+/// [`end_at`](TimeIntervalSequence::end_at) inside its observation time makes the
 /// instants after the end known inactive, where evaluating again from the
 /// closed inputs says unknown: send ends to the recorded streams it reads,
 /// and evaluate again.
@@ -141,13 +124,15 @@ use super::condition::Pattern;
 /// Closing the open inputs with [`end_at(t)`](TimeIntervalSequence::end_at)
 /// then evaluating gives what evaluating then closing the result at `t` gives
 /// when the inputs agree on where they stop speaking: every open input
-/// observed with no gap from one common instant, before which every closed
+/// observed from one common instant, before which every closed
 /// span starts and after which every span was opened, to one common end, and
-/// every closed input saying from that end on what it says to the end of
-/// time. For an `And` or `Or` of `State`s, closed at or after the common end,
-/// the timelines are equal; closed before it, inside the extents, the spans
-/// are, and what is known may differ, since an end makes the instants after it
-/// known inactive in the input and not always in the result. With `Not` over
+/// every closed input observed to the end of time. For an `And` or `Or` of
+/// `State`s whose result is open, closed at or after the common end, the
+/// timelines are equal; closed before it, inside the observation times, the spans are,
+/// and what is known may differ, since an end makes the instants after it
+/// known inactive in the input and not always in the result. A closed result
+/// has no end to take, so it keeps its observation time where the closed inputs
+/// grow theirs: the spans agree over its observation time. With `Not` over
 /// some of the `State`s, closed at or after the common end, the spans are
 /// still the same, but the closed result does not know what closing an input
 /// tells: that its complement is inactive from the common end to `t`. Under
@@ -157,47 +142,22 @@ use super::condition::Pattern;
 /// # Step values
 ///
 /// A value that holds until it changes (an occupancy, a counter) needs no
-/// sequence shape of its own: it is a point sequence of its changes, read with
-/// sample and hold, which is what `While` does, so "count above five" is
-/// `while_matching`. [`while_within`](Formula::while_within) adds a timeout for
-/// a sensor that may go silent: its last sample stops holding after that many
-/// ticks and what follows is unknown, not a value. [`Events::Changes`] is the
-/// canonical form of a step, the points with each repeat dropped, for a host
-/// that stores or streams only the changes.
-///
-/// ```
-/// use chronoloom::stream_system::StreamSystem;
-/// use chronoloom::{Condition, Formula, Pattern, Processor};
-/// use chronoloom::{TimePointEvent, TimePointSequence};
-///
-/// let mut room = StreamSystem::batch();
-/// room.insert_stream(TimePointSequence::from_events("count", vec![
-///     TimePointEvent::new(0, 2_i64),
-///     TimePointEvent::new(10, 9),
-///     TimePointEvent::new(100, 1),
-/// ]))?;
-///
-/// // Busy while the last count is above five, for at most 30 ticks after it.
-/// let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-/// let busy = Processor::new("busy", "busy", busy).evaluate(&room)?;
-/// let busy = busy.as_time_interval().unwrap();
-///
-/// assert_eq!(busy[0].bounds(), (10, 40));
-/// // Past the timeout the sensor was silent: unknown, not inactive.
-/// assert!(!busy.contains(50) && !busy.is_observed(50));
-/// assert!(busy.is_observed(100));
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
+/// sequence shape of its own: it is a point sequence of its changes.
+/// [`Events::Changes`] is the canonical form of a step, the points with each
+/// repeat dropped, for a host that stores or streams only the changes.
 ///
 /// # Normal form
 ///
 /// [`conjunctive_normal_form`] rewrites a formula as an `And` of `Or`s of
-/// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
-/// the same spans and extent; whether it is open may differ, since openness
+/// literals, a literal being a leaf, a `Shift`, their `Not` or `⊤`, which denotes
+/// the same spans and observation time; whether it is open may differ, since openness
 /// is decided operation by operation (see open spans above). It pushes every
-/// `Not` inward and distributes `Or` over `And`, which three-valued logic
-/// allows because it is Kleene's: its "and" and "or" are distributive and
-/// `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// `Not` inward and distributes `Or` over `And`, which weak Kleene logic
+/// allows: its "and" and "or" are distributive and `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// It uses no law that lets one side decide alone: `⊤ ∨ x` is
+/// observed only where `x` is, so a true part of an `Or` stays in its clause as
+/// the literal `⊤` rather than absorbing it, and a false part of an `And`
+/// stays as the clause `⊥`.
 /// A `Shift` is an atom, since a complement does not commute with it, but the
 /// formula inside it is normalized too. This is one more way to write a state,
 /// not a separate mechanism.
@@ -205,18 +165,17 @@ use super::condition::Pattern;
 /// ```
 /// use chronoloom::{Condition, Formula, Pattern};
 ///
-/// let hot = Formula::while_matching(Pattern::new("temperature", Condition::Greater(30.0_f64)));
-/// let humid = Formula::while_matching(Pattern::new("humidity", Condition::Greater(80.0_f64)));
+/// let hot = Formula::occurs(Pattern::new("temperature", Condition::Greater(30.0_f64)));
+/// let humid = Formula::occurs(Pattern::new("humidity", Condition::Greater(80.0_f64)));
 /// let stuffy = !hot.clone().and(humid.clone());
 ///
-/// assert_eq!(stuffy.to_string(), "¬(while(temperature > 30.0) ∧ while(humidity > 80.0))");
+/// assert_eq!(stuffy.to_string(), "¬(occurs(temperature > 30.0) ∧ occurs(humidity > 80.0))");
 /// assert_eq!(
 ///     stuffy.conjunctive_normal_form().to_string(),
-///     "(¬while(temperature > 30.0) ∨ ¬while(humidity > 80.0))",
+///     "(¬occurs(temperature > 30.0) ∨ ¬occurs(humidity > 80.0))",
 /// );
 /// ```
 ///
-/// [`Condition::Within`]: super::Condition::Within
 /// [`Events::Changes`]: super::Events::Changes
 /// [`complement`]: TimeIntervalSequence::complement
 /// [`conjunctive_normal_form`]: Formula::conjunctive_normal_form
@@ -237,18 +196,6 @@ pub enum Formula {
         start: Pattern,
         /// The points that close it.
         end: Pattern,
-    },
-    /// Active while the last sample of the pattern's stream matches, and for
-    /// at most `timeout` ticks after it if there is a timeout.
-    While {
-        /// The points that are samples.
-        pattern: Pattern,
-        /// How long a sample holds, if it does: unknown after that.
-        #[cfg_attr(
-            feature = "serde",
-            serde(default, deserialize_with = "crate::serialisation::positive_timeout")
-        )]
-        timeout: Option<Timestamp>,
     },
     /// Active on the instant of each matching point.
     Occurs(Pattern),
@@ -276,7 +223,7 @@ impl Formula {
         match self {
             Self::State(stream) => streams.push(stream),
             Self::Between { start, end } => streams.extend([&start.stream, &end.stream]),
-            Self::While { pattern, .. } | Self::Occurs(pattern) => streams.push(&pattern.stream),
+            Self::Occurs(pattern) => streams.push(&pattern.stream),
             Self::Not(inner) => inner.read_streams(streams),
             Self::And(formulas) | Self::Or(formulas) => {
                 for formula in formulas {
@@ -298,36 +245,6 @@ impl Formula {
     #[must_use]
     pub const fn between(start: Pattern, end: Pattern) -> Self {
         Self::Between { start, end }
-    }
-
-    /// Active while the last sample of the pattern's stream matches.
-    #[must_use]
-    pub const fn while_matching(pattern: Pattern) -> Self {
-        Self::While {
-            pattern,
-            timeout: None,
-        }
-    }
-
-    /// [`while_matching`](Formula::while_matching) where a sample stops holding
-    /// `timeout` ticks after it was taken, and what follows, until the next
-    /// sample, is unknown.
-    ///
-    /// # Panics
-    ///
-    /// If `timeout` is not positive: a sample that holds no time is no sample.
-    /// Like [`hold`](Formula::hold), the argument is a programming error rather
-    /// than data, so it is not a `Result`.
-    #[must_use]
-    pub fn while_within(pattern: Pattern, timeout: Timestamp) -> Self {
-        assert!(
-            timeout > 0,
-            "a sample holds at least one tick, got {timeout}"
-        );
-        Self::While {
-            pattern,
-            timeout: Some(timeout),
-        }
     }
 
     /// Active on the instant of each point the pattern matches.
@@ -393,11 +310,12 @@ impl Formula {
         }
     }
 
-    /// An `And` of `Or`s of literals that denotes the same spans and extent as
-    /// this formula; whether it is open may differ.
+    /// An `And` of `Or`s of literals that denotes the same spans and
+    /// observation time as this formula; whether it is open may differ.
     ///
-    /// A literal is a leaf (`State`, `Between`, `While`, `Occurs`) or a
-    /// `Shift`, plain or under one `Not`. The result is always an `And`, of one
+    /// A literal is a leaf (`State`, `Between`, `Occurs`) or a
+    /// `Shift`, plain or under one `Not`, or `⊤`, an empty `And`, in a clause
+    /// it would otherwise absorb. The result is always an `And`, of one
     /// `Or` per clause, even for a single literal, so its shape can be relied
     /// on; a clause or literal that repeats is kept once.
     #[must_use]
@@ -472,11 +390,16 @@ impl Normal {
             Self::Literal(literal) => vec![vec![literal]],
             Self::And(parts) => parts.into_iter().flat_map(Self::clauses).collect(),
             Self::Or(parts) => {
-                // One empty clause, which is false, and each part either
-                // extends every clause or, if it is true, absorbs them all.
+                // One empty clause, which is false, and each part extends
+                // every clause. A true part, which has no clause, stays as the
+                // literal `⊤` rather than absorbing them all: under weak Kleene
+                // `⊤ ∨ x` is observed only where `x` is.
                 let mut product: Vec<Vec<Formula>> = vec![Vec::new()];
                 for part in parts {
-                    let alternatives = part.clauses();
+                    let mut alternatives = part.clauses();
+                    if alternatives.is_empty() {
+                        alternatives.push(vec![Formula::And(Vec::new())]);
+                    }
                     let mut next = Vec::with_capacity(product.len() * alternatives.len());
                     for clause in &product {
                         for alternative in &alternatives {
@@ -504,14 +427,6 @@ impl fmt::Display for Formula {
         match self {
             Self::State(stream) => write!(f, "{stream}"),
             Self::Between { start, end } => write!(f, "between({start}, {end})"),
-            Self::While {
-                pattern,
-                timeout: None,
-            } => write!(f, "while({pattern})"),
-            Self::While {
-                pattern,
-                timeout: Some(timeout),
-            } => write!(f, "while({pattern}, within {timeout})"),
             Self::Occurs(pattern) => write!(f, "occurs({pattern})"),
             Self::Not(formula) => {
                 f.write_str("¬")?;

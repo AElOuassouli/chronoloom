@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use chronoloom::{
-    Event, Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
+    Event, ObservationTime, StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
     TimePointSequence, Value,
 };
 
@@ -22,14 +22,12 @@ const fn interval(start: i64, end: Option<i64>) -> Event {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The ticks are seconds here: the caller's choice, chronoloom never interprets them.
     let temperature = TimePointSequence::<f64>::new("temperature");
-    // The door was watched from 0 to 20 only: after 20 it is unknown.
-    let watched = Extent::from_spans(vec![TimeIntervalEvent::span(0, 20)?]);
 
     let mut room = StreamSystem::batch();
     room.insert_stream(temperature)?;
     room.insert_stream(TimePointSequence::<String>::new("log"))?;
     room.insert_stream(TimeIntervalSequence::new("running"))?;
-    room.insert_stream(TimeIntervalSequence::new("door_open").with_observed(watched))?;
+    room.insert_stream(TimeIntervalSequence::new("door_open"))?;
 
     let temperatures = vec![point(0, 20.0), point(5, 22.0), point(10, 21.0)];
     let log = vec![point(4, "door opened"), point(14, "door opened")];
@@ -43,6 +41,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("door_open".to_owned(), door_open),
     ]))?;
 
+    // The room was recording from its first event to its last, unless told
+    // otherwise, and every stream shares that: from 0 to 24. The temperature
+    // is known at 11, between its samples, and nothing is known at 24.
+    assert_eq!(room.observation_time(), Some(ObservationTime::new(0, 24)?));
+    let temperature = room
+        .points::<f64>("temperature")
+        .ok_or("no temperature sequence")?;
+    assert!(temperature.is_observed(11) && !temperature.is_observed(24));
+
     let running = room.intervals("running").ok_or("no running timeline")?;
     let door_open = room.intervals("door_open").ok_or("no door_open timeline")?;
     assert_eq!(door_open.open_start(), Some(14));
@@ -53,9 +60,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(TimeIntervalEvent::bounds)
         .collect();
     assert_eq!(spans, [(2, 4), (6, 10), (12, 14)]);
-    // Active at 3, inactive at 5 (the door is open), unknown at 22 (the door is not watched).
+    // Active at 3, inactive at 5 and 22 (the door is open, still open at 22),
+    // unknown at 30 (the room was no longer recording).
     assert!(shut_and_running.contains(3) && shut_and_running.is_observed(3));
     assert!(!shut_and_running.contains(5) && shut_and_running.is_observed(5));
-    assert!(!shut_and_running.contains(22) && !shut_and_running.is_observed(22));
+    assert!(!shut_and_running.contains(22) && shut_and_running.is_observed(22));
+    assert!(!shut_and_running.contains(30) && !shut_and_running.is_observed(30));
     Ok(())
 }

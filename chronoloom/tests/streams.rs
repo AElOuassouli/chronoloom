@@ -2,16 +2,20 @@
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/observed_over.rs"]
+mod observed_over;
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use chronoloom::primitives::{Event, IntervalError, TimeIntervalEvent, TimePointEvent, Value};
 use chronoloom::sequences::{
-    DType, Extent, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+    DType, ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
 };
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::stream_system::{PointValue, RecordError, Sequence};
+
+use observed_over::ObservedOver;
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -138,8 +142,10 @@ fn typed_reads_refuse_the_wrong_type_shape_or_label() {
 
 #[test]
 fn a_derived_timeline_is_found_under_its_default_label() {
-    let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)]);
-    let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)]);
+    let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)])
+        .with_observation_time(ObservationTime::everything());
+    let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)])
+        .with_observation_time(ObservationTime::everything());
 
     let mut system = StreamSystem::batch();
     insert(&mut system, a.union(&b));
@@ -777,21 +783,21 @@ fn slicing_with_unbounded_or_reversed_ranges() {
 
 #[test]
 fn observing_narrows_every_stream() {
-    let extent = Extent::from_spans(vec![span(0, 5)]);
+    let observation_time = ObservationTime::new(0, 5).unwrap();
     for live in [false, true] {
         let mut system = described_system();
         if live {
             system.set_mode(DatasetMode::Live);
         }
-        assert_eq!(system.observe(&extent), Ok(()));
+        assert_eq!(system.observe(&observation_time), Ok(()));
         assert_eq!(system.intervals("up").unwrap().active_duration(), 5);
         assert_eq!(system.points::<f64>("temperature").unwrap().len(), 1);
 
         // The same as a system of the narrowed sequences, inserted one by one.
         let mut up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
-        up.observe(&extent);
+        up.observe(&observation_time);
         let mut temperature = points("temperature", [(2, 1.5_f64), (8, 2.5)]);
-        temperature.observe(&extent);
+        temperature.observe(&observation_time);
         let mut expected = if live {
             StreamSystem::live()
         } else {
@@ -1025,7 +1031,7 @@ fn sequence_errors_describe_themselves() {
 fn a_shuffled_timeline_batch_records_as_its_intervals_one_by_one_in_time_order() {
     common::for_each_seed(common::property_cases(), |random, _| {
         let mut timeline = TimeIntervalSequence::from_spans("up", common::spans(random, 6))
-            .with_observed(common::extent(random));
+            .with_observed_over(common::observation_time(random));
         let mut opened = None;
         if random.chance(1, 3) {
             let after = timeline.last().map_or(0, |last| last.end());

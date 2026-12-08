@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use chronoloom::{Extent, TimePointSequence};
+use chronoloom::TimePointSequence;
 
 /// What `Between` knows of each instant of a range: `None` when unknown.
 pub struct BetweenStates {
@@ -26,12 +26,11 @@ impl BetweenStates {
 }
 
 /// The state machine of `Between` run over every observed point of `opening`
-/// and `closing` in `range`, which holds them all, across the gaps of the
-/// extent: a start opens a span when none is open, and an end closes the open
-/// one, the points of `opening` first at one instant. A span opened and closed
-/// at one instant covers it. The span left open after the last point is known
-/// over the run of the extent holding its start only, and over the default
-/// extent at that instant only.
+/// and `closing` in `range`, which holds them all: a start opens a span when
+/// none is open, and an end closes the open one, the points of `opening` first
+/// at one instant. A span opened and closed at one instant covers it. The span
+/// left open after the last point is known over the observed instants from
+/// its start on.
 pub fn between_states(
     opening: &TimePointSequence<i64>,
     closing: &TimePointSequence<i64>,
@@ -41,8 +40,6 @@ pub fn between_states(
     range: Range<i64>,
 ) -> BetweenStates {
     let observed = |instant: i64| opening.is_observed(instant) && closing.is_observed(instant);
-    let everything =
-        opening.observed() == &Extent::everything() && closing.observed() == &Extent::everything();
 
     // Each observed point at `at`, as whether it opens and whether it closes;
     // one member's points keep their order, read once each.
@@ -90,14 +87,7 @@ pub fn between_states(
     let ongoing = open;
     let known = |instant: i64| {
         observed(instant)
-            && ongoing.is_none_or(|from| {
-                instant < from
-                    || if everything {
-                        instant == from
-                    } else {
-                        (from..=instant).all(observed)
-                    }
-            })
+            && ongoing.is_none_or(|from| instant < from || (from..=instant).all(observed))
     };
     let states = range
         .map(|instant| (instant, known(instant).then(|| active[&instant])))

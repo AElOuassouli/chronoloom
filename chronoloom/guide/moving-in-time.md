@@ -7,12 +7,14 @@ here"; narrowing it asks "was this active for a solid stretch". Spans that meet
 after widening are merged, and spans narrowed away to nothing disappear.
 
 ```rust
-use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
 
+// Observed always, so that the instants around the spans are known inactive.
 let alerts = TimeIntervalSequence::from_spans("alerts", vec![
     TimeIntervalEvent::span(0, 10).unwrap(),
     TimeIntervalEvent::span(14, 20).unwrap(),
-]);
+])
+.with_observation_time(ObservationTime::everything());
 
 // Two ticks of slack on each side close the four-tick gap exactly.
 let within_two = alerts.transform(-2, 2).unwrap();
@@ -32,8 +34,8 @@ merge them, never both. It is a single pass, and the one operation that can fail
 a shift that pushes a bound outside the timestamp range returns
 `IntervalError::BoundOverflow`.
 
-The result's observed extent (see [What was observed](what-was-observed.md)) holds every instant whose
+The result's observation time (see [What was observed](what-was-observed.md)) holds every instant whose
 answer the timeline decides. Its value at `t` reads the closed window from
 `t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where the
-window holds an active instant or lies wholly inside the extent, and narrowing
+window holds an active instant or lies wholly inside the operand's observation time, and narrowing
 where the window is wholly active or holds an instant known inactive.

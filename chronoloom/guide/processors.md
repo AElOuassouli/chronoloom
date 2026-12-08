@@ -2,7 +2,7 @@
 
 Sensors report transitions as point events, or values that cross a threshold.
 Turning them into a timeline is not the business of a sequence, which holds
-data, extent and the set algebra and nothing else, nor of a stream system,
+data, its observation time and the set algebra and nothing else, nor of a stream system,
 which holds and records streams: it is a `Processor` evaluated over a
 `StreamSystem`. A `Processor` is one recipe: an id of its own (a
 `ProcessorId`), a `Recipe` (a state `Formula`, which gives a timeline, or an
@@ -50,63 +50,27 @@ room.insert_stream(output).unwrap();
 assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 ```
 
-## While
-
-`While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
-which is half-open like a span. The formula is unknown before the first sample
-of a run of the extent, and the last sample holds to the end of the run.
-
-```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Formula, Pattern};
-use chronoloom::{TimePointEvent, TimePointSequence};
-
-let mut room = StreamSystem::batch();
-room.insert_stream(TimePointSequence::from_events("temperature", vec![
-    TimePointEvent::new(0, 3.0),
-    TimePointEvent::new(10, 7.0),
-    TimePointEvent::new(20, 9.0),
-    TimePointEvent::new(30, 4.0),
-])).unwrap();
-
-let hot = Formula::while_matching(Pattern::new("temperature", Condition::Greater(5.0)));
-let mild = Formula::while_matching(Pattern::new(
-    "temperature",
-    Condition::Within { low: 5.0, high: 8.0 },
-));
-for processor in [Processor::new("hot", "hot", hot), Processor::new("mild", "mild", mild)] {
-    let mut output = processor.evaluate(&room).unwrap();
-    output.set_label(processor.output());
-    room.insert_stream(output).unwrap();
-}
-
-assert_eq!(room.intervals("hot").unwrap()[0].bounds(), (10, 30));
-assert_eq!(room.intervals("mild").unwrap()[0].bounds(), (10, 20));
-// Nothing is known before the first sample.
-assert!(!room.intervals("hot").unwrap().is_observed(-1));
-```
-
 ## Spans, holds and logical formulas
 
-A span runs from a start to the next end, across a gap in the extent too, and
-is known where the extent was observed. A start that no end follows gives an open
-span, read as a start on a timeline is: known active up to the end of the run
-of the extent holding it, with the later runs unknown, and over the default
-extent known at the start only. `Occurs` is
+A span runs from a start to the next end, and is known where its streams were
+observed. A start that no end follows gives an open span, read as a start on a
+timeline is: known active up to the end of the observation time, and on a new
+timeline at the start only, the observation time growing from its data. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
 least one: it panics otherwise). `Not`, `And`, `Or` and `Shift` mean exactly
-what `complement`, `intersection`, `union` and `transform` mean, three-valued
-extents included, except that a `Shift` never fails: a span that reaches the
+what `complement`, `intersection`, `union` and `transform` mean, observation
+times included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
-that denotes the same spans and extent (whether it is open may differ), and
+that denotes the same spans and observation time, though whether it is open may
+differ (a `⊤` stays in its clause, since `⊤ ∨ x` is observed only where `x` is), and
 `Events::Matching` and `Events::changes` are the outputs that are points rather
 than a timeline.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
+use chronoloom::{ObservationTime, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
@@ -115,7 +79,7 @@ room.insert_stream(TimePointSequence::from_events("door", vec![
     TimePointEvent::new(10, "open".to_owned()),
     TimePointEvent::new(12, "open".to_owned()),
     TimePointEvent::new(30, "open".to_owned()),
-])).unwrap();
+]).with_observation_time(ObservationTime::everything())).unwrap();
 
 // Recently opened: three ticks from each opening, merged where they overlap.
 let recent = Formula::hold(Pattern::new("door", Condition::Equals("open".to_owned())), 3);
@@ -134,18 +98,20 @@ their outputs inserted, in the order they depend on each other. A formula
 reading its own output is `ProcessError::Cycle`.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
+use chronoloom::{ObservationTime, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
+// Both streams were recording over [0, 100).
+let recording = ObservationTime::new(0, 100).unwrap();
 let mut room = StreamSystem::batch();
 room.insert_stream(TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
-])).unwrap();
+]).with_observation_time(recording)).unwrap();
 room.insert_stream(TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
-])).unwrap();
+]).with_observation_time(recording)).unwrap();
 
 let present = Processor::new("present", "present", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
@@ -176,7 +142,7 @@ A processor reads a timeline whose last span is open, as recording an interval
 with no end leaves it (see [Recording events](recording-events.md)), and its output is open where it
 is ongoing because the stream it reads is (see [Open spans](open-spans.md)): `State`, `And` and
 `Or` follow the set operations and `Between` gives an open span as above, while
-`Not`, `Shift`, `While` and `Occurs` give closed ones.
+`Not`, `Shift` and `Occurs` give closed ones.
 
 ```rust
 use chronoloom::{Event, Formula, Processor, StreamSystem, TimeIntervalSequence};
@@ -188,11 +154,14 @@ let evaluate = |room: &StreamSystem| {
     closed.evaluate(room).unwrap().as_time_interval().unwrap().clone()
 };
 
+room.record_stream_event("door", Event::Interval { start: 0, end: Some(5) }).unwrap();
 room.record_stream_event("door", Event::Interval { start: 10, end: None }).unwrap();
-assert_eq!(evaluate(&room)[0].bounds(), (i64::MIN, 10));
+// Known closed between the two spans, and unknown after the start.
+assert_eq!(evaluate(&room)[0].bounds(), (5, 10));
+assert!(evaluate(&room).is_observed(10) && !evaluate(&room).is_observed(11));
 
 room.record_stream_event("door", Event::Interval { start: 10, end: Some(25) }).unwrap();
-// Fed by a start and an end alone, the door is known up to the end only:
+// Fed by starts and ends alone, the door is known up to the last end only:
 // nothing says what came after it.
 assert_eq!(evaluate(&room).len(), 1);
 assert!(!evaluate(&room).is_observed(25));
@@ -205,16 +174,12 @@ assert!(room.record_stream_event("door", Event::Interval { start: 45, end: Some(
 ## Step values
 
 A value that holds until it changes (an occupancy, a counter) is not a third
-sequence shape: it is a point sequence of its changes read with `While`, as
-above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
-silent: a sample stops holding `timeout` ticks after it was taken, and until the
-next one the formula is unknown, not inactive. `Events::changes(stream)` is the
+sequence shape: it is a point sequence of its changes. `Events::changes(stream)` is the
 canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
-use chronoloom::{Condition, Events, Formula, Pattern};
+use chronoloom::{Events, Processor, StreamSystem};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
 let mut room = StreamSystem::batch();
@@ -225,15 +190,7 @@ room.insert_stream(TimePointSequence::from_events("count", vec![
     TimePointEvent::new(100, 1),
 ])).unwrap();
 
-// Busy while the last count is above five, trusted for 30 ticks after it.
-let busy = Formula::while_within(Pattern::new("count", Condition::Greater(5_i64)), 30);
-let busy = Processor::new("busy", "busy", busy).evaluate(&room).unwrap();
 let steps = Processor::new("steps", "steps", Events::changes("count")).evaluate(&room).unwrap();
-
-let busy = busy.as_time_interval().unwrap();
-assert_eq!(busy[0].bounds(), (10, 50));
-// From 50 to 100 the sensor was silent: unknown, not inactive.
-assert!(!busy.contains(70) && !busy.is_observed(70));
 
 // The repeat at 20 is dropped.
 let steps = steps.as_time_point::<i64>().unwrap();

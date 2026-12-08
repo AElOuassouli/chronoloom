@@ -4,11 +4,11 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 use core::convert::Infallible;
 
-use crate::sequences::extent::{shift_bound, shift_spans, Extent};
+use crate::sequences::observation_time::{shift_bound, ObservationTime};
 
 use super::labels;
 use super::normalization::absorb;
-use super::operations::{difference_spans, union_spans};
+use super::operations::intersection_spans;
 use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
@@ -33,12 +33,13 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{ObservationTime, TimeIntervalSequence};
     ///
     /// let alerts = TimeIntervalSequence::from_spans("alerts", vec![
     ///     TimeIntervalEvent::span(0, 10)?,
     ///     TimeIntervalEvent::span(14, 20)?,
-    /// ]);
+    /// ])
+    /// .with_observation_time(ObservationTime::everything());
     ///
     /// // Two ticks of slack on each side closes the four-tick gap exactly.
     /// let within_two = alerts.transform(-2, 2)?;
@@ -78,7 +79,7 @@ impl TimeIntervalSequence {
 
     /// The transform with bounds at the limits of the timestamp range read as
     /// "without end": they stay put, and every other bound saturates, as an
-    /// extent's do. Formulas shift timelines whose spans may reach the end of
+    /// observation time's do. Formulas shift timelines whose spans may reach the end of
     /// time, so they use this and cannot fail.
     pub(crate) fn transform_unbounded(&self, alpha: Timestamp, beta: Timestamp) -> Self {
         let Ok(transformed) = self.transform_by(alpha, beta, |bound, shift| {
@@ -111,23 +112,23 @@ impl TimeIntervalSequence {
             }
         }
 
-        // Widening, an instant is known once its window holds an active instant
-        // or lies wholly inside the extent; narrowing, once its window is
-        // wholly active or holds an instant known inactive.
-        let known = if alpha <= beta {
-            shift_spans(self.observed.as_slice(), beta, alpha)
-        } else {
-            let inactive = difference_spans(self.observed.as_slice(), &self.spans);
-            shift_spans(&inactive, beta, alpha)
-        };
-        let observed = Extent::from_normalized(union_spans(&known, &spans));
+        // An instant is observed when its whole window, from
+        // `t - max(alpha, beta)` to `t - min(alpha, beta)`, lies inside the
+        // observation time, and the spans are cut to those instants.
+        let observation_time = self
+            .observation_time
+            .and_then(|observed| observed.shifted(alpha.max(beta), alpha.min(beta)));
+        let spans = intersection_spans(
+            &spans,
+            observation_time.map(ObservationTime::span).as_slice(),
+        );
 
         Ok(Self {
             unit: self.unit,
             ..Self::from_parts(
                 labels::transformed(&self.label, alpha, beta),
                 spans,
-                observed,
+                observation_time,
             )
         })
     }

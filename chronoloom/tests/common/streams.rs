@@ -13,7 +13,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
-use super::common::{extent, spans, Random, DOMAIN_END, DOMAIN_START};
+use super::common::{observation_time, spans, Random, DOMAIN_END, DOMAIN_START};
 
 /// Events to record into a system, by the label of the stream they go to.
 pub type Batch = BTreeMap<String, Vec<Event>>;
@@ -70,12 +70,10 @@ fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
 }
 
 fn leaf(random: &mut Random, pools: &Pools) -> Formula {
-    match random.below(7) {
+    match random.below(5) {
         0 => Formula::state(pick(random, &pools.states)),
         1 => Formula::occurs(pattern(random, pools)),
-        2 => Formula::while_matching(pattern(random, pools)),
-        3 => Formula::hold(pattern(random, pools), random.between(1, 5)),
-        4 => Formula::while_within(pattern(random, pools), random.between(1, 9)),
+        2 => Formula::hold(pattern(random, pools), random.between(1, 5)),
         _ => Formula::between(pattern(random, pools), pattern(random, pools)),
     }
 }
@@ -206,10 +204,9 @@ pub fn stream(random: &mut Random) -> Stream {
         pending.insert(id, Pending::Texts(texts));
     }
     let drawn = [
-        extent(random)
-            .as_slice()
-            .iter()
-            .map(TimeIntervalEvent::bounds)
+        observation_time(random)
+            .map(|observed| (observed.start(), observed.end()))
+            .into_iter()
             .collect::<Vec<_>>(),
         spans(random, 5)
             .iter()

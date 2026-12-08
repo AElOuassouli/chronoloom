@@ -4,7 +4,7 @@
 use std::slice;
 
 use crate::primitives::{TimePointEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use super::TimePointSequence;
@@ -157,38 +157,48 @@ impl<T> TimePointSequence<T> {
         self.events.last()
     }
 
-    /// The instants this sequence was observed over.
+    /// The instants this sequence was observed over, `None` when it was
+    /// observed over no instant.
     #[must_use]
-    pub const fn observed(&self) -> &Extent {
-        &self.observed
+    pub const fn observation_time(&self) -> Option<ObservationTime> {
+        self.observation_time
     }
 
     /// Whether `timestamp` was observed, so that holding no event there means
     /// nothing happened rather than nothing is known.
     #[must_use]
     pub fn is_observed(&self, timestamp: Timestamp) -> bool {
-        self.observed.contains(timestamp)
+        self.observation_time
+            .is_some_and(|observation_time| observation_time.contains(timestamp))
     }
 
-    /// This sequence observed over `extent` instead: the extent is set and the
-    /// events outside it are dropped.
+    /// This sequence observed over `observation_time` instead: the observation
+    /// time is set and the events outside it are dropped.
     #[must_use]
-    pub fn with_observed(mut self, extent: Extent) -> Self {
-        self.observed = extent;
+    pub fn with_observation_time(mut self, observation_time: ObservationTime) -> Self {
+        self.observation_time = Some(observation_time);
         self.clip();
         self
     }
 
-    /// Narrow the extent to its overlap with `extent`, dropping the events
-    /// outside it.
-    pub fn observe(&mut self, extent: &Extent) {
-        self.observed.narrow(extent);
+    /// Widen the observation time to `observation_time`, which covers it.
+    /// Nothing is dropped, a point stamped `i64::MAX` included.
+    pub(crate) const fn widen_observation_time(&mut self, observation_time: ObservationTime) {
+        self.observation_time = Some(observation_time);
+    }
+
+    /// Narrow the observation time to its overlap with `observation_time`,
+    /// dropping the events outside it.
+    pub fn observe(&mut self, observation_time: &ObservationTime) {
+        self.observation_time =
+            ObservationTime::shared(self.observation_time, Some(*observation_time));
         self.clip();
     }
 
     fn clip(&mut self) {
-        let observed = &self.observed;
-        self.events
-            .retain(|event| observed.contains(event.timestamp()));
+        let observation_time = self.observation_time;
+        self.events.retain(|event| {
+            observation_time.is_some_and(|observed| observed.contains(event.timestamp()))
+        });
     }
 }

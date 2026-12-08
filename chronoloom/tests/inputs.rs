@@ -30,14 +30,14 @@ fn a_valid_processor_validates_with_and_without_declarations() {
     let processors = [
         declared(
             "hot",
-            Formula::while_matching(Pattern::new("temperature", Condition::Greater(5.0))),
+            Formula::occurs(Pattern::new("temperature", Condition::Greater(5.0))),
         ),
         // Reading another processor's output: declared like any other input.
         declared("open", Formula::state("door").or(Formula::state("hot")))
             .with_input("hot", Input::Timeline),
         declared(
             "busy",
-            Formula::while_matching(Pattern::new("log", Condition::Equals(String::from("gate")))),
+            Formula::occurs(Pattern::new("log", Condition::Equals(String::from("gate")))),
         ),
         declared("lines", Events::changes("log")),
     ];
@@ -64,7 +64,7 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared(
                 "a",
-                Formula::while_matching(Pattern::new("door", Condition::Equals(1_i64))).or(
+                Formula::occurs(Pattern::new("door", Condition::Equals(1_i64))).or(
                     Formula::occurs(Pattern::new("temperature", Condition::Any::<i64>)),
                 ),
             ),
@@ -109,7 +109,7 @@ fn validate_lists_every_problem_of_a_processor_in_formula_order() {
         (
             declared(
                 "c",
-                Formula::while_matching(Pattern::new("log", Condition::Equals(3_i64))),
+                Formula::occurs(Pattern::new("log", Condition::Equals(3_i64))),
             ),
             vec![in_output(
                 "c",

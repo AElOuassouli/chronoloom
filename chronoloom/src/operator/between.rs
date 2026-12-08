@@ -7,7 +7,7 @@ use crate::processing::{Pattern, ProcessError};
 use crate::sequences::interval::normalization::normalize;
 use crate::sequences::interval::operations::intersection_spans;
 use crate::sequences::Sequence;
-use crate::sequences::{Extent, TimeIntervalSequence};
+use crate::sequences::{ObservationTime, TimeIntervalSequence};
 
 use super::reading::read;
 
@@ -32,7 +32,7 @@ impl Between {
 
         // Each relevant point with whether it can open a span and whether it can
         // close one, in the order the state machine reads them.
-        let (steps, observed): (Vec<(Timestamp, bool, bool)>, Extent) =
+        let (steps, observation_time): (Vec<(Timestamp, bool, bool)>, Option<ObservationTime>) =
             if start.stream == end.stream {
                 let steps = opening
                     .points
@@ -42,7 +42,7 @@ impl Between {
                     .map(|(opens, closes)| (opens.0, opens.1, closes.1))
                     .collect();
 
-                (steps, opening.observed.clone())
+                (steps, opening.observation_time)
             } else {
                 // Stable, so at one instant the points of `start` come first.
                 let mut steps: Vec<(Timestamp, bool, bool)> = opening
@@ -59,19 +59,17 @@ impl Between {
                     )
                     .collect();
                 steps.sort_by_key(|step| step.0);
-                let observed =
-                    Extent::from_normalized(opening.observed.intersection_spans(closing.observed));
+                let observation_time =
+                    ObservationTime::shared(opening.observation_time, closing.observation_time);
 
-                (steps, observed)
+                (steps, observation_time)
             };
 
-        // A span runs from a start to the next end, both observed, across a
-        // gap in the extent too: an end is evidence of the span it closes, as
-        // ending an open span is. It is known only where the extent observed.
+        // A span runs from a start to the next end, both observed.
         let mut spans = Vec::new();
         let mut opened: Option<Timestamp> = None;
         for (timestamp, opens, closes) in steps {
-            if !observed.contains(timestamp) {
+            if !observation_time.is_some_and(|observed| observed.contains(timestamp)) {
                 continue;
             }
             match opened {
@@ -85,32 +83,23 @@ impl Between {
             }
         }
 
-        // A span left open is known over the observed run holding its start,
-        // and the runs after it are unknown: it may have ended in the gap
-        // before them. Over the extent of everything, the default, the
-        // instants after the start are unknown, as after `start_at`.
-        let mut observed = observed;
+        // A span left open is known up to the end of the observation time,
+        // which holds its
+        // start, as after `start_at`.
         if let Some(from) = opened {
-            let run_end = observed
-                .as_slice()
-                .iter()
-                .find(|run| run.start() <= from && from < run.end())
-                .map_or(from + 1, TimeIntervalEvent::end);
-            let cut = if observed == Extent::everything() {
-                from + 1
-            } else {
-                run_end
-            };
-            observed.narrow(&Extent::from_normalized(vec![TimeIntervalEvent::raw(
-                Timestamp::MIN,
-                cut,
-            )]));
-            spans.push(TimeIntervalEvent::raw(from, cut));
+            let end = observation_time.map_or(from + 1, |observed| observed.end());
+            spans.push(TimeIntervalEvent::raw(from, end));
         }
-        let spans = intersection_spans(&normalize(spans), observed.as_slice());
+        let spans = intersection_spans(
+            &normalize(spans),
+            observation_time.map(ObservationTime::span).as_slice(),
+        );
 
-        let timeline =
-            TimeIntervalSequence::from_parts(format!("between({start}, {end})"), spans, observed);
+        let timeline = TimeIntervalSequence::from_parts(
+            format!("between({start}, {end})"),
+            spans,
+            observation_time,
+        );
         Ok(match opened {
             Some(from) => timeline.opened_at(from),
             None => timeline,

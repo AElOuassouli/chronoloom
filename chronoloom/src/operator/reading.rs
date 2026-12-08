@@ -4,16 +4,16 @@ use std::collections::BTreeMap;
 
 use crate::primitives::Timestamp;
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::Extent;
+use crate::sequences::ObservationTime;
 use crate::sequences::{DType, Sequence};
 
 /// Whether each point of a stream matches, in the stream's order, and where it
 /// was observed.
-pub(super) struct Marks<'a> {
+pub(super) struct Marks {
     /// Each point's timestamp, and whether its value matches.
     pub(super) points: Vec<(Timestamp, bool)>,
-    /// The instants the stream was observed over.
-    pub(super) observed: &'a Extent,
+    /// The instants the stream was observed over, `None` when none was.
+    pub(super) observation_time: Option<ObservationTime>,
 }
 
 /// The point sequence of `stream`, with the dtype of its points.
@@ -44,10 +44,10 @@ pub(super) fn mismatch(pattern: &Pattern, dtype: DType) -> ProcessError {
 }
 
 /// Which points of the stream a pattern reads match, and where it was observed.
-pub(super) fn read<'a>(
+pub(super) fn read(
     pattern: &Pattern,
-    system: &'a BTreeMap<String, Sequence>,
-) -> Result<Marks<'a>, ProcessError> {
+    system: &BTreeMap<String, Sequence>,
+) -> Result<Marks, ProcessError> {
     let (points, dtype) = points(&pattern.stream, system)?;
     let marks = pattern
         .condition
@@ -56,6 +56,6 @@ pub(super) fn read<'a>(
 
     Ok(Marks {
         points: marks,
-        observed: points.observed(),
+        observation_time: points.observation_time(),
     })
 }

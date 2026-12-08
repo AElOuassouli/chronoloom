@@ -3,28 +3,102 @@
 //! property with `for_each_seed` narrowed to that one seed.
 
 mod common;
+#[path = "common/streams.rs"]
+mod streams;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use chronoloom::{
-    Condition, Event, Extent, Formula, IntervalError, Pattern, Processor, Sequence, StreamSystem,
-    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Condition, Event, Formula, IntervalError, ObservationTime, Pattern, Processor, Sequence,
+    StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Value,
 };
 
 use common::{
-    assert_knows, between_states, bounds, extent, for_each_seed, instants, observed_instants,
-    point_events, property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge, Random,
-    Truth, Window, CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
+    assert_knows, assert_open_span_observed, between_states, bounds, for_each_seed, instants,
+    maybe_open_timeline, observation_time, observed_instants, point_events, property_cases, span,
+    spans, spans_in_time_order, InstantSet, Knowledge, ObservedOver, Random, Truth, Window,
+    CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
 };
 
 /// Most spans an operand is built from.
 const SPAN_COUNT: u64 = 12;
 
-/// A random timeline and the oracle of the instants it covers.
+/// A random timeline, observed always, and the oracle of the instants it
+/// covers.
 fn timeline(random: &mut Random, label: &str) -> (TimeIntervalSequence, InstantSet) {
     let drawn = spans(random, SPAN_COUNT);
     let oracle = InstantSet::from_spans(&drawn);
-    (TimeIntervalSequence::from_spans(label, drawn), oracle)
+    (
+        TimeIntervalSequence::from_spans(label, drawn)
+            .with_observation_time(ObservationTime::everything()),
+        oracle,
+    )
+}
+
+/// The observation time recorded data grows: the instants from the first to the last
+/// one, or none.
+fn hull_of(instants: &InstantSet) -> Vec<(i64, i64)> {
+    instants.hull(instants).to_spans()
+}
+
+#[test]
+fn recorded_points_grow_the_observation_time_to_their_hull() {
+    for_each_seed(property_cases(), |random, _| {
+        let mut events = point_events(random, 8);
+        if random.chance(1, 4) {
+            events.push(TimePointEvent::new(i64::MAX, 99));
+        }
+        let mut recorded = TimePointSequence::new("p");
+        let mut oracle = InstantSet::default();
+        for event in &events {
+            recorded.insert(*event);
+            let at = event.timestamp();
+            // A point at `i64::MAX` adds nothing.
+            if at != i64::MAX {
+                oracle = oracle.union(&InstantSet::from_spans(&[span(at, at + 1)]));
+            }
+            let observed: Vec<(i64, i64)> = recorded
+                .observation_time()
+                .map(|observed| (observed.start(), observed.end()))
+                .into_iter()
+                .collect();
+            assert_eq!(observed, hull_of(&oracle), "{events:?}");
+        }
+        assert_eq!(recorded.len(), events.len());
+        let built = TimePointSequence::from_events("p", events.clone());
+        assert_eq!(
+            built.observation_time(),
+            recorded.observation_time(),
+            "{events:?}"
+        );
+    });
+}
+
+#[test]
+fn recorded_spans_grow_the_observation_time_to_their_hull() {
+    for_each_seed(property_cases(), |random, _| {
+        let drawn = spans(random, SPAN_COUNT);
+        let mut recorded = TimeIntervalSequence::new("a");
+        let mut oracle = InstantSet::default();
+        for piece in &drawn {
+            recorded.insert(*piece).unwrap();
+            oracle = oracle.union(&InstantSet::from_spans(&[*piece]));
+            let observed: Vec<(i64, i64)> = recorded
+                .observation_time()
+                .map(|observed| (observed.start(), observed.end()))
+                .into_iter()
+                .collect();
+            assert_eq!(observed, hull_of(&oracle), "{drawn:?}");
+        }
+        let built = TimeIntervalSequence::from_spans("a", drawn.clone());
+        assert_eq!(
+            built.observation_time(),
+            recorded.observation_time(),
+            "{drawn:?}"
+        );
+        assert_eq!(built, recorded);
+    });
 }
 
 #[test]
@@ -154,13 +228,16 @@ fn generated_inputs_stay_in_the_domain() {
     });
 }
 
-/// A random timeline observed over a random extent, with what the oracle knows
+/// A random timeline observed over a random observation time, with what the oracle knows
 /// of it.
 fn observed_timeline(random: &mut Random, label: &str) -> (TimeIntervalSequence, Knowledge) {
     let drawn = spans(random, SPAN_COUNT);
-    let extent = extent(random);
-    let knowledge = Knowledge::new(observed_instants(&extent), &InstantSet::from_spans(&drawn));
-    let timeline = TimeIntervalSequence::from_spans(label, drawn).with_observed(extent);
+    let observed_over = observation_time(random);
+    let knowledge = Knowledge::new(
+        observed_instants(observed_over),
+        &InstantSet::from_spans(&drawn),
+    );
+    let timeline = TimeIntervalSequence::from_spans(label, drawn).with_observed_over(observed_over);
     (timeline, knowledge)
 }
 
@@ -248,40 +325,38 @@ fn three_valued_transform_matches_the_oracle() {
 }
 
 #[test]
-fn complementing_twice_covers_the_same_within_the_extent() {
+fn complementing_twice_covers_the_same_within_the_observation_time() {
     for_each_seed(property_cases(), |random, _| {
         let (timeline, _) = observed_timeline(random, "a");
         let twice = timeline.complement().complement();
         assert!(twice.covers_same(&timeline));
-        assert_eq!(twice.observed(), timeline.observed());
+        assert_eq!(twice.observation_time(), timeline.observation_time());
     });
 }
 
-/// The oracle's window rule for the transform, checked against its meaning: a
-/// result instant is known when every way of filling in the unknown instants
-/// gives it the same state.
+/// The transform's observation time checked against its meaning: wherever the result
+/// is observed, every way of filling in the unknown instants gives it the
+/// state it reads.
 #[test]
-fn transform_knows_what_every_completion_agrees_on() {
+fn transform_is_observed_only_where_every_completion_agrees() {
     for_each_seed(property_cases(), |random, _| {
-        // A few unknown instants inside [0, 10); everything else is observed.
-        let holes: Vec<i64> = (0..10).filter(|_| random.chance(1, 3)).take(6).collect();
-        let mut observed = vec![span(i64::MIN, 0), span(10, i64::MAX)];
-        let mut active = Vec::new();
-        for instant in (0..10).filter(|instant| !holes.contains(instant)) {
-            observed.push(span(instant, instant + 1));
-            if random.chance(1, 2) {
-                active.push(span(instant, instant + 1));
-            }
-        }
+        // Observed over one span inside [0, 10); the rest of [0, 10) is unknown.
+        let start = random.between(0, 10);
+        let end = random.between(start + 1, 11);
+        let holes: Vec<i64> = (0..10)
+            .filter(|instant| !(start..end).contains(instant))
+            .collect();
+        let active: Vec<TimeIntervalEvent<()>> = (start..end)
+            .filter(|_| random.chance(1, 2))
+            .map(|instant| span(instant, instant + 1))
+            .collect();
         let timeline = TimeIntervalSequence::from_spans("a", active.clone())
-            .with_observed(Extent::from_spans(observed));
+            .with_observation_time(ObservationTime::new(start, end).unwrap());
 
         let alpha = random.between(-4, 5);
         let beta = random.between(-4, 5);
         let transformed = timeline.transform(alpha, beta).expect("small shifts");
 
-        let mut ever_active = BTreeSet::new();
-        let mut ever_inactive = BTreeSet::new();
         for fill in 0..(1_u32 << holes.len()) {
             let mut completed = active.clone();
             for (bit, &hole) in holes.iter().enumerate() {
@@ -290,35 +365,16 @@ fn transform_knows_what_every_completion_agrees_on() {
                 }
             }
             let result = InstantSet::from_spans(&completed).transform(alpha, beta);
-            for instant in -12..22 {
-                if result.contains(instant) {
-                    ever_active.insert(instant);
-                } else {
-                    ever_inactive.insert(instant);
+            // Far enough inside [0, 10) that the window never reads past it.
+            for instant in 4..6 {
+                if transformed.is_observed(instant) {
+                    assert_eq!(
+                        transformed.contains(instant),
+                        result.contains(instant),
+                        "instant {instant}, transform({alpha}, {beta}), observed [{start}, {end}), fill {fill}"
+                    );
                 }
             }
-        }
-
-        for instant in -12..22 {
-            let expected = match (
-                ever_active.contains(&instant),
-                ever_inactive.contains(&instant),
-            ) {
-                (true, false) => Truth::Active,
-                (false, true) => Truth::Inactive,
-                _ => Truth::Unknown,
-            };
-            let found = if transformed.contains(instant) {
-                Truth::Active
-            } else if transformed.is_observed(instant) {
-                Truth::Inactive
-            } else {
-                Truth::Unknown
-            };
-            assert_eq!(
-                found, expected,
-                "instant {instant}, transform({alpha}, {beta}), holes {holes:?}"
-            );
         }
     });
 }
@@ -333,30 +389,30 @@ fn range(random: &mut Random) -> (i64, i64) {
 }
 
 #[test]
-fn slicing_a_timeline_intersects_spans_and_extent_with_the_range() {
+fn slicing_a_timeline_intersects_spans_and_observation_time_with_the_range() {
     for_each_seed(property_cases(), |random, _| {
         let (start, end) = range(random);
         let (timeline, _) = timeline(random, "a");
-        let timeline = timeline.with_observed(extent(random));
+        let timeline = timeline.with_observed_over(observation_time(random));
         let window = InstantSet::from_spans(&[span(start, end)]);
 
         let sliced = timeline.slice(start..end);
 
         let covered = InstantSet::from_spans(timeline.iter());
         assert_eq!(bounds(&sliced), covered.intersection(&window).to_spans());
-        let observed = observed_instants(timeline.observed()).intersection(&window);
-        assert_eq!(observed_instants(sliced.observed()), observed);
+        let observed = observed_instants(timeline.observation_time()).intersection(&window);
+        assert_eq!(observed_instants(sliced.observation_time()), observed);
         assert_eq!(sliced.label(), timeline.label());
     });
 }
 
 #[test]
-fn slicing_points_keeps_the_events_and_extent_inside_the_range() {
+fn slicing_points_keeps_the_events_and_observation_time_inside_the_range() {
     for_each_seed(property_cases(), |random, _| {
         let (start, end) = range(random);
         let drawn = point_events(random, SPAN_COUNT);
-        let readings =
-            TimePointSequence::from_events("readings", drawn).with_observed(extent(random));
+        let readings = TimePointSequence::from_events("readings", drawn)
+            .with_observed_over(observation_time(random));
         let window = InstantSet::from_spans(&[span(start, end)]);
 
         let sliced = readings.slice(start..end);
@@ -367,8 +423,8 @@ fn slicing_points_keeps_the_events_and_extent_inside_the_range() {
             .cloned()
             .collect();
         assert_eq!(sliced.as_slice(), expected.as_slice());
-        let observed = observed_instants(readings.observed()).intersection(&window);
-        assert_eq!(observed_instants(sliced.observed()), observed);
+        let observed = observed_instants(readings.observation_time()).intersection(&window);
+        assert_eq!(observed_instants(sliced.observation_time()), observed);
         assert_eq!(sliced.label(), "readings");
     });
 }
@@ -379,14 +435,14 @@ fn slicing_twice_is_slicing_once_to_the_overlap() {
         let (a, b) = range(random);
         let (c, d) = range(random);
         let (timeline, _) = timeline(random, "a");
-        let timeline = timeline.with_observed(extent(random));
+        let timeline = timeline.with_observed_over(observation_time(random));
         assert_eq!(
             timeline.slice(a..b).slice(c..d),
             timeline.slice(a.max(c)..b.min(d))
         );
 
         let readings = TimePointSequence::from_events("r", point_events(random, SPAN_COUNT))
-            .with_observed(extent(random));
+            .with_observed_over(observation_time(random));
         assert_eq!(
             readings.slice(a..b).slice(c..d),
             readings.slice(a.max(c)..b.min(d))
@@ -521,7 +577,7 @@ fn events_sharing_an_instant_keep_their_arrival_order_however_they_are_recorded(
 }
 
 /// A random system for formulas to read: two point members of small numbers
-/// and two timelines, each observed over a random extent, with what the oracle
+/// and two timelines, each observed over a random observation time, with what the oracle
 /// knows of the timelines.
 struct World {
     system: StreamSystem,
@@ -550,7 +606,8 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
         let events = (0..drawn)
             .map(|_| TimePointEvent::new(random.between(0, DOMAIN_END), random.between(0, 4)))
             .collect();
-        let sequence = TimePointSequence::from_events(id, events).with_observed(extent(random));
+        let sequence =
+            TimePointSequence::from_events(id, events).with_observed_over(observation_time(random));
         system.insert_stream(sequence.clone()).unwrap();
         sequence
     });
@@ -563,6 +620,12 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
         system.insert_stream(timeline).unwrap();
         knowledge
     });
+
+    // Every member shares the system's observation time, the hull of the
+    // drawn ones, and widening it adds no active instant.
+    let observed = observed_instants(system.observation_time());
+    let points = points.map(|sequence| system.points::<i64>(sequence.label()).unwrap().clone());
+    let states = states.map(|knowledge| Knowledge::new(observed.clone(), &knowledge.active));
 
     World {
         system,
@@ -589,16 +652,6 @@ fn condition(random: &mut Random) -> (Condition<i64>, Box<dyn Fn(i64) -> bool>) 
     }
 }
 
-/// The first instant of the run of `observed` instants holding `instant`,
-/// with nothing happening before the domain.
-fn run_start(instant: i64, observed: &dyn Fn(i64) -> bool) -> i64 {
-    let mut start = instant;
-    while start > -1 && observed(start - 1) {
-        start -= 1;
-    }
-    start
-}
-
 fn truth(known: Option<bool>) -> Truth {
     match known {
         Some(true) => Truth::Active,
@@ -612,7 +665,7 @@ fn truth(known: Option<bool>) -> Truth {
 fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
     let first = random.below(2) as usize;
     let second = random.below(2) as usize;
-    match random.below(5) {
+    match random.below(4) {
         0 => (
             Formula::state(STATE_KEYS[first]),
             world.states[first].clone(),
@@ -627,21 +680,6 @@ fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
                         .is_observed(instant)
                         .then(|| points.get(instant).iter().any(|event| test(*event.value()))),
                 )
-            });
-            (formula, knowledge)
-        }
-        2 => {
-            let points = &world.points[first];
-            let (condition, test) = condition(random);
-            let formula = Formula::while_matching(Pattern::new(POINT_KEYS[first], condition));
-            let knowledge = Knowledge::from_states(|instant| {
-                truth(points.is_observed(instant).then_some(()).and_then(|()| {
-                    let from = run_start(instant, &|t| points.is_observed(t));
-                    points
-                        .iter()
-                        .rfind(|event| (from..=instant).contains(&event.timestamp()))
-                        .map(|event| test(*event.value()))
-                }))
             });
             (formula, knowledge)
         }
@@ -686,17 +724,26 @@ fn formula(random: &mut Random, world: &World, depth: u32) -> (Formula, Knowledg
             (inner.shift(alpha, beta), known.transform(alpha, beta))
         }
         choice => {
-            let count = random.between(2, 4);
+            // Now and then no part: an empty `And` is `⊤` and an empty `Or`
+            // is `⊥`, both known everywhere.
+            let count = if random.chance(1, 4) {
+                0
+            } else {
+                random.between(2, 4)
+            };
             let parts: Vec<(Formula, Knowledge)> = (0..count)
                 .map(|_| formula(random, world, depth - 1))
                 .collect();
-            let (formulas, mut known): (Vec<Formula>, Vec<Knowledge>) = parts.into_iter().unzip();
-            let first = known.remove(0);
+            let (formulas, known): (Vec<Formula>, Vec<Knowledge>) = parts.into_iter().unzip();
             if choice == 2 {
-                let combined = known.iter().fold(first, |all, next| all.intersection(next));
+                let everything = Knowledge::from_states(|_| Truth::Active);
+                let combined = known
+                    .iter()
+                    .fold(everything, |all, next| all.intersection(next));
                 (Formula::And(formulas), combined)
             } else {
-                let combined = known.iter().fold(first, |all, next| all.union(next));
+                let nothing = Knowledge::from_states(|_| Truth::Inactive);
+                let combined = known.iter().fold(nothing, |all, next| all.union(next));
                 (Formula::Or(formulas), combined)
             }
         }
@@ -742,15 +789,15 @@ fn random_formulas_match_the_three_valued_oracle() {
 /// Whether `formula` is an `And` of `Or`s of literals.
 fn is_conjunctive_normal_form(formula: &Formula) -> bool {
     let atom = |formula: &Formula| match formula {
-        Formula::State(_)
-        | Formula::Between { .. }
-        | Formula::While { .. }
-        | Formula::Occurs(_) => true,
+        Formula::State(_) | Formula::Between { .. } | Formula::Occurs(_) => true,
         Formula::Shift { formula, .. } => is_conjunctive_normal_form(formula),
         _ => false,
     };
+    // `⊤`, an empty `And`, stays in a clause it would otherwise absorb: the
+    // clause is observed where its other literals are.
     let literal = |formula: &Formula| match formula {
         Formula::Not(inner) => atom(inner),
+        Formula::And(parts) => parts.is_empty(),
         other => atom(other),
     };
 
@@ -764,9 +811,9 @@ fn is_conjunctive_normal_form(formula: &Formula) -> bool {
 }
 
 #[test]
-fn the_conjunctive_normal_form_denotes_the_same_spans_and_extent() {
+fn the_conjunctive_normal_form_denotes_the_same_spans_and_observation_time() {
     for_each_seed(property_cases(), |random, _| {
-        // Over open timelines too: openness may differ, spans and extent not.
+        // Over open timelines too: openness may differ, spans and observation time not.
         let world = world_with_open_timelines(random);
         let (formula, _) = formula(random, &world, 3);
         let normal = formula.conjunctive_normal_form();
@@ -777,64 +824,52 @@ fn the_conjunctive_normal_form_denotes_the_same_spans_and_extent() {
         let original = evaluate(&formula, &world);
         let rewritten = evaluate(&normal, &world);
         assert!(rewritten.covers_same(&original), "{formula} vs {normal}");
-        assert_eq!(rewritten.observed(), original.observed(), "{formula}");
+        assert_eq!(
+            rewritten.observation_time(),
+            original.observation_time(),
+            "{formula}"
+        );
     });
 }
 
-/// What a timeline observed over `observed` knows after a start at `start`:
-/// the default extent, `everything`, is cut at the start, which is evidence of
-/// its own instant, and the runs after the one holding it are unknown.
-fn observed_after_a_start(observed: &InstantSet, everything: bool, start: i64) -> InstantSet {
-    let observed = if everything {
-        InstantSet::from_spans(&[span(CHECK_START, start + 1)])
-    } else {
-        observed.union(&InstantSet::from_spans(&[span(start, start + 1)]))
-    };
-    let mut run_end = start;
-    while observed.contains(run_end) {
-        run_end += 1;
-    }
-    observed.intersection(&InstantSet::from_spans(&[span(CHECK_START, run_end)]))
-}
-
 #[test]
-fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_extent() {
+fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_observation_time() {
     for_each_seed(property_cases(), |random, _| {
-        let extent = extent(random);
+        let observed_over = observation_time(random);
         // Some start where the span before ends, re-opening it.
         let pieces = spans_in_time_order(random, SPAN_COUNT);
         let leave_open = !pieces.is_empty() && random.chance(1, 2);
 
-        // What each start and end tells: a start, the instants up to the end
-        // of its run; an end, the span it closes, inserted whole.
-        let mut fed = TimeIntervalSequence::new("a").with_observed(extent.clone());
-        let mut observed = observed_instants(&extent);
-        let mut everything = extent == Extent::everything();
+        // What each start and end tells: a start, its own instant; an end,
+        // the span it closes, inserted whole.
+        let mut fed = TimeIntervalSequence::new("a").with_observed_over(observed_over);
+        let mut observed = observed_instants(observed_over);
         let mut closed = Vec::new();
         for (index, &(start, end)) in pieces.iter().enumerate() {
             fed.start_at(start).unwrap();
-            observed = observed_after_a_start(&observed, everything, start);
-            everything = false;
+            // A start is evidence of its own instant.
+            observed = observed.hull(&InstantSet::from_spans(&[span(start, start + 1)]));
             if leave_open && index + 1 == pieces.len() {
                 break;
             }
             fed.end_at(end).unwrap();
             closed.push(span(start, end));
-            observed = observed.union(&InstantSet::from_spans(&[span(start, end)]));
+            observed = observed.hull(&InstantSet::from_spans(&[span(start, end)]));
         }
         let ended = InstantSet::from_spans(&closed);
 
         if !leave_open {
             assert!(!fed.is_open());
             assert_knows(&fed, &Knowledge::new(observed, &ended), "closed");
-            let mut inserted = TimeIntervalSequence::new("a").with_observed(fed.observed().clone());
+            let mut inserted =
+                TimeIntervalSequence::new("a").with_observed_over(fed.observation_time());
             inserted.extend(closed);
             assert_eq!(fed, inserted);
             return;
         }
 
-        // Open from `start`: active over the observed instants of its run from
-        // it on, and unknown after them.
+        // Open from `start`: active over the observed instants from it on, and
+        // unknown after them.
         let (start, _) = pieces[pieces.len() - 1];
         let active = ended.union(&InstantSet::from_spans(&[span(start, DOMAIN_END + 40)]));
         let knowledge = Knowledge::new(observed.clone(), &active);
@@ -866,11 +901,11 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         );
         assert_eq!(fed, before);
 
-        // Closing it, even past the extent, records the span inserted whole.
+        // Closing it, even past the observation time, records the span inserted whole.
         let end = start + random.between(1, 40);
         fed.end_at(end).unwrap();
         let whole = span(start, end.min(CHECK_END));
-        let observed = observed.union(&InstantSet::from_spans(&[whole]));
+        let observed = observed.hull(&InstantSet::from_spans(&[whole]));
         let active = ended.union(&InstantSet::from_spans(&[whole]));
         assert!(!fed.is_open());
         assert_knows(&fed, &Knowledge::new(observed, &active), "ended");
@@ -881,7 +916,7 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
 fn extend_is_inserting_one_by_one_the_spans_insert_accepts() {
     for_each_seed(property_cases(), |random, _| {
         let mut timeline = TimeIntervalSequence::from_spans("a", spans(random, SPAN_COUNT))
-            .with_observed(extent(random));
+            .with_observed_over(observation_time(random));
         // Open two times in three, at or after the end of the last span.
         let open = random.chance(2, 3).then(|| {
             let after = timeline.last().map_or(DOMAIN_START, |last| last.end());
@@ -929,38 +964,37 @@ fn spans_before(random: &mut Random, common: i64) -> Vec<TimeIntervalEvent<()>> 
         .collect()
 }
 
-/// A random extent before `common`, then `[common, end)`.
-fn observed_until(random: &mut Random, common: i64, end: i64) -> Extent {
-    let before = span(i64::MIN, common);
-    let mut runs: Vec<_> = extent(random)
-        .as_slice()
-        .iter()
-        .filter_map(|run| run.intersection(&before))
-        .collect();
-    runs.push(span(common, end));
-    Extent::from_spans(runs)
+/// An observation time from a random instant at or before `common` to `end`.
+fn observed_until(random: &mut Random, common: i64, end: i64) -> ObservationTime {
+    let start = if random.chance(1, 4) {
+        i64::MIN
+    } else {
+        random.between(common - 12, common + 1)
+    };
+    ObservationTime::new(start, end).unwrap()
 }
 
 /// A timeline for the closing property, and the instant its span was opened
 /// if it is open. Every closed span starts before `common`.
 ///
-/// Open two times in three: observed with no gap from `common` to `horizon`,
+/// Open always when `all_open`, two times in three otherwise: observed from
+/// `common` to `horizon`,
 /// opened at or after `common`, at the end of the last span one time in two,
 /// and one time in two with a span inserted up to the open instant, merging
 /// into the open span.
 /// Closed otherwise, with what it says from `horizon` on already its last
-/// word: observed up to an instant at or before `horizon`, unknown after, or
-/// to the end of time, inactive or active.
+/// word: observed to the end of time, inactive or active.
 fn ongoing_input(
     random: &mut Random,
     id: &str,
     common: i64,
     horizon: i64,
+    all_open: bool,
 ) -> (TimeIntervalSequence, Option<i64>) {
     let closed = spans_before(random, common);
-    if random.chance(2, 3) {
+    if all_open || random.chance(2, 3) {
         let mut timeline = TimeIntervalSequence::from_spans(id, closed)
-            .with_observed(observed_until(random, common, horizon));
+            .with_observation_time(observed_until(random, common, horizon));
         let last_end = timeline
             .last()
             .map_or(common, |last| last.end().max(common));
@@ -976,13 +1010,9 @@ fn ongoing_input(
         }
         return (timeline, Some(at));
     }
-    let end = match random.below(3) {
-        0 => random.between(common + 1, horizon + 1),
-        _ => i64::MAX,
-    };
     let mut timeline = TimeIntervalSequence::from_spans(id, closed)
-        .with_observed(observed_until(random, common, end));
-    if end == i64::MAX && random.chance(1, 2) {
+        .with_observation_time(observed_until(random, common, i64::MAX));
+    if random.chance(1, 2) {
         timeline
             .insert(span(random.between(common - 10, common), i64::MAX))
             .unwrap();
@@ -1027,23 +1057,31 @@ fn evaluate_over(formula: &Formula, system: &StreamSystem) -> TimeIntervalSequen
 /// closing the result at `end`.
 ///
 /// The precondition, without which closing an input reveals instants that no
-/// open span of the result can say: every open input is observed with no gap
-/// from a common instant to a common end and opened after that instant, and
-/// every closed span starts before it, so what each input says from the common
-/// end on is already its last word. Negations sit at the leaves.
+/// open span of the result can say: every open input is observed from a
+/// common instant to a common end and opened after that instant, every closed
+/// input is observed to the end of time, and every closed span starts before
+/// the common instant, so what each input says from the common end on is
+/// already its last word. Negations sit at the leaves.
 ///
-/// Past the common end, the spans agree and so does what is known, but for
-/// what closing an input tells of its complement; with no negation the
-/// timelines are equal. Before it, closing removes rather than reveals: the
+/// Past the common end, the spans agree, and what the result knows the closed
+/// evaluation knows too; with no negation and an open result the timelines are
+/// equal. A closed result is not ended, so it does not grow its observation time as
+/// the closed inputs do. Before it, closing removes rather than reveals: the
 /// spans agree, and a negated open input changes them, so only formulas
 /// without negation are compared there. A result opened after `end` refuses
 /// the end, as documented.
 #[test]
 fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
+    let mut bounded = 0;
     for_each_seed(property_cases(), |random, _| {
         let common = random.between(DOMAIN_START, DOMAIN_END);
         let horizon = random.between(common + 1, DOMAIN_END + 1);
-        let inputs = ONGOING_KEYS.map(|id| ongoing_input(random, id, common, horizon));
+        // A closed input is observed to the end of time, and so is every
+        // input once the system shares its observation time: half the seeds
+        // draw only open inputs, so that the common end is `horizon` and the
+        // ends past it are checked.
+        let all_open = random.chance(1, 2);
+        let inputs = ONGOING_KEYS.map(|id| ongoing_input(random, id, common, horizon, all_open));
         let (formula, negated) = ongoing_formula(random, 3);
         let latest = inputs
             .iter()
@@ -1054,9 +1092,22 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
         for (input, _) in &inputs {
             system.insert_stream(input.clone()).unwrap();
         }
+        // The inputs as the system holds them, sharing its observation time:
+        // to the end of time when one is closed, so its common end is then
+        // the end of time.
+        let inputs = inputs.map(|(input, opened)| {
+            let shared = system.intervals(input.label()).unwrap().clone();
+            (shared, opened)
+        });
+        let common_end = system
+            .observation_time()
+            .map_or(horizon, |observed| observed.end());
+        if common_end < i64::MAX {
+            bounded += 1;
+        }
         let result = evaluate_over(&formula, &system);
 
-        // Two ends inside the extents where there is room, and two past them.
+        // Two ends inside the observation times where there is room, and two past them.
         let inside = (latest + 1 < horizon).then(|| random.between(latest + 1, horizon));
         let inside_again = (latest + 1 < horizon).then(|| random.between(latest + 1, horizon));
         let past = random.between(horizon.max(latest + 1), horizon + 20);
@@ -1065,9 +1116,13 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
             .into_iter()
             .flatten()
         {
-            check_closing(&formula, negated, &inputs, &result, end, horizon);
+            check_closing(&formula, negated, &inputs, &result, end, common_end);
         }
     });
+    assert!(
+        bounded * 5 > property_cases() * 2,
+        "the ends past a bounded common end are checked often: {bounded} seeds did"
+    );
 }
 
 /// One end of the closing property.
@@ -1108,16 +1163,22 @@ fn check_closing(
         return;
     }
 
+    // A closed result has no end to grow its observation time with, where the inputs
+    // do: the two agree over the result's observation time.
+    let mut seen = evaluated_closed.clone();
+    if !result.is_open() {
+        seen.narrow_to(closed_result.observation_time());
+    }
     assert!(
-        evaluated_closed.covers_same(&closed_result),
+        seen.covers_same(&closed_result),
         "{formula}, ended at {end}: {:?} vs {:?}",
-        bounds(&evaluated_closed),
+        bounds(&seen),
         bounds(&closed_result)
     );
     if end < horizon {
         return;
     }
-    if negated {
+    if negated || !result.is_open() {
         for instant in (DOMAIN_START - 30)..(DOMAIN_END + 30) {
             if closed_result.is_observed(instant) {
                 assert!(
@@ -1134,35 +1195,47 @@ fn check_closing(
 /// The closed fallback, which the closing property's precondition never
 /// reaches: a union with an open timeline is closed exactly when the other
 /// operand's spans from the open instant on are more than one block from it,
-/// since an end would cut them off.
+/// since an end would cut them off, or when the shared observation time ends
+/// at or before that instant.
 #[test]
 fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
     for_each_seed(property_cases(), |random, _| {
         let opened = random.between(DOMAIN_START, DOMAIN_END);
         let mut a = TimeIntervalSequence::new("a")
-            .with_observed(Extent::from_spans(vec![span(DOMAIN_START, DOMAIN_END)]));
+            .with_observation_time(ObservationTime::new(DOMAIN_START, DOMAIN_END).unwrap());
         a.start_at(opened).unwrap();
         let c = TimeIntervalSequence::from_spans("c", spans(random, SPAN_COUNT))
-            .with_observed(extent(random));
+            .with_observed_over(observation_time(random));
 
-        let after: Vec<(i64, i64)> = bounds(&c)
-            .into_iter()
-            .filter(|&(_, end)| end > opened)
-            .map(|(start, end)| (start.max(opened), end))
-            .collect();
-        let kept = match after.as_slice() {
-            [] => true,
-            [(start, _)] => *start == opened,
-            _ => false,
-        };
+        // The result is open from the open instant, moved to the start of the
+        // shared observation time when that is later, and closed when nothing
+        // observed is left from it on.
+        let since = c
+            .observation_time()
+            .filter(|observed| opened < observed.end().min(DOMAIN_END))
+            .map(|observed| opened.max(observed.start()));
+        let kept = since.is_some_and(|since| {
+            let after: Vec<(i64, i64)> = bounds(&c)
+                .into_iter()
+                .filter(|&(_, end)| end > since)
+                .map(|(start, end)| (start.max(since), end))
+                .collect();
+            match after.as_slice() {
+                [] => true,
+                [(start, _)] => *start == since,
+                _ => false,
+            }
+        });
 
         let union = a.union(&c);
         assert_eq!(union.is_open(), kept, "{:?} opened at {opened}", bounds(&c));
-        if kept {
-            // Closing it keeps what `c` covers after the open instant.
-            let end = random.between(opened + 1, DOMAIN_END + 1);
+        if let Some(since) = since.filter(|_| kept) {
+            // Closing it keeps what `c` covers after the open instant, where
+            // `c` is observed: the end grows the result's observation time past it.
+            let end = random.between(since + 1, DOMAIN_END + 1);
             let mut ended = union.clone();
             ended.end_at(end).unwrap();
+            ended.narrow_to(c.observation_time());
             let mut a_ended = a.clone();
             a_ended.end_at(end).unwrap();
             assert!(ended.covers_same(&a_ended.union(&c)), "ended at {end}");
@@ -1175,15 +1248,16 @@ fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
 // `Window` at `i64::MIN` or at `i64::MAX`, check results in offsets against
 // the instant-set oracle, and place the expected bounds in the range.
 
-/// A random timeline inside `window`, and the oracle of its instants in
-/// offsets.
+/// A random timeline inside `window`, observed always, and the oracle of its
+/// instants in offsets.
 fn timeline_at(
     random: &mut Random,
     window: Window,
     label: &str,
 ) -> (TimeIntervalSequence, Vec<TimeIntervalEvent<()>>) {
     let offsets = window.offset_spans(random, SPAN_COUNT);
-    let timeline = TimeIntervalSequence::from_spans(label, window.placed(&offsets));
+    let timeline = TimeIntervalSequence::from_spans(label, window.placed(&offsets))
+        .with_observation_time(ObservationTime::everything());
     (timeline, offsets)
 }
 
@@ -1232,7 +1306,10 @@ fn the_complement_over_everything_reaches_both_ends_of_the_range() {
     for_each_seed(property_cases(), |random, _| {
         let window = Window::draw(random);
         let (timeline, offsets) = timeline_at(random, window, "a");
-        assert_eq!(timeline.observed(), &Extent::everything());
+        assert_eq!(
+            timeline.observation_time(),
+            Some(ObservationTime::everything())
+        );
 
         // One instant past the window on each side stands for the rest of the
         // range, except on the side where the window already reaches it.
@@ -1262,7 +1339,10 @@ fn the_complement_over_everything_reaches_both_ends_of_the_range() {
 
         let complement = timeline.complement();
         assert_eq!(bounds(&complement), expected, "{window:?}");
-        assert_eq!(complement.observed(), &Extent::everything());
+        assert_eq!(
+            complement.observation_time(),
+            Some(ObservationTime::everything())
+        );
         assert_eq!(
             complement.active_duration() + timeline.active_duration(),
             u64::MAX,
@@ -1369,6 +1449,207 @@ fn a_shift_in_a_formula_saturates_at_the_ends_of_the_range() {
             expected,
             "{window:?}, alpha {alpha}, beta {beta}"
         );
-        assert_eq!(shifted.observed(), &Extent::everything());
+        assert_eq!(
+            shifted.observation_time(),
+            Some(ObservationTime::everything())
+        );
     });
+}
+
+/// The instants a stream holds data at: its spans, and a point stamped `t` as
+/// `[t, t + 1)`, but for a point at `i64::MAX`, which no observation time
+/// covers.
+fn data_of(stream: &Sequence) -> Vec<(i64, i64)> {
+    let instants = |timestamps: Vec<i64>| {
+        timestamps
+            .into_iter()
+            .filter(|&timestamp| timestamp < i64::MAX)
+            .map(|timestamp| (timestamp, timestamp + 1))
+            .collect()
+    };
+    if let Some(timeline) = stream.as_time_interval() {
+        bounds(timeline)
+    } else if let Some(points) = stream.as_time_point::<i64>() {
+        instants(points.iter().map(TimePointEvent::timestamp).collect())
+    } else if let Some(points) = stream.as_time_point::<String>() {
+        instants(points.iter().map(TimePointEvent::timestamp).collect())
+    } else {
+        unreachable!("the generator makes integers, texts and timelines")
+    }
+}
+
+/// Every stream observed over the system's observation time, which covers its
+/// data.
+fn assert_shares_its_observation_time(system: &StreamSystem, step: &str) {
+    let shared = system.observation_time();
+    for label in system.labels() {
+        let stream = system.get(label).unwrap();
+        assert_eq!(stream.observation_time(), shared, "{step}: `{label}`");
+        for (start, end) in data_of(stream) {
+            assert!(
+                shared.is_some_and(|observed| observed.start() <= start && end <= observed.end()),
+                "{step}: `{label}` holds [{start}, {end}) outside {shared:?}"
+            );
+        }
+    }
+}
+
+/// An observation time around the system's, wider or narrower at either end,
+/// or a random one when the system has none.
+fn around(random: &mut Random, current: Option<ObservationTime>) -> Option<ObservationTime> {
+    let Some(current) = current else {
+        return observation_time(random);
+    };
+    let move_by = |random: &mut Random, bound: i64| {
+        if bound == i64::MIN || bound == i64::MAX {
+            bound
+        } else {
+            bound + random.between(-6, 7)
+        }
+    };
+    let start = move_by(random, current.start());
+    let end = move_by(random, current.end());
+    ObservationTime::new(start, end).ok()
+}
+
+#[test]
+fn every_stream_shares_the_observation_time_of_its_system() {
+    for_each_seed(property_cases(), |random, _| {
+        let drawn = streams::stream(random);
+        let mut updates = streams::updates(random, &drawn).into_iter();
+        let mut system = streams::empty_streams();
+        let mut inserted = 0;
+        assert_shares_its_observation_time(&system, "empty");
+
+        for _ in 0..random.between(4, 16) {
+            let before = system.clone();
+            let step = match random.below(7) {
+                0 | 1 => {
+                    let Some((batch, _)) = updates.next() else {
+                        continue;
+                    };
+                    // Refused after an open span the batch comes before.
+                    if system.record_batch(batch).is_err() {
+                        assert_eq!(system, before);
+                    }
+                    "record"
+                }
+                2 => {
+                    // An open span, refused when it starts before what `s` holds.
+                    let start = random.between(DOMAIN_START, DOMAIN_END);
+                    let event = Event::Interval { start, end: None };
+                    if system.record_stream_event("s", event).is_err() {
+                        assert_eq!(system, before);
+                    }
+                    "open"
+                }
+                3 => {
+                    inserted += 1;
+                    let label = format!("inserted {inserted}");
+                    let observed_over = observation_time(random);
+                    if random.chance(1, 2) {
+                        let timeline = TimeIntervalSequence::from_spans(label, spans(random, 4))
+                            .with_observed_over(observed_over);
+                        system.insert_stream(timeline).unwrap();
+                    } else {
+                        let points = TimePointSequence::from_events(
+                            label,
+                            point_events(random, 4)
+                                .into_iter()
+                                .map(|event| TimePointEvent::new(event.timestamp(), 0_i64))
+                                .collect(),
+                        )
+                        .with_observed_over(observed_over);
+                        system.insert_stream(points).unwrap();
+                    }
+                    "insert"
+                }
+                4 => {
+                    let Some(requested) = around(random, system.observation_time()) else {
+                        continue;
+                    };
+                    let covers = before.observation_time().is_none_or(|current| {
+                        requested.start() <= current.start() && current.end() <= requested.end()
+                    });
+                    match system.set_observation_time(requested) {
+                        Ok(()) => {
+                            assert!(covers);
+                            assert_eq!(system.observation_time(), Some(requested));
+                        }
+                        Err(_) => {
+                            assert!(!covers);
+                            assert_eq!(system, before);
+                        }
+                    }
+                    "set"
+                }
+                5 => {
+                    let Some(window) = around(random, system.observation_time()) else {
+                        continue;
+                    };
+                    system.observe(&window).unwrap();
+                    "observe"
+                }
+                _ => {
+                    let start = random.between(DOMAIN_START - 5, DOMAIN_END + 5);
+                    let end = random.between(DOMAIN_START - 5, DOMAIN_END + 5);
+                    system = system.slice(start..end);
+                    "slice"
+                }
+            };
+            assert_shares_its_observation_time(&system, step);
+        }
+    });
+}
+
+/// An open timeline is observed over its open span, whatever the operations
+/// that built it: narrowing, setting the observation time, and the set
+/// operations with another timeline, open or closed.
+#[test]
+fn an_open_timeline_is_observed_over_its_open_instant() {
+    let mut stayed_open = 0;
+    for_each_seed(property_cases(), |random, _| {
+        let mut timeline = maybe_open_timeline(random, "a");
+        assert_open_span_observed(&timeline, "drawn");
+        for step in 0..6 {
+            let other = maybe_open_timeline(random, "b");
+            let before = timeline.clone();
+            timeline = match random.below(8) {
+                0 => {
+                    let mut observed = timeline;
+                    if let Some(over) = observation_time(random) {
+                        observed.observe(&over);
+                    }
+                    observed
+                }
+                1 => {
+                    let (from, to) = (instants(random), instants(random));
+                    timeline.slice(from..to)
+                }
+                2 => {
+                    let from = instants(random);
+                    timeline.slice(from..)
+                }
+                3 => match observation_time(random) {
+                    Some(over) => timeline.with_observation_time(over),
+                    None => timeline,
+                },
+                4 => timeline.union(&other),
+                5 => timeline.intersection(&other),
+                6 => timeline.difference(&other),
+                _ => timeline.symmetric_difference(&other),
+            };
+            let context = format!(
+                "step {step}: {:?} from {:?}",
+                bounds(&timeline),
+                bounds(&before)
+            );
+            assert_open_span_observed(&timeline, &context);
+            stayed_open += u64::from(timeline.is_open());
+        }
+    });
+    assert!(
+        stayed_open * 4 > property_cases(),
+        "some results stay open: {stayed_open} did"
+    );
 }

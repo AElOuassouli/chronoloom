@@ -1,4 +1,4 @@
-//! `Occurs`: `[t, t + 1)` for each matching point inside the extent.
+//! `Occurs`: `[t, t + 1)` for each matching point inside the observation time.
 
 use std::collections::BTreeMap;
 
@@ -28,15 +28,21 @@ impl Occurs {
         let spans = marks
             .points
             .iter()
-            // An instant the extent contains is below `i64::MAX`, so `t + 1` holds.
-            .filter(|(timestamp, matched)| *matched && marks.observed.contains(*timestamp))
+            // An instant the observation time contains is below `i64::MAX`, so
+            // `t + 1` holds.
+            .filter(|(timestamp, matched)| {
+                *matched
+                    && marks
+                        .observation_time
+                        .is_some_and(|observed| observed.contains(*timestamp))
+            })
             .map(|(timestamp, _)| TimeIntervalEvent::raw(*timestamp, *timestamp + 1))
             .collect();
 
         Ok(TimeIntervalSequence::from_parts(
             format!("occurs({})", self.pattern),
             normalize(spans),
-            marks.observed.clone(),
+            marks.observation_time,
         ))
     }
 }

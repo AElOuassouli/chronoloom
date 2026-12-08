@@ -4,7 +4,7 @@
 use std::slice;
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
-use crate::sequences::extent::Extent;
+use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use super::labels;
@@ -85,7 +85,7 @@ impl TimeIntervalSequence {
     /// because a total is a magnitude, and wide enough for every sequence
     /// that can be built: disjoint spans inside `i64` cannot total more than
     /// `i64::MAX - i64::MIN`, which is exactly [`u64::MAX`]. An open span
-    /// counts up to the end of the observed extent, where what is known of it
+    /// counts up to the end of the observation time, where what is known of it
     /// stops.
     ///
     /// ```
@@ -224,72 +224,83 @@ impl TimeIntervalSequence {
         self.open.is_some()
     }
 
-    /// The instants this timeline was observed over.
+    /// The instants this timeline was observed over, `None` when it was
+    /// observed over no instant.
     #[must_use]
-    pub const fn observed(&self) -> &Extent {
-        &self.observed
+    pub const fn observation_time(&self) -> Option<ObservationTime> {
+        self.observation_time
     }
 
     /// Whether `timestamp` was observed, so that not being active there means
     /// inactive rather than unknown.
     #[must_use]
     pub fn is_observed(&self, timestamp: Timestamp) -> bool {
-        self.observed.contains(timestamp)
+        self.observation_time
+            .is_some_and(|observation_time| observation_time.contains(timestamp))
     }
 
-    /// This timeline observed over `extent` instead: the extent is set and the
-    /// spans are cut to it. An open span stays open, and covers the first run
-    /// of `extent` reaching past the instant it was opened, the run holding it
-    /// when it is observed; the runs after it are left out of the extent,
-    /// unknown. An open span cannot be observed to the end of time: the extent
-    /// of everything, `[i64::MIN, i64::MAX)` however it is built, is read as
-    /// the default, no claim about the future, and cut after the open instant.
+    /// This timeline observed over `observation_time` instead: the observation
+    /// time is set and the spans are cut to it. An open span stays open, and
+    /// covers `observation_time` from the instant it was opened on, or from
+    /// its start when that is later, up to the end of time over
+    /// [`ObservationTime::everything`]; it is closed when `observation_time`
+    /// ends at or before that instant.
     #[must_use]
-    pub fn with_observed(mut self, extent: Extent) -> Self {
-        self.observed = extent;
-        self.forget_after_open_run();
+    pub fn with_observation_time(mut self, observation_time: ObservationTime) -> Self {
+        self.observation_time = Some(observation_time);
         self.clip();
         self.settle_open_span();
         self
     }
 
-    /// Narrow the extent to its overlap with `extent`, cutting the spans to it.
-    /// An open span stays open; where the narrowing splits the run it covers,
-    /// the runs after the first one past its open instant are left out,
-    /// unknown.
-    pub fn observe(&mut self, extent: &Extent) {
-        self.observed.narrow(extent);
-        self.forget_after_open_run();
+    /// Widen the observation time to `observation_time`, which covers it, as
+    /// [`with_observation_time`](Self::with_observation_time) sets it: an open
+    /// span is extended to the new end.
+    pub(crate) fn widen_observation_time(&mut self, observation_time: ObservationTime) {
+        self.observation_time = Some(observation_time);
+        self.clip();
+        self.settle_open_span();
+    }
+
+    /// Narrow the observation time to its overlap with `observation_time`,
+    /// cutting the spans to it. An open span stays open while the observation
+    /// time holds an instant from the one it was opened on, opened at its
+    /// start when that is later, and is closed otherwise.
+    pub fn observe(&mut self, observation_time: &ObservationTime) {
+        self.observation_time =
+            ObservationTime::shared(self.observation_time, Some(*observation_time));
         self.clip();
     }
 
     /// The instants observed and not active, as a timeline of the opposite
-    /// state `¬A`, observed over the same extent. The result is closed, even
-    /// where it reaches [`Timestamp::MAX`].
+    /// state `¬A`, observed over the same observation time. The result is
+    /// closed, even where it reaches [`Timestamp::MAX`].
     #[must_use]
     pub fn complement(&self) -> Self {
-        let spans = difference_spans(self.observed.as_slice(), &self.spans);
+        let spans = difference_spans(
+            self.observation_time.map(ObservationTime::span).as_slice(),
+            &self.spans,
+        );
 
         Self {
             unit: self.unit,
             ..Self::from_parts(
                 labels::complement(&self.label),
                 spans,
-                self.observed.clone(),
+                self.observation_time,
             )
         }
     }
 
-    /// Cut the spans to the extent, restoring the total. An open span stays
-    /// open.
+    /// Cut the spans to the observation time, restoring the total, and fit
+    /// an open span to it.
     pub(super) fn clip(&mut self) {
-        let spans = intersection_spans(&self.spans, self.observed.as_slice());
-        let (open, unit) = (self.open, self.unit);
-        *self = Self::from_parts(
-            self.label.clone(),
-            spans,
-            std::mem::take(&mut self.observed),
+        let spans = intersection_spans(
+            &self.spans,
+            self.observation_time.map(ObservationTime::span).as_slice(),
         );
+        let (open, unit) = (self.open, self.unit);
+        *self = Self::from_parts(self.label.clone(), spans, self.observation_time);
         self.open = open;
         self.unit = unit;
         self.fit_open_span();

@@ -858,34 +858,6 @@
         {
           "additionalProperties": false,
           "properties": {
-            "while": {
-              "properties": {
-                "pattern": {
-                  "$ref": "#/$defs/Pattern"
-                },
-                "timeout": {
-                  "default": null,
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "pattern"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "while"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
             "occurs": {
               "$ref": "#/$defs/Pattern"
             }

@@ -1,10 +1,10 @@
 //! The generators of the harness, with no oracle: a seeded generator, random
-//! spans and extents, and the runner of properties over seeds. Test files that
+//! spans and observation times, and the runner of properties over seeds. Test files that
 //! need nothing else include this file alone, so no oracle sits unused in them.
 
 use std::panic::{self, AssertUnwindSafe};
 
-use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
 
 /// First instant generated inputs can use.
 pub const DOMAIN_START: i64 = 0;
@@ -132,12 +132,62 @@ pub fn bounds(timeline: &TimeIntervalSequence) -> Vec<(i64, i64)> {
     timeline.iter().map(TimeIntervalEvent::bounds).collect()
 }
 
-/// A random extent: everything one time in four, otherwise random spans
-/// inside the domain, which may be none at all.
-pub fn extent(random: &mut Random) -> Extent {
+/// A random observation time: everything one time in four, otherwise the one
+/// span holding up to three random spans inside the domain, or `None` when
+/// none is drawn.
+pub fn observation_time(random: &mut Random) -> Option<ObservationTime> {
     if random.chance(1, 4) {
-        Extent::everything()
+        Some(ObservationTime::everything())
     } else {
-        Extent::from_spans(spans(random, 4))
+        let drawn = spans(random, 3);
+        let start = drawn.iter().map(TimeIntervalEvent::start).min()?;
+        let end = drawn.iter().map(TimeIntervalEvent::end).max()?;
+        Some(ObservationTime::new(start, end).expect("a hull of spans is not empty"))
     }
+}
+
+/// A random timeline over a random observation time, open two times in three
+/// at or after the end of its last span.
+#[allow(
+    dead_code,
+    reason = "used by the property and serialisation tests only"
+)]
+pub fn maybe_open_timeline(random: &mut Random, label: &str) -> TimeIntervalSequence {
+    let observed = observation_time(random);
+    let mut timeline = TimeIntervalSequence::from_spans(label, spans(random, 12));
+    if let Some(observed) = observed {
+        timeline = timeline.with_observation_time(observed);
+    }
+    if random.chance(2, 3) {
+        let after = timeline.last().map_or(DOMAIN_START, TimeIntervalEvent::end);
+        timeline
+            .start_at(after + random.between(0, 8))
+            .expect("a start after the last span is accepted");
+    }
+    timeline
+}
+
+/// Asserts that an open timeline is observed over its open span: the
+/// observation time holds the start of the span holding the open instant,
+/// and the span reaches the end of the observation time.
+#[allow(
+    dead_code,
+    reason = "used by the property and serialisation tests only"
+)]
+pub fn assert_open_span_observed(timeline: &TimeIntervalSequence, context: &str) {
+    let Some(start) = timeline.open_start() else {
+        return;
+    };
+    let observed = timeline
+        .observation_time()
+        .unwrap_or_else(|| panic!("{context}: open at {start}, observed over no instant"));
+    assert!(
+        observed.contains(start),
+        "{context}: open at {start}, observed over {observed:?}"
+    );
+    assert_eq!(
+        timeline.last().map(TimeIntervalEvent::end),
+        Some(observed.end()),
+        "{context}: the open span stops before the end of {observed:?}"
+    );
 }

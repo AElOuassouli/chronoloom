@@ -17,7 +17,7 @@ use serde_json::json;
 
 use chronoloom::stream_system::{DatasetMode, StreamSystem, Update, UpdateError};
 use chronoloom::{
-    Extent, Formula, Processor, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
+    ObservationTime, Formula, Processor, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent,
     TimePointSequence,
 };
 
@@ -97,7 +97,7 @@ fn both_modes_save_the_same_format_2_document_but_for_the_mode_and_load_it_back(
             assert_eq!(live.update(for_live), batch.update(for_batch));
         }
         if stream.from < stream.horizon {
-            let window = Extent::from_spans(vec![span(stream.from, stream.horizon)]);
+            let window = ObservationTime::new(stream.from, stream.horizon).unwrap();
             assert_eq!(live.observe(&window), batch.observe(&window));
         }
         // A processor nothing reads, taken out of both.
@@ -263,7 +263,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
             .insert_stream(
                 "door",
                 TimeIntervalSequence::new("door")
-                    .with_observed(Extent::from_spans(vec![span(i64::MIN, 100)])),
+                    .with_observation_time(ObservationTime::new(i64::MIN, 100).unwrap()),
             )
             .unwrap();
         system
@@ -340,11 +340,11 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         assert_eq!(loaded_inside.get("door"), inside.get("door"));
         assert!(loaded_inside.intervals("door").unwrap().is_open());
 
-        // Observed up to 40, the open span stops at the end of the extent,
+        // Observed up to 40, the open span stops at the end of the observation time,
         // and so does its copy; past it, the complement is unknown.
         let mut observed = system.clone();
         let report = observed
-            .observe(&Extent::from_spans(vec![span(0, 40)]))
+            .observe(&ObservationTime::new(0, 40).unwrap())
             .unwrap();
         assert!(report.changed().contains("copy") && report.changed().contains("closed"));
         assert_eq!(
@@ -359,7 +359,7 @@ fn an_open_last_span_reaches_slices_observations_readers_and_documents() {
         assert_eq!(bounds(observed.intervals("closed").unwrap()), [(10, 20)]);
         assert!(!observed.intervals("closed").unwrap().is_observed(45));
         assert_eq!(round_trip(&observed), observed);
-        // An end past the extent is accepted, and grows the extent to it.
+        // An end past the observation time is accepted, and grows the observation time to it.
         let mut late_end = Update::new();
         late_end.ends("door", [50]);
         observed.update(late_end).unwrap();

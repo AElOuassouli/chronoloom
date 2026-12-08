@@ -1,5 +1,5 @@
 //! `While`: each sample holds until the next one, or until its timeout, within
-//! a run of the extent.
+//! the extent.
 
 use std::collections::BTreeMap;
 
@@ -29,51 +29,52 @@ impl While {
         let marks = read(&self.pattern, inputs)?;
         let mut spans = Vec::new();
         let mut known = Vec::new();
-        let mut cursor = 0;
+        let Some(observed) = marks.observed.span() else {
+            return Ok(TimeIntervalSequence::from_parts(
+                format!("while({})", self.pattern),
+                Vec::new(),
+                Extent::nothing(),
+            ));
+        };
+        let (observed_start, observed_end) = observed.bounds();
 
-        for run in marks.observed.as_slice() {
-            let (run_start, run_end) = run.bounds();
+        let first = marks
+            .points
+            .partition_point(|point| point.0 < observed_start);
+        let last = marks.points.partition_point(|point| point.0 < observed_end);
+        let samples = &marks.points[first..last];
 
-            while cursor < marks.points.len() && marks.points[cursor].0 < run_start {
-                cursor += 1;
+        // Before the first sample of the extent nothing is known.
+        let mut index = 0;
+        while index < samples.len() {
+            // Of the points sharing an instant, the last recorded is the sample.
+            let (timestamp, _) = samples[index];
+            let mut last = index;
+            while samples
+                .get(last + 1)
+                .is_some_and(|next| next.0 == timestamp)
+            {
+                last += 1;
             }
-            let first = cursor;
-            while cursor < marks.points.len() && marks.points[cursor].0 < run_end {
-                cursor += 1;
-            }
-            let samples = &marks.points[first..cursor];
 
-            // Before the first sample of the run nothing is known.
-            let mut index = 0;
-            while index < samples.len() {
-                // Of the points sharing an instant, the last recorded is the sample.
-                let (timestamp, _) = samples[index];
-                let mut last = index;
-                while samples
-                    .get(last + 1)
-                    .is_some_and(|next| next.0 == timestamp)
-                {
-                    last += 1;
-                }
-
-                // The sample holds until the next one, or until its timeout, after
-                // which nothing is known until the next sample.
-                let next = samples.get(last + 1).map_or(run_end, |next| next.0);
-                let until = self
-                    .timeout
-                    .map_or(next, |timeout| next.min(timestamp.saturating_add(timeout)));
-                known.push(TimeIntervalEvent::raw(timestamp, until));
-                if samples[last].1 {
-                    spans.push(TimeIntervalEvent::raw(timestamp, until));
-                }
-                index = last + 1;
+            // The sample holds until the next one, or until its timeout.
+            let next = samples.get(last + 1).map_or(observed_end, |next| next.0);
+            let until = self
+                .timeout
+                .map_or(next, |timeout| next.min(timestamp.saturating_add(timeout)));
+            known.push(TimeIntervalEvent::raw(timestamp, until));
+            if samples[last].1 {
+                spans.push(TimeIntervalEvent::raw(timestamp, until));
             }
+            index = last + 1;
         }
 
         Ok(TimeIntervalSequence::from_parts(
             format!("while({})", self.pattern),
             normalize(spans),
-            Extent::from_normalized(normalize(known)),
+            // One span from the first sample to the last one's end: between a
+            // timeout and the next sample the state reads inactive.
+            Extent::from_spans(known),
         ))
     }
 }

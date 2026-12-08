@@ -12,8 +12,8 @@ use super::condition::Pattern;
 ///   type is available without a conversion.
 /// - `Changes { stream }` is the points of `stream` with the repeats
 ///   dropped: a point is kept when its value differs (by `PartialEq`) from the
-///   sample before it, and the first sample of each run of the extent is kept,
-///   since what came before a run is unknown. Where several points share an
+///   sample before it, and the first sample of the extent is kept, since what
+///   came before the extent is unknown. Where several points share an
 ///   instant the last recorded is the sample, as for [`Formula::While`], so the
 ///   result has at most one point per instant. It is the canonical form of a
 ///   step value, a point sequence of changes read with sample and hold:

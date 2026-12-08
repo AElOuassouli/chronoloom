@@ -2,14 +2,16 @@
 
 A timeline with no span after `t` reads as "inactive after `t`", whether the
 data stopped, the sensor was offline, or it has not arrived yet. Every sequence
-therefore carries an `Extent`, the instants it was observed over, which starts
-as everything. Inside it, no span means inactive; outside it, nothing is known.
+therefore carries an `Extent`, the instants it was observed over: one span
+`[start, end)`, or no instant at all, which starts as everything. Inside it, no
+span means inactive; outside it, nothing is known.
 `contains` keeps asking whether an instant is active, and `is_observed` tells
 inactive from unknown.
 
-Operations keep a result wherever it can be decided: a union is active where
-either side is known active, even where the other was not observed. `complement`
-is the observed instants that are not active, `¬A`.
+A set operation is observed where both operands are, and its spans are cut
+there: what one side alone saw is lost. A transform is observed where the whole
+window each instant reads was. `complement` is the observed instants that are
+not active, `¬A`, over the same extent.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
@@ -26,17 +28,20 @@ assert!(!up.contains(20) && !up.is_observed(20));
 let down = up.complement();
 assert!(down.contains(7) && !down.contains(3));
 
-// Another sensor watched [20, 30) and saw activity there. The union is active
-// there, and unknown in the gap between the two.
-let other = TimeIntervalSequence::from_spans("other", vec![span(22, 25)])
-    .with_observed(seen(20, 30));
+// Another sensor watched [5, 30). The union is observed where both were,
+// [5, 10): what `other` alone saw at 23 is unknown there.
+let other = TimeIntervalSequence::from_spans("other", vec![span(6, 8), span(22, 25)])
+    .with_observed(seen(5, 30));
 let either = up.union(&other);
-assert!(either.contains(23) && !either.is_observed(15));
+assert!(either.contains(7) && either.is_observed(9));
+assert!(!either.contains(23) && !either.is_observed(23));
 
-// An event outside the extent grows it, since it proves the instant was seen.
+// An event outside the extent grows it to the one span holding both, since
+// it proves the instant was seen: the instants between are known inactive.
 let mut up = up;
 up.insert(span(40, 45)).unwrap();
 assert!(up.is_observed(42));
+assert!(up.is_observed(20) && !up.contains(20));
 ```
 
 `with_observed` sets the extent and cuts the data to it, and

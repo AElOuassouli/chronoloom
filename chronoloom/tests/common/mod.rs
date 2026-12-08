@@ -120,6 +120,18 @@ impl InstantSet {
         Self { instants }
     }
 
+    /// Every instant from the first of `self` and `other` to the last of
+    /// them: how an extent grows to hold another span.
+    pub fn hull(&self, other: &Self) -> Self {
+        let both = self.union(other);
+        match (both.instants.first(), both.instants.last()) {
+            (Some(&first), Some(&last)) => Self {
+                instants: (first..=last).collect(),
+            },
+            _ => both,
+        }
+    }
+
     /// The maximal runs of consecutive covered instants, as `(start, end)`
     /// bounds in time order.
     pub fn to_spans(&self) -> Vec<(i64, i64)> {

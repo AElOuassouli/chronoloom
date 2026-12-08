@@ -265,11 +265,11 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 
 #[test]
 fn an_open_span_over_a_narrower_extent_is_written_from_its_start_and_round_trips() {
-    let mut up = TimeIntervalSequence::new("up")
-        .with_observed(Extent::from_spans(vec![span(0, 30), span(40, 60)]));
+    let mut up =
+        TimeIntervalSequence::new("up").with_observed(Extent::from_spans(vec![span(0, 30)]));
     up.insert(span(0, 5)).unwrap();
     up.start_at(10).unwrap();
-    // The run after the one holding the start is unknown.
+    // Known to the end of the extent.
     assert_eq!(bounds(&up), [(0, 5), (10, 30)]);
 
     let document = serde_json::to_value(&up).unwrap();
@@ -302,12 +302,12 @@ fn a_re_opened_span_is_written_from_the_instant_it_was_opened_and_round_trips() 
 
 #[test]
 fn a_span_recorded_across_the_open_instant_is_written_closed_and_round_trips() {
-    let mut opened = TimeIntervalSequence::new("up");
+    let up_to_twenty = Extent::from_spans(vec![span(i64::MIN, 20)]);
+    let mut opened = TimeIntervalSequence::new("up").with_observed(up_to_twenty.clone());
     opened.start_at(10).unwrap();
     // Derived: `insert` refuses a span reaching across the open instant.
     let up = opened.union(
-        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)])
-            .with_observed(Extent::from_spans(vec![span(i64::MIN, 20)])),
+        &TimeIntervalSequence::from_spans("up", vec![span(5, 20)]).with_observed(up_to_twenty),
     );
 
     let document = serde_json::to_value(&up).unwrap();
@@ -336,15 +336,15 @@ fn a_recorded_span_starting_at_the_open_instant_round_trips() {
         serde_json::to_value(&sliced).unwrap()["spans"],
         json!([[10, 20], [10, null]])
     );
-    // Narrowed to an extent with a gap ending at the open instant.
+    // Narrowed to an extent starting inside the span closed before it.
     let mut narrowed = up.clone();
-    narrowed.observe(&Extent::from_spans(vec![span(0, 8), span(10, 100)]));
+    narrowed.observe(&Extent::from_spans(vec![span(7, 100)]));
     assert_eq!(
         serde_json::to_value(&narrowed).unwrap()["spans"],
-        json!([[5, 8], [10, 20], [10, null]])
+        json!([[7, 10], [10, 20], [10, null]])
     );
 
-    for (cut, closed) in [(sliced, vec![(10, 20)]), (narrowed, vec![(5, 8), (10, 20)])] {
+    for (cut, closed) in [(sliced, vec![(10, 20)]), (narrowed, vec![(7, 20)])] {
         let mut loaded = round_trip(&cut);
         assert_eq!(loaded, cut);
         loaded.end_at(15).unwrap();
@@ -437,20 +437,32 @@ fn spans_after_an_open_span_load_merged_into_it() {
 }
 
 #[test]
-fn an_open_span_loads_unknown_after_the_run_holding_its_start() {
+fn an_open_span_loads_known_to_the_end_of_an_extent_of_two_disjoint_pairs() {
     let timeline: TimeIntervalSequence = load(&json!({
         "format": 3, "label": "up", "spans": [[10, null], [35, 40]],
         "observed": [[0, 20], [30, 60]]
     }))
     .unwrap();
 
-    // The later run is unknown, as after a start: the span may have ended in
-    // the gap.
-    assert_eq!(bounds(&timeline), [(10, 20)]);
+    // The two pairs load as the one span holding both, and the open span
+    // covers it to its end, as after a start.
+    assert_eq!(timeline.observed(), &Extent::from_spans(vec![span(0, 60)]));
+    assert_eq!(bounds(&timeline), [(10, 60)]);
     assert_eq!(timeline.open_start(), Some(10));
-    assert_eq!(timeline.observed(), &Extent::from_spans(vec![span(0, 20)]));
-    assert!(!timeline.is_observed(40));
+    assert!(!timeline.is_observed(60));
     assert_eq!(round_trip(&timeline), timeline);
+}
+
+#[test]
+fn an_extent_of_two_disjoint_pairs_loads_as_their_hull() {
+    let extent: Extent = serde_json::from_value(json!([[20, 30], [0, 10]])).unwrap();
+    assert_eq!(extent, Extent::from_spans(vec![span(0, 30)]));
+    assert!(extent.contains(15));
+    assert_eq!(serde_json::to_value(&extent).unwrap(), json!([[0, 30]]));
+
+    let nothing: Extent = serde_json::from_value(json!([])).unwrap();
+    assert_eq!(nothing, Extent::nothing());
+    assert_eq!(serde_json::to_value(&nothing).unwrap(), json!([]));
 }
 
 #[test]
@@ -458,8 +470,8 @@ fn a_derived_open_span_storing_nothing_round_trips() {
     let mut f =
         TimeIntervalSequence::new("f").with_observed(Extent::from_spans(vec![span(0, 100)]));
     f.start_at(20).unwrap();
-    let g = TimeIntervalSequence::new("g")
-        .with_observed(Extent::from_spans(vec![span(0, 10), span(200, i64::MAX)]));
+    let g =
+        TimeIntervalSequence::new("g").with_observed(Extent::from_spans(vec![span(200, i64::MAX)]));
     let difference = f.difference(&g);
     assert_eq!(difference.open_start(), Some(200));
 

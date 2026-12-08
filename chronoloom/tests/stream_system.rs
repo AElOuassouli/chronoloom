@@ -403,7 +403,7 @@ fn sequence_and_record_errors_are_hash_keys() {
     }
 }
 
-/// What the `up` timeline of [`up_system`] is observed over: one run holding
+/// What the `up` timeline of [`up_system`] is observed over: one span holding
 /// every input, so that a start is known up to its end.
 fn up_extent() -> Extent {
     Extent::from_spans(vec![span(i64::MIN, 100)])

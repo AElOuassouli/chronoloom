@@ -38,10 +38,16 @@ fn nothing_observes_no_instant() {
 }
 
 #[test]
-fn from_spans_normalizes() {
+fn from_spans_takes_the_hull() {
     let extent = Extent::from_spans(vec![span(10, 20), span(0, 5), span(5, 12)]);
     assert_eq!(extent.as_slice(), [span(0, 20)]);
     assert!(extent.contains(0) && extent.contains(19) && !extent.contains(20));
+
+    // Spans apart give one span holding both, the instants between included.
+    let apart = Extent::from_spans(vec![span(30, 40), span(0, 5)]);
+    assert_eq!(apart.as_slice(), [span(0, 40)]);
+    assert!(apart.contains(20));
+    assert_eq!(Extent::from_spans(Vec::new()), Extent::nothing());
 }
 
 #[test]
@@ -80,15 +86,20 @@ fn inserting_a_span_outside_the_extent_grows_it() {
     let mut up = timeline(&[]).with_observed(window(0, 10));
     up.insert(span(8, 15)).unwrap();
     up.insert(span(30, 40)).unwrap();
-    assert_eq!(up.observed().as_slice(), [span(0, 15), span(30, 40)]);
+    assert_eq!(up.observed().as_slice(), [span(0, 40)]);
     assert_eq!(bounds(&up), [(8, 15), (30, 40)]);
+    // Between the old extent and the span, known inactive.
+    assert!(up.is_observed(20) && !up.contains(20));
+
+    up.insert(span(-10, -5)).unwrap();
+    assert_eq!(up.observed(), &window(-10, 40));
 }
 
 #[test]
 fn extending_a_timeline_grows_the_extent() {
     let mut up = timeline(&[]).with_observed(window(0, 10));
     up.extend([span(5, 12), span(20, 21)]);
-    assert_eq!(up.observed().as_slice(), [span(0, 12), span(20, 21)]);
+    assert_eq!(up.observed().as_slice(), [span(0, 21)]);
 }
 
 #[test]
@@ -97,7 +108,8 @@ fn inserting_a_point_outside_the_extent_grows_it() {
     readings.insert(TimePointEvent::new(10, 1));
     readings.insert(TimePointEvent::new(50, 2));
     readings.extend([TimePointEvent::new(3, 3), TimePointEvent::new(51, 4)]);
-    assert_eq!(readings.observed().as_slice(), [span(0, 11), span(50, 52)]);
+    assert_eq!(readings.observed().as_slice(), [span(0, 52)]);
+    assert!(readings.is_observed(30));
 }
 
 #[test]
@@ -154,25 +166,82 @@ fn complement_labels_group_where_needed() {
 }
 
 #[test]
-fn a_union_is_active_where_one_side_is_known_active() {
-    let seen = timeline(&[(0, 5)]).with_observed(window(0, 10));
-    let blind = TimeIntervalSequence::new("b").with_observed(Extent::nothing());
-    let either = seen.union(&blind);
-    assert_eq!(bounds(&either), [(0, 5)]);
-    assert!(either.is_observed(2));
-    assert!(!either.is_observed(7));
+fn set_operations_are_observed_where_both_operands_are() {
+    let a = timeline(&[(0, 5), (12, 18)]).with_observed(window(0, 20));
+    let b = TimeIntervalSequence::from_spans("b", vec![span(10, 15), span(22, 28)])
+        .with_observed(window(10, 30));
+
+    let either = a.union(&b);
+    assert_eq!(either.observed(), &window(10, 20));
+    // What either side knew outside the overlap is cut.
+    assert_eq!(bounds(&either), [(10, 18)]);
+
+    let both = a.intersection(&b);
+    assert_eq!(both.observed(), &window(10, 20));
+    assert_eq!(bounds(&both), [(12, 15)]);
+
+    let only_a = a.difference(&b);
+    assert_eq!(only_a.observed(), &window(10, 20));
+    assert_eq!(bounds(&only_a), [(15, 18)]);
+
+    let one = a.symmetric_difference(&b);
+    assert_eq!(one.observed(), &window(10, 20));
+    assert_eq!(bounds(&one), [(10, 12), (15, 18)]);
 }
 
 #[test]
-fn a_transform_that_narrows_decides_inactive_beside_an_inactive_instant() {
-    // Observed only at [0, 5); the rest is unknown. A window of three that
-    // touches the known-inactive instant 0 is inactive without more.
-    let up = timeline(&[]).with_observed(window(0, 5));
+fn set_operations_over_disjoint_extents_observe_nothing() {
+    let a = timeline(&[(0, 5)]).with_observed(window(0, 10));
+    let b = TimeIntervalSequence::from_spans("b", vec![span(20, 25)]).with_observed(window(20, 30));
+
+    for result in [
+        a.union(&b),
+        a.intersection(&b),
+        a.difference(&b),
+        a.symmetric_difference(&b),
+    ] {
+        assert_eq!(result.observed(), &Extent::nothing(), "{result}");
+        assert!(result.is_empty(), "{result}");
+    }
+
+    let blind = TimeIntervalSequence::new("b").with_observed(Extent::nothing());
+    assert_eq!(a.union(&blind).observed(), &Extent::nothing());
+}
+
+#[test]
+fn a_widening_transform_is_observed_where_its_whole_window_is() {
+    let up = timeline(&[(0, 2), (8, 10)]).with_observed(window(0, 10));
+    let widened = up.transform(-2, 3).unwrap();
+    // At `t` it reads `[t - 3, t + 2]`, inside [0, 10) from 3 to 7.
+    assert_eq!(widened.observed(), &window(3, 8));
+    assert!(!widened.is_observed(2) && !widened.is_observed(8));
+    assert_eq!(bounds(&widened), [(3, 5), (6, 8)]);
+}
+
+#[test]
+fn a_narrowing_transform_is_observed_where_its_whole_window_is() {
+    let up = timeline(&[(0, 6)]).with_observed(window(0, 10));
     let narrowed = up.transform(2, 0).unwrap();
-    assert!(narrowed.is_observed(0));
-    assert!(narrowed.is_observed(2));
-    assert!(narrowed.is_observed(6));
-    assert!(!narrowed.is_observed(8));
+    // At `t` it reads `[t - 2, t]`, inside [0, 10) from 2 to 9.
+    assert_eq!(narrowed.observed(), &window(2, 10));
+    assert!(!narrowed.is_observed(1));
+    assert_eq!(bounds(&narrowed), [(2, 6)]);
+
+    // A window wider than the extent leaves nothing observed.
+    assert_eq!(up.transform(12, 0).unwrap().observed(), &Extent::nothing());
+}
+
+#[test]
+fn a_transform_keeps_the_extent_of_everything() {
+    let up = timeline(&[(0, 6)]);
+    assert_eq!(
+        up.transform(3, -2).unwrap().observed(),
+        &Extent::everything()
+    );
+    assert_eq!(
+        up.transform(-2, 3).unwrap().observed(),
+        &Extent::everything()
+    );
 }
 
 #[test]

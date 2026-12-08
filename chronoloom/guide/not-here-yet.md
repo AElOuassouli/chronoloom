@@ -18,13 +18,10 @@ What is open:
 - The complement of an open span, inactive until an end that is not known yet,
   is closed, known up to the end of the extent: nested negations of an open
   timeline lose that it is ongoing.
-- A start forgets the runs of the extent after its own, so a timeline fed a
-  start and an end across a gap of an extent set beforehand (`with_observed`,
-  `observe`), is not `Between` over the same points: over
-  `[0, 20) ∪ [30, 60)`, a start at 10 and an end at 40 give `[10, 40)`
-  observed over `[0, 40)`, the gap active and `[40, 60)` unknown, where
-  `Between` gives `[10, 20) ∪ [30, 40)` with the gap unknown and `[40, 60)`
-  inactive.
+- An extent is one span: a sensor silent between two observed stretches
+  cannot be stated, and the instants between them read as known inactive. A
+  set operation is observed only where both operands are, so what one side
+  alone saw is lost.
 - Openness of a derived timeline is decided operation by operation, so two
   formulas with the same spans and extent may differ in it, and
   `conjunctive_normal_form` may change it.

@@ -135,12 +135,10 @@ impl TimeIntervalSequence {
     /// is not known yet.
     ///
     /// The instant `at` is observed, so the [`observed`] extent grows to hold
-    /// it, and no further: the open span covers the run of the extent holding
-    /// `at`, from `at` on, and is unknown after it (see [the type
-    /// documentation][open]). The runs after it are left out of the extent,
-    /// since the span may have ended in the gap before them, and the extent of
-    /// everything, the default, is cut at `at`: a start alone says nothing of
-    /// the instants after it. A start at the end of the last span re-opens that
+    /// it: the open span covers the extent from `at` on, and is unknown after
+    /// it (see [the type documentation][open]). The extent of everything, the
+    /// default, is cut at `at`: a start alone says nothing of the instants
+    /// after it. A start at the end of the last span re-opens that
     /// span, since the two would touch: reading the timeline sees one span,
     /// and [`open_start`] is that span's start, but the span was re-opened at
     /// `at`, and [`end_at`] refuses an end at or before it. Ending it later with
@@ -203,7 +201,7 @@ impl TimeIntervalSequence {
         // cuts no span.
         self.observed.grow(&[TimeIntervalEvent::raw(at, at + 1)]);
         self.open = Some(OpenSpan::at(at));
-        self.forget_after_open_run();
+        self.cut_everything_after_open();
         self.settle_open_span();
         Ok(())
     }
@@ -213,9 +211,8 @@ impl TimeIntervalSequence {
     ///
     /// The span becomes `[since, at)`, from the instant it was (re-)opened, as
     /// though it had been inserted whole: the [`observed`] extent grows to hold
-    /// it, so an end past the extent is accepted, and it covers a gap the
-    /// start left unknown. Ending at
-    /// [`Timestamp::MAX`] closes the span too, covered until the end of time.
+    /// it, so an end past the extent is accepted, and it covers what the
+    /// start left unknown. Ending at [`Timestamp::MAX`] closes the span too, covered until the end of time.
     /// The spans recorded before it stay as they were, and so does what a
     /// derived or loaded open span recorded past `at`.
     ///
@@ -276,10 +273,10 @@ impl TimeIntervalSequence {
     }
 
     /// Open the timeline's last span at `start`, read back from a saved
-    /// timeline: unchecked, and extended over the first run of the extent past
-    /// `start`, absorbing the spans there, the runs after it left out of the
-    /// extent as after a start. The closed span holding `start`,
-    /// even one starting there, is what was recorded across it.
+    /// timeline: unchecked, and extended over the extent past `start`,
+    /// absorbing the spans there, the extent of everything cut after it as
+    /// after a start. The closed span holding `start`, even one starting
+    /// there, is what was recorded across it.
     #[cfg(feature = "serde")]
     pub(crate) fn reopen(&mut self, start: Timestamp) {
         let mut open = OpenSpan::at(start);
@@ -287,7 +284,7 @@ impl TimeIntervalSequence {
             open.recorded_until = holding.end();
         }
         self.open = Some(open);
-        self.forget_after_open_run();
+        self.cut_everything_after_open();
         self.clip();
         self.settle_open_span();
     }
@@ -317,46 +314,31 @@ impl TimeIntervalSequence {
     }
 
     /// Restore the open span's invariant after the extent narrowed: what was
-    /// recorded across the open instant lies inside the extent, up to the end
-    /// of the observed run holding that instant, and the start follows the
-    /// spans that are left.
+    /// recorded across the open instant lies inside the extent, up to its end
+    /// when it holds that instant, and the start follows the spans that are
+    /// left.
     pub(super) fn fit_open_span(&mut self) {
         let Some(open) = &mut self.open else {
             return;
         };
-        let run_end = self
+        let observed_end = self
             .observed
-            .as_slice()
-            .iter()
-            .find(|run| run.start() <= open.since && open.since < run.end())
-            .map(TimeIntervalEvent::end);
-        open.recorded_until = run_end.map_or(open.since, |end| open.recorded_until.min(end));
+            .span()
+            .filter(|observed| observed.start() <= open.since && open.since < observed.end())
+            .map(|observed| observed.end());
+        open.recorded_until = observed_end.map_or(open.since, |end| open.recorded_until.min(end));
         self.follow_open_start();
     }
 
-    /// Cut the extent after the first observed run reaching past the instant
-    /// the open span was opened, the run holding it when it is observed: what
-    /// happened in a later run is unknown, since the span may have ended in the
-    /// gap before it. The extent of everything is no claim about the future, so
-    /// it is cut after that instant. Only the extent is cut; the caller cuts the
-    /// spans to it.
-    pub(super) fn forget_after_open_run(&mut self) {
+    /// Cut the extent of everything after the instant the open span was
+    /// opened: it is no claim about the future. Only the extent is cut; the
+    /// caller cuts the spans to it.
+    pub(super) fn cut_everything_after_open(&mut self) {
         let Some(since) = self.open.map(|open| open.since) else {
             return;
         };
-        let runs = self.observed.as_slice();
-        let cut = if self.observed == Extent::everything() {
-            since.saturating_add(1)
-        } else {
-            let first = runs.partition_point(|run| run.end() <= since);
-            runs.get(first).map_or(since, TimeIntervalEvent::end)
-        };
-        if runs.last().is_some_and(|run| run.end() > cut) {
-            self.observed
-                .narrow(&Extent::from_normalized(vec![TimeIntervalEvent::raw(
-                    Timestamp::MIN,
-                    cut,
-                )]));
+        if self.observed == Extent::everything() {
+            self.observed = Extent::between(Timestamp::MIN, since.saturating_add(1));
         }
     }
 

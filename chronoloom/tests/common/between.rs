@@ -26,12 +26,11 @@ impl BetweenStates {
 }
 
 /// The state machine of `Between` run over every observed point of `opening`
-/// and `closing` in `range`, which holds them all, across the gaps of the
-/// extent: a start opens a span when none is open, and an end closes the open
-/// one, the points of `opening` first at one instant. A span opened and closed
-/// at one instant covers it. The span left open after the last point is known
-/// over the run of the extent holding its start only, and over the default
-/// extent at that instant only.
+/// and `closing` in `range`, which holds them all: a start opens a span when
+/// none is open, and an end closes the open one, the points of `opening` first
+/// at one instant. A span opened and closed at one instant covers it. The span
+/// left open after the last point is known over the observed instants from
+/// its start on, and over the default extent at that instant only.
 pub fn between_states(
     opening: &TimePointSequence<i64>,
     closing: &TimePointSequence<i64>,

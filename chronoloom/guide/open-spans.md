@@ -18,22 +18,19 @@ both are closed or both are open since the same instant.
 
 ## What an open span covers
 
-The open span is known only where the timeline was observed, and only up to a
-gap. It covers the run of the extent holding its start, from the start on, so
-its stored part stops at the end of that run and `active_duration` counts it up
-to there. The runs after it are left out of the extent, unknown, since the span
-may have ended in the gap before them. The default extent, everything, is no
+The open span is known only where the timeline was observed. It covers the
+extent from its start on, so its stored part stops at the end of the extent and
+`active_duration` counts it up to there. The default extent, everything, is no
 claim about the future: a start cuts it at its own instant, so the open span is
-known there only. Narrowing the extent (`observe`, `slice`) keeps the span open,
-covering only the first run past its start where the narrowing splits it.
+known there only. Narrowing the extent (`observe`, `slice`) keeps the span open.
 
 While the span is open, `insert` refuses a span ending after the instant it was
 opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before
 that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot
 fail, skips the spans `insert` refuses. Closing the span with `end_at`, even
 past the extent, covers what inserting the whole span covers and grows the
-extent to the end: over one run of the extent, it gives the timeline inserting
-the whole span gives, extent included.
+extent to the end: on a bounded extent, it gives the timeline inserting the
+whole span gives, extent included.
 
 ```rust
 use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};

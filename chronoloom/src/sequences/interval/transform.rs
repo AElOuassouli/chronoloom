@@ -4,11 +4,11 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 use core::convert::Infallible;
 
-use crate::sequences::extent::{shift_bound, shift_spans, Extent};
+use crate::sequences::extent::shift_bound;
 
 use super::labels;
 use super::normalization::absorb;
-use super::operations::{difference_spans, union_spans};
+use super::operations::intersection_spans;
 use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
@@ -111,16 +111,11 @@ impl TimeIntervalSequence {
             }
         }
 
-        // Widening, an instant is known once its window holds an active instant
-        // or lies wholly inside the extent; narrowing, once its window is
-        // wholly active or holds an instant known inactive.
-        let known = if alpha <= beta {
-            shift_spans(self.observed.as_slice(), beta, alpha)
-        } else {
-            let inactive = difference_spans(self.observed.as_slice(), &self.spans);
-            shift_spans(&inactive, beta, alpha)
-        };
-        let observed = Extent::from_normalized(union_spans(&known, &spans));
+        // An instant is observed when its whole window, from
+        // `t - max(alpha, beta)` to `t - min(alpha, beta)`, lies inside the
+        // extent, and the spans are cut to those instants.
+        let observed = self.observed.shifted(alpha.max(beta), alpha.min(beta));
+        let spans = intersection_spans(&spans, observed.as_slice());
 
         Ok(Self {
             unit: self.unit,

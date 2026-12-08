@@ -4,10 +4,8 @@ use core::ops::{Bound, RangeBounds};
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 
-use super::interval::normalization::{absorb, normalize};
-use super::interval::operations::{intersection_spans, union_spans};
-
-/// The instants over which a sequence was observed, as normalized spans.
+/// The instants over which a sequence was observed: one half-open span
+/// `[start, end)`, or no instant at all.
 ///
 /// A timeline with no span after `t` reads as "inactive after `t`", whether the
 /// dataset stopped, the sensor was offline, or the data has not arrived yet.
@@ -17,11 +15,11 @@ use super::interval::operations::{intersection_spans, union_spans};
 /// carries one, and `is_observed` tells inactive from unknown, where `contains`
 /// and `at` keep answering only whether the instant is active.
 ///
-/// The extent is kept like a timeline: sorted, disjoint, and never touching.
-/// It starts as [`Extent::everything`], so a sequence that never mentions its
-/// extent behaves as though nothing is unknown. The instant [`i64::MAX`] is
-/// outside it, since the spans are half-open, and a point event stamped there
-/// is kept although no extent covers it.
+/// The extent is a single span, so every instant between two observed ones is
+/// observed too. It starts as [`Extent::everything`], so a sequence that never
+/// mentions its extent behaves as though nothing is unknown. The instant
+/// [`i64::MAX`] is outside it, since the span is half-open, and a point event
+/// stamped there is kept although no extent covers it.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -41,77 +39,83 @@ use super::interval::operations::{intersection_spans, union_spans};
 ///
 /// A sequence never holds data outside its extent. `with_observed` sets the
 /// extent and cuts the data to it, spans clipped and points dropped, while
-/// inserting an event outside it **grows** the extent to cover it, because an
-/// event is evidence that its instant was observed. The open span of a
-/// timeline is no exception: a start grows the extent by its own instant only,
-/// and the open span is stored up to the extent's end, unknown after it, until
-/// an end closes it and grows the extent to the closed span.
+/// inserting an event outside it **grows** the extent to the smallest span
+/// holding both, because an event is evidence that its instant was observed:
+/// the instants between the old extent and the event become known inactive.
+/// The open span of a timeline is no exception: a start grows the extent to
+/// its own instant, and the open span is stored up to the extent's end,
+/// unknown after it, until an end closes it and grows the extent to the closed
+/// span.
 ///
-/// # Three-valued operations
+/// # Operations
 ///
-/// Each instant of a timeline is active, inactive or unknown, and an operation
-/// keeps its result wherever it can be decided from what is known. A union is
-/// active wherever either side is known active, even where the other side is
-/// unknown, and an intersection is inactive wherever either side is known
-/// inactive. So for operands `a` and `b` observed over `Ea` and `Eb`, the result
-/// is observed over:
+/// For operands `a` and `b` observed over `Ea` and `Eb`, each result is
+/// observed over one span, and its spans are cut to it:
 ///
 /// | Operation | Observed over |
 /// |---|---|
-/// | `a ∪ b` | `(Ea ∩ Eb) ∪ a ∪ b` |
-/// | `a ∩ b` | `(Ea ∩ Eb) ∪ (Ea \ a) ∪ (Eb \ b)` |
-/// | `a \ b` | `(Ea ∩ Eb) ∪ (Ea \ a) ∪ b` |
-/// | `a △ b` | `Ea ∩ Eb` |
+/// | `a ∪ b`, `a ∩ b`, `a \ b`, `a △ b` | `Ea ∩ Eb` |
 /// | `a.complement()` | `Ea`, and it is active on `Ea \ a` |
+/// | `a.transform(alpha, beta)` | the instants whose whole window lies in `Ea` |
 ///
-/// `transform(alpha, beta)` is decided from a window of the input around each
-/// instant. A widening transform is active as soon as the window holds an
-/// active instant, and known inactive only when all of it is observed. A
-/// narrowing one is active only when the whole window is active, and known
-/// inactive as soon as the window holds an instant known inactive. Bounds at
-/// `i64::MIN` and `i64::MAX` stay where they are when an extent is shifted, so
-/// an extent of everything stays everything.
+/// Extents that do not overlap give a result observed over no instant. A
+/// transform reads, at `t`, the window from `t - max(alpha, beta)` to
+/// `t - min(alpha, beta)`, so it is observed over
+/// `[s + max(alpha, beta), e + min(alpha, beta))` for `Ea = [s, e)`, or no
+/// instant when that is empty. Bounds at `i64::MIN` and `i64::MAX` stay where
+/// they are when an extent is shifted, so an extent of everything stays
+/// everything.
 ///
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 /// [`TimePointSequence`]: crate::sequences::TimePointSequence
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extent {
-    /// Normalized: sorted, disjoint, and never touching.
-    spans: Vec<TimeIntervalEvent<()>>,
+    /// The one span observed, `None` when no instant is.
+    span: Option<TimeIntervalEvent<()>>,
 }
 
 impl Extent {
     /// Every instant, as `[i64::MIN, i64::MAX)`: nothing is unknown.
     #[must_use]
-    pub fn everything() -> Self {
+    pub const fn everything() -> Self {
         Self {
-            spans: vec![TimeIntervalEvent::raw(Timestamp::MIN, Timestamp::MAX)],
+            span: Some(TimeIntervalEvent::raw(Timestamp::MIN, Timestamp::MAX)),
         }
     }
 
     /// No instant at all: everything is unknown.
     #[must_use]
     pub const fn nothing() -> Self {
-        Self { spans: Vec::new() }
+        Self { span: None }
     }
 
-    /// The instants covered by `spans`, given in any order and merged as a
-    /// timeline merges them.
+    /// The smallest span holding every span of `spans`, given in any order:
+    /// the instants between them are observed too. No span gives
+    /// [`Extent::nothing`].
     #[must_use]
     pub fn from_spans(spans: Vec<TimeIntervalEvent<()>>) -> Self {
-        Self::from_normalized(normalize(spans))
+        let mut extent = Self::nothing();
+        extent.grow(&spans);
+        extent
     }
 
     /// Whether `timestamp` is observed.
     #[must_use]
     pub fn contains(&self, timestamp: Timestamp) -> bool {
-        self.covers(timestamp, timestamp.saturating_add(1)) && timestamp < Timestamp::MAX
+        self.span
+            .is_some_and(|span| span.start() <= timestamp && timestamp < span.end())
     }
 
-    /// The spans of the extent, in time order.
+    /// The span of the extent, as a slice of one span, or of none when no
+    /// instant is observed.
     #[must_use]
     pub fn as_slice(&self) -> &[TimeIntervalEvent<()>] {
-        &self.spans
+        self.span.as_slice()
+    }
+
+    /// The span of the extent, `None` when no instant is observed.
+    pub(crate) const fn span(&self) -> Option<TimeIntervalEvent<()>> {
+        self.span
     }
 
     /// The instants of `range`, as an extent.
@@ -131,46 +135,70 @@ impl Extent {
             Bound::Excluded(&timestamp) => timestamp,
             Bound::Unbounded => Timestamp::MAX,
         };
+        Self::between(start, end)
+    }
 
-        if start < end {
-            Self::from_normalized(vec![TimeIntervalEvent::raw(start, end)])
-        } else {
-            Self::nothing()
+    /// The instants of `[start, end)`, or no instant when `start >= end`.
+    pub(crate) const fn between(start: Timestamp, end: Timestamp) -> Self {
+        Self {
+            span: if start < end {
+                Some(TimeIntervalEvent::raw(start, end))
+            } else {
+                None
+            },
         }
     }
 
-    /// Wrap spans that are already normalized.
-    pub(crate) const fn from_normalized(spans: Vec<TimeIntervalEvent<()>>) -> Self {
-        Self { spans }
-    }
-
     /// The instants observed by both extents.
-    pub(crate) fn intersection_spans(&self, other: &Self) -> Vec<TimeIntervalEvent<()>> {
-        intersection_spans(&self.spans, &other.spans)
+    #[must_use]
+    pub(crate) fn intersection(&self, other: &Self) -> Self {
+        Self {
+            span: self
+                .span
+                .zip(other.span)
+                .and_then(|(mine, theirs)| mine.intersection(&theirs)),
+        }
     }
 
     /// Narrow to the instants `other` also observes.
     pub(crate) fn narrow(&mut self, other: &Self) {
-        self.spans = self.intersection_spans(other);
+        *self = self.intersection(other);
     }
 
-    /// Whether the span `[start, end)` lies inside one span of the extent.
+    /// Whether the span `[start, end)` lies inside the extent.
     pub(crate) fn covers(&self, start: Timestamp, end: Timestamp) -> bool {
-        self.spans
-            .partition_point(|span| span.start() <= start)
-            .checked_sub(1)
-            .and_then(|index| self.spans.get(index))
-            .is_some_and(|span| span.end() >= end)
+        self.span
+            .is_some_and(|span| span.start() <= start && end <= span.end())
     }
 
-    /// Extend the extent to cover `spans`, which must be normalized.
+    /// Grow the extent to the smallest span holding it and every span of
+    /// `spans`.
     pub(crate) fn grow(&mut self, spans: &[TimeIntervalEvent<()>]) {
-        if !spans
-            .iter()
-            .all(|span| self.covers(span.start(), span.end()))
-        {
-            self.spans = union_spans(&self.spans, spans);
+        for span in spans {
+            let (start, end) = match self.span {
+                Some(observed) => (
+                    observed.start().min(span.start()),
+                    observed.end().max(span.end()),
+                ),
+                None => span.bounds(),
+            };
+            *self = Self::between(start, end);
         }
+    }
+
+    /// The extent `[s, e)` moved to `[s + lower, e + upper)`, or no instant
+    /// when nothing is left of it.
+    ///
+    /// Bounds at the limits of the timestamp range stand for "without end",
+    /// so they stay put, and any other bound saturates rather than overflows.
+    #[must_use]
+    pub(crate) fn shifted(&self, lower: Timestamp, upper: Timestamp) -> Self {
+        self.span.map_or_else(Self::nothing, |span| {
+            Self::between(
+                shift_bound(span.start(), lower),
+                shift_bound(span.end(), upper),
+            )
+        })
     }
 }
 
@@ -179,31 +207,6 @@ impl Default for Extent {
     fn default() -> Self {
         Self::everything()
     }
-}
-
-/// Move each run `[s, e)` of `spans` to `[s + lower, e + upper)`, dropping the
-/// runs that nothing is left of.
-///
-/// Meant for extents rather than timelines: bounds at the limits of the
-/// timestamp range stand for "without end", so they stay put, and any other
-/// bound saturates rather than overflows.
-pub(crate) fn shift_spans(
-    spans: &[TimeIntervalEvent<()>],
-    lower: Timestamp,
-    upper: Timestamp,
-) -> Vec<TimeIntervalEvent<()>> {
-    let mut shifted: Vec<TimeIntervalEvent<()>> = Vec::with_capacity(spans.len());
-
-    for span in spans {
-        let start = shift_bound(span.start(), lower);
-        let end = shift_bound(span.end(), upper);
-        if start < end {
-            // Both bounds move by a fixed amount, so the runs stay in order.
-            absorb(&mut shifted, TimeIntervalEvent::raw(start, end));
-        }
-    }
-
-    shifted
 }
 
 /// Move `bound` by `shift`, clamped to the timestamp range, except that the

@@ -132,12 +132,13 @@ pub fn bounds(timeline: &TimeIntervalSequence) -> Vec<(i64, i64)> {
     timeline.iter().map(TimeIntervalEvent::bounds).collect()
 }
 
-/// A random extent: everything one time in four, otherwise random spans
-/// inside the domain, which may be none at all.
+/// A random extent: everything one time in four, otherwise the one span
+/// holding up to three random spans inside the domain, or nothing when none
+/// is drawn.
 pub fn extent(random: &mut Random) -> Extent {
     if random.chance(1, 4) {
         Extent::everything()
     } else {
-        Extent::from_spans(spans(random, 4))
+        Extent::from_spans(spans(random, 3))
     }
 }

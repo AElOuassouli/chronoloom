@@ -6,10 +6,10 @@
 //! the two — linear in their combined length, with no sorting. Each result
 //! describes itself as the operation applied to what its operands describe, so
 //! `up.union(&busy)` is `up ∪ busy`. The result keeps the operands' unit when
-//! they have the same one, and has none otherwise.
+//! they have the same one, and has none otherwise. It is observed over the
+//! instants both operands are observed over, and its spans are cut to them.
 
 use crate::primitives::TimeIntervalEvent;
-use crate::sequences::extent::Extent;
 use crate::sequences::Unit;
 
 use super::labels;
@@ -43,16 +43,16 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn union(&self, other: &Self) -> Self {
-        let spans = union_spans(&self.spans, &other.spans);
-        // Known where both are known, and wherever either is known active.
-        let observed = union_spans(&self.observed.intersection_spans(&other.observed), &spans);
+        let observed = self.observed.intersection(&other.observed);
+        let spans =
+            intersection_spans(&union_spans(&self.spans, &other.spans), observed.as_slice());
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "∪", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                observed,
             )
         }
         .opened_since(union_since(self.tail(), other.tail()), || {
@@ -89,22 +89,16 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {
+        // Each side's spans lie inside its own extent, so what they share lies
+        // inside both.
         let spans = intersection_spans(&self.spans, &other.spans);
-        // Known where both are known, and wherever either is known inactive.
-        let observed = union_spans(
-            &union_spans(
-                &self.observed.intersection_spans(&other.observed),
-                &difference_spans(self.observed.as_slice(), &self.spans),
-            ),
-            &difference_spans(other.observed.as_slice(), &other.spans),
-        );
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "∩", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                self.observed.intersection(&other.observed),
             )
         }
         .opened_since(intersection_since(self.tail(), other.tail()), || {
@@ -136,22 +130,17 @@ impl TimeIntervalSequence {
     pub fn difference(&self, other: &Self) -> Self {
         let label = labels::combined(&self.label, "\\", &other.label);
 
-        // Known where both are known, where this is known inactive, and where
-        // `other` is known active.
-        let observed = union_spans(
-            &union_spans(
-                &self.observed.intersection_spans(&other.observed),
-                &difference_spans(self.observed.as_slice(), &self.spans),
-            ),
-            &other.spans,
-        );
+        let observed = self.observed.intersection(&other.observed);
         // Only what is known stays: an instant active here is unknown, not
         // active, where `other` was not observed.
-        let spans = intersection_spans(&difference_spans(&self.spans, &other.spans), &observed);
+        let spans = intersection_spans(
+            &difference_spans(&self.spans, &other.spans),
+            observed.as_slice(),
+        );
 
         Self {
             unit: self.shared_unit(other),
-            ..Self::from_parts(label, spans, Extent::from_normalized(observed))
+            ..Self::from_parts(label, spans, observed)
         }
         .opened_since(difference_since(self.tail(), other.tail()), || {
             difference_spans(&self.recorded(), &other.recorded())
@@ -187,20 +176,19 @@ impl TimeIntervalSequence {
     /// ```
     #[must_use]
     pub fn symmetric_difference(&self, other: &Self) -> Self {
-        // Known only where both are.
-        let observed = self.observed.intersection_spans(&other.observed);
+        let observed = self.observed.intersection(&other.observed);
         let only_one = union_spans(
             &difference_spans(&self.spans, &other.spans),
             &difference_spans(&other.spans, &self.spans),
         );
-        let spans = intersection_spans(&only_one, &observed);
+        let spans = intersection_spans(&only_one, observed.as_slice());
 
         Self {
             unit: self.shared_unit(other),
             ..Self::from_parts(
                 labels::combined(&self.label, "△", &other.label),
                 spans,
-                Extent::from_normalized(observed),
+                observed,
             )
         }
         .opened_since(

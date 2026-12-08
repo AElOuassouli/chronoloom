@@ -36,7 +36,8 @@ impl Serialize for Extent {
 }
 
 impl<'de> Deserialize<'de> for Extent {
-    /// Normalizes the spans: sorted, with those that overlap or touch merged.
+    /// Takes the smallest span holding every pair, as [`Extent::from_spans`]
+    /// does: two disjoint pairs give their hull.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         spans::deserialize(deserializer).map(Self::from_spans)
     }

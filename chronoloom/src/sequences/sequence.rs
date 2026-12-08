@@ -214,7 +214,7 @@ impl Sequence {
     }
 
     /// The point sequence without the points equal to the sample before them,
-    /// the first sample of each run of the extent kept; `None` for a timeline.
+    /// the first sample of the extent kept; `None` for a timeline.
     pub(crate) fn changes(&self) -> Option<Self> {
         match_sequence!(
             self,

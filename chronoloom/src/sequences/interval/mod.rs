@@ -62,22 +62,17 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// [`TimeIntervalEvent`] always has both bounds, and one that ends at
 /// [`Timestamp::MAX`] is an ordinary span covered until the end of time.
 ///
-/// The open span is known only where the timeline was [`observed`], and
-/// only up to a gap: it covers the run of the extent holding the instant it
-/// was opened, from that instant on, and the instants after that run are
-/// unknown, since it may have ended in the gap. A start leaves the later runs
-/// out of the extent, and so do [`with_observed`] and loading a saved
-/// timeline. The extent of everything, the default, is no claim about the
-/// future: a start, or [`with_observed`] on an open timeline, cuts it at the
-/// open instant, so the open span is known there only. Its stored part ends
-/// where that run does, and growing the run with an [`insert`] extends it;
-/// narrowing the extent with [`observe`] or [`slice`] cuts it, and it stays
-/// open, covering only the first run of the extent reaching past its open
-/// instant when the narrowing splits it. [`end_at`] closes it at the instant given,
-/// even one past the extent, which grows the extent to that end: starting at
-/// `s` then ending at `e` covers what inserting `[s, e)` covers, with the
-/// same extent when the start left nothing unknown. [`active_duration`]
-/// counts the open span up to the end of its run.
+/// The open span is known only where the timeline was [`observed`]: it covers
+/// the extent from the instant it was opened on, and the instants after the
+/// extent's end are unknown. The extent of everything, the default, is no
+/// claim about the future: a start, or [`with_observed`] on an open timeline,
+/// cuts it at the open instant, so the open span is known there only. Its
+/// stored part ends where the extent does; narrowing the extent with
+/// [`observe`] or [`slice`] cuts it, and it stays open. [`end_at`] closes it at
+/// the instant given, even one past the extent, which grows the extent to that
+/// end: starting at `s` then ending at `e` covers what inserting `[s, e)`
+/// covers, with the same extent when the start left nothing unknown.
+/// [`active_duration`] counts the open span up to the extent's end.
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
@@ -193,8 +188,8 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// A timeline also knows the instants it was observed over, its
 /// [`observed`] [`Extent`], so that "inactive" can be told from "not observed"
 /// with [`is_observed`]. It starts as everything, and the set operations,
-/// [`transform`] and [`complement`] carry it through three-valued logic: see
-/// [`Extent`] for what each result is known over. Equality includes the extent;
+/// [`transform`] and [`complement`] carry it through: see [`Extent`] for what
+/// each result is observed over. Equality includes the extent;
 /// [`covers_same`] does not.
 ///
 /// # Active duration
@@ -224,12 +219,10 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// later transform can recover. The label records each call as it was made,
 /// `A[1, 2][3, 4]`, rather than folding them into one.
 ///
-/// The result's [`observed`] extent holds every instant whose answer is
-/// decided. At `t` the result reads the closed window from
-/// `t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where
-/// the window holds an active instant or lies wholly inside the extent, and
-/// narrowing where the window is wholly active or holds an instant known
-/// inactive.
+/// At `t` the result reads the closed window from `t - max(alpha, beta)` to
+/// `t - min(alpha, beta)`, and its [`observed`] extent holds the instants whose
+/// whole window lies inside the extent, one span or none, with the spans cut
+/// to it.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at

@@ -843,7 +843,7 @@ fn a_cleaning_processor_goes_only_once_nothing_reads_it() {
 // Starts and ends
 
 /// A system holding one empty timeline, `up`.
-/// What the `up` timeline of [`up_system`] is observed over: one run holding
+/// What the `up` timeline of [`up_system`] is observed over: one span holding
 /// every input, so that a start is known up to its end, and starting then
 /// ending gives the extent inserting the span gives.
 fn up_extent() -> Extent {
@@ -863,7 +863,7 @@ fn up_system() -> StreamSystem {
 
 #[test]
 fn a_processor_follows_a_timeline_fed_by_starts_and_ends() {
-    // Observed over one run, a start is known up to its end.
+    // Observed over one span, a start is known up to its end.
     let mut room = room();
     room.observe(&up_extent()).unwrap();
     room.insert_stream(

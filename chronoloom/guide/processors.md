@@ -54,7 +54,7 @@ assert_eq!(room.intervals("present").unwrap()[0].bounds(), (10, 25));
 
 `While` holds the last sample: a threshold is `Greater`, and a range is `Within`,
 which is half-open like a span. The formula is unknown before the first sample
-of a run of the extent, and the last sample holds to the end of the run.
+of the extent, and the last sample holds to the end of the extent.
 
 ```rust
 use chronoloom::{Processor, StreamSystem};
@@ -88,17 +88,16 @@ assert!(!room.intervals("hot").unwrap().is_observed(-1));
 
 ## Spans, holds and logical formulas
 
-A span runs from a start to the next end, across a gap in the extent too, and
-is known where the extent was observed. A start that no end follows gives an open
-span, read as a start on a timeline is: known active up to the end of the run
-of the extent holding it, with the later runs unknown, and over the default
+A span runs from a start to the next end, and is known where the extent was
+observed. A start that no end follows gives an open span, read as a start on a
+timeline is: known active up to the end of the extent, and over the default
 extent known at the start only. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
 least one: it panics otherwise). `Not`, `And`, `Or` and `Shift` mean exactly
-what `complement`, `intersection`, `union` and `transform` mean, three-valued
-extents included, except that a `Shift` never fails: a span that reaches the
+what `complement`, `intersection`, `union` and `transform` mean, extents
+included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
 that denotes the same spans and extent (whether it is open may differ), and
@@ -208,7 +207,8 @@ A value that holds until it changes (an occupancy, a counter) is not a third
 sequence shape: it is a point sequence of its changes read with `While`, as
 above. `Formula::while_within(pattern, timeout)` is for a sensor that may go
 silent: a sample stops holding `timeout` ticks after it was taken, and until the
-next one the formula is unknown, not inactive. `Events::changes(stream)` is the
+next one the formula is inactive; after the last one's timeout it is unknown.
+The extent is one span, so a silence between two samples cannot be unknown. `Events::changes(stream)` is the
 canonical form of a step, the points of a stream of any value type with each
 repeat dropped, for a host that stores or streams only the changes.
 
@@ -232,8 +232,8 @@ let steps = Processor::new("steps", "steps", Events::changes("count")).evaluate(
 
 let busy = busy.as_time_interval().unwrap();
 assert_eq!(busy[0].bounds(), (10, 50));
-// From 50 to 100 the sensor was silent: unknown, not inactive.
-assert!(!busy.contains(70) && !busy.is_observed(70));
+// From 50 to 100 the sensor was silent: inactive until the next sample.
+assert!(!busy.contains(70) && busy.is_observed(70));
 
 // The repeat at 20 is dropped.
 let steps = steps.as_time_point::<i64>().unwrap();

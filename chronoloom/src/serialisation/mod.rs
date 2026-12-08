@@ -128,11 +128,11 @@
 //! # Shapes
 //!
 //! - An [`Extent`] and the spans of a timeline are lists of `[start, end]`
-//!   pairs. The open last span of a timeline is written with the end `null`,
+//!   pairs. An extent is one pair or none, and a list of several pairs loads
+//!   as the smallest span holding them all. The open last span of a timeline is written with the end `null`,
 //!   from the instant it was (re-)opened, and read back as open, as a start
-//!   reads it: covering the first run of the extent past that instant, the
-//!   later runs left out of the extent, and over the extent of everything
-//!   known at that instant only; the closed spans are cut there, and a closed
+//!   reads it: covering the extent past that instant, and over the extent of
+//!   everything known at that instant only; the closed spans are cut there, and a closed
 //!   span holding that instant is recorded across it, kept when the open span
 //!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
 //!   which is a closed span to the end of time. Names are lower case with

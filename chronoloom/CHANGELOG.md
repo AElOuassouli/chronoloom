@@ -55,16 +55,20 @@
 - `TimeIntervalSequence::record_interval(start, end)`: `end` `None` opens a span
   as `start_at`, an end for the span open since `start` closes it as `end_at`,
   and any other end inserts the whole span as `insert`.
-- `Extent`, the instants a sequence was observed over, as normalized spans.
+- `Extent`, the instants a sequence was observed over: one half-open span or
+  none. `Extent::from_spans` takes the one span holding every span given.
   Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
   to everything, so existing behaviour is unchanged. `observed()`,
   `is_observed(t)`, `with_observed(extent)` and `observe(&extent)` read, set and
   narrow it, clipping the data to it. Inserting an event outside the extent
-  grows it. Equality includes the extent; `covers_same` does not.
-- The set operations and `transform` of `TimeIntervalSequence` follow
-  three-valued logic: a result is known wherever it can be decided from what is
-  known, and its extent says where. `TimeIntervalSequence::complement` is the
-  observed instants that are not active, labelled `¬A`.
+  grows it to the span holding both, so the instants between are known
+  inactive. Equality includes the extent; `covers_same` does not.
+- The set operations and `transform` of `TimeIntervalSequence` are
+  three-valued: an instant is active, inactive or unknown, and the extent says
+  where it is known. The result of `∪ ∩ \ △` is observed where both operands
+  are, its spans cut there, and a `transform` where the whole window each
+  instant reads is. `TimeIntervalSequence::complement` is the observed instants
+  that are not active, over the same extent, labelled `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
   `StreamSystem`: the data and extent inside the range, with labels kept. A
   reversed range gives an empty, unobserved result.
@@ -77,23 +81,21 @@
   start at the end of the last span re-opens it, reading as one span with it,
   and an end at or before that start is refused, on the sequence as in one or
   several batches (`record_batch`), so the span recorded before is never cut.
-  A start grows the observed extent by its own instant only and an end grows
-  it to the closed span, so a start then an end cover what inserting the whole
-  span covers, and over one run of the extent give the same timeline, extent
-  included.
+  A start grows the observed extent to its own instant and an end grows it to
+  the closed span, so a start then an end cover what inserting the whole span
+  covers, and give the same timeline, extent included, when the start left
+  nothing unknown.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
   started and not ended yet, its end unknown. Openness is held by the timeline
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
-  open span is known only where it was observed: it covers the run of the
-  extent holding its start, from the start on, so its stored part and
-  `active_duration` stop at the end of that run, and the runs after it are left
-  out of the extent, unknown, since the span may have ended in a gap. On the
-  default extent, everything, a start cuts the extent at its own instant, so
-  the open span is known there only and `complement` is unknown after it.
-  Narrowing the extent (`observe`, `slice`, `with_observed`) and loading a
-  saved timeline keep the span open and cut the runs after its own the same
-  way; `with_observed(Extent::everything())` cuts it at the open instant.
+  open span is known only where it was observed: it covers the extent from
+  its start on, so its stored part and `active_duration` stop at the end of
+  the extent. On the default extent, everything, a start cuts the extent at
+  its own instant, so the open span is known there only and `complement` is
+  unknown after it. Narrowing the extent (`observe`, `slice`, `with_observed`)
+  and loading a saved timeline keep the span open;
+  `with_observed(Extent::everything())` cuts it at the open instant.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
   (`record_batch`) holding both the start and the span gives, so the result
@@ -115,9 +117,8 @@
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
   operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
   gives an open span for a start that no end follows, read as a start on a
-  timeline is: known over the run of the extent holding it, the later runs
-  unknown, and known at its start only over the default extent. A `Between`
-  span runs from its start to its end across a gap in the extent too.
+  timeline is: known up to the end of the extent, and known at its start only
+  over the default extent.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by label.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -158,10 +159,10 @@
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes read with sample and hold. `Formula::while_within(pattern, timeout)`
   is a `While` whose sample stops holding `timeout` ticks after it was taken,
-  unknown from then until the next sample (it panics unless `timeout` is
-  positive). `Events::changes(stream)` is the points of a stream of any value
-  type with each repeat dropped, keeping the first sample of each run of the
-  extent.
+  inactive from then until the next sample and unknown after the last one (it
+  panics unless `timeout` is positive). `Events::changes(stream)` is the
+  points of a stream of any value type with each repeat dropped, keeping the
+  first sample of the extent.
 - `Processor`, in module `processor` and at the crate root: one recipe with an
   id of its own (`ProcessorId`, a string newtype), a `Recipe`
   (a `Timeline` formula or `Points` events) and the name of the one output
@@ -196,7 +197,8 @@
     a declared input name the stream they read under `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
-  - Loading validates: spans and extents are normalized, a span that ends
+  - Loading validates: spans are normalized, an extent of several pairs loads
+    as the one span holding them all, a span that ends
     before it starts is refused, events are sorted, data outside the extent is
     refused (a point at `i64::MAX` excepted), and a processor must pass
     `Processor::check`.

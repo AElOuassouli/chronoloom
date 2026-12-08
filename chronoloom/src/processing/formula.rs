@@ -61,34 +61,24 @@ use super::condition::Pattern;
 ///   it there. A start while active and an end while inactive do nothing, so
 ///   the formula is total and a malformed stream is no error. A span that
 ///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
-///   A span runs from its start to its end across a gap in the extent too, as
-///   ending an open timeline does, known where the extent observed. A span
-///   that no end closes is open, "ongoing", and read as a start on a timeline
-///   is (see [open spans][open]): known active over the run of the extent
-///   holding its start, and unknown after it, the later runs included, since
-///   it may have ended in a gap. Over the extent of everything, the default,
+///   A span that no end closes is open, "ongoing", and read as a start on a
+///   timeline is (see [open spans][open]): known active up to the extent's
+///   end, and unknown after it. Over the extent of everything, the default,
 ///   it is known at its start only. So [`State`](Self::State) over a timeline
 ///   fed by starts and ends on the default extent, then given a bounded
 ///   extent with [`with_observed`](TimeIntervalSequence::with_observed), is
 ///   `Between` over the points that fed it, observed over the same extent.
-///   Only then: a start forgets the runs of the extent after its own, so a
-///   timeline fed over an extent with gaps set first, or narrowed afterwards
-///   as a [`StreamSystem`](crate::StreamSystem) narrows its streams, differs
-///   from `Between` after a later input: an end in a later run makes it read
-///   the gap before the end as active and the runs after the end as unknown,
-///   where `Between` reads them unknown and inactive. On the default extent
-///   a timeline knows only what its inputs say, the gaps between a span and
-///   the next start included, while `Between` reads the points as observed
-///   everywhere.
+///   On the default extent a timeline is unknown after its last start or end,
+///   while `Between` reads the points as observed everywhere.
 /// - **`While`** holds the last sample: at `t` it is active when the last
-///   point of the stream at or before `t`, within the same run of its extent,
-///   matches, and where several points share an instant the last recorded
-///   one is the sample. Before the first point of a run the value is unknown,
-///   so the formula is observed from there to the end of the run. With a
+///   point of the stream at or before `t`, within its extent, matches, and
+///   where several points share an instant the last recorded one is the
+///   sample. Before the first point of the extent the value is unknown, so the
+///   formula is observed from there to the end of the extent. With a
 ///   `timeout`, a sample at `t` holds on `[t, min(next sample, t + timeout))`
-///   and the formula is unknown from `t + timeout` to the next sample, or to
-///   the end of the run: a sensor that went silent says nothing about what
-///   follows, so the instants after it are neither active nor inactive.
+///   and the formula is inactive from `t + timeout` to the next sample, and
+///   unknown after the last sample's timeout: the extent is one span, so it
+///   cannot leave the silence between two samples unknown.
 /// - **`Occurs`** is observed wherever the stream is, and active on the
 ///   instant of each matching point: a point says nothing about the instants
 ///   between points.
@@ -141,13 +131,15 @@ use super::condition::Pattern;
 /// Closing the open inputs with [`end_at(t)`](TimeIntervalSequence::end_at)
 /// then evaluating gives what evaluating then closing the result at `t` gives
 /// when the inputs agree on where they stop speaking: every open input
-/// observed with no gap from one common instant, before which every closed
+/// observed from one common instant, before which every closed
 /// span starts and after which every span was opened, to one common end, and
-/// every closed input saying from that end on what it says to the end of
-/// time. For an `And` or `Or` of `State`s, closed at or after the common end,
-/// the timelines are equal; closed before it, inside the extents, the spans
-/// are, and what is known may differ, since an end makes the instants after it
-/// known inactive in the input and not always in the result. With `Not` over
+/// every closed input observed to the end of time. For an `And` or `Or` of
+/// `State`s whose result is open, closed at or after the common end, the
+/// timelines are equal; closed before it, inside the extents, the spans are,
+/// and what is known may differ, since an end makes the instants after it
+/// known inactive in the input and not always in the result. A closed result
+/// has no end to take, so it keeps its extent where the closed inputs grow
+/// theirs: the spans agree over its extent. With `Not` over
 /// some of the `State`s, closed at or after the common end, the spans are
 /// still the same, but the closed result does not know what closing an input
 /// tells: that its complement is inactive from the common end to `t`. Under
@@ -161,7 +153,7 @@ use super::condition::Pattern;
 /// sample and hold, which is what `While` does, so "count above five" is
 /// `while_matching`. [`while_within`](Formula::while_within) adds a timeout for
 /// a sensor that may go silent: its last sample stops holding after that many
-/// ticks and what follows is unknown, not a value. [`Events::Changes`] is the
+/// ticks, inactive until the next sample and unknown after the last one. [`Events::Changes`] is the
 /// canonical form of a step, the points with each repeat dropped, for a host
 /// that stores or streams only the changes.
 ///
@@ -183,9 +175,10 @@ use super::condition::Pattern;
 /// let busy = busy.as_time_interval().unwrap();
 ///
 /// assert_eq!(busy[0].bounds(), (10, 40));
-/// // Past the timeout the sensor was silent: unknown, not inactive.
-/// assert!(!busy.contains(50) && !busy.is_observed(50));
-/// assert!(busy.is_observed(100));
+/// // Past the timeout the sensor was silent: inactive until the next sample.
+/// assert!(!busy.contains(50) && busy.is_observed(50));
+/// // Past the last sample's timeout, nothing is known.
+/// assert!(busy.is_observed(100) && !busy.is_observed(130));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -310,8 +303,8 @@ impl Formula {
     }
 
     /// [`while_matching`](Formula::while_matching) where a sample stops holding
-    /// `timeout` ticks after it was taken, and what follows, until the next
-    /// sample, is unknown.
+    /// `timeout` ticks after it was taken: what follows is inactive until the
+    /// next sample, and unknown after the last one.
     ///
     /// # Panics
     ///

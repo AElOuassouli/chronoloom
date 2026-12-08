@@ -59,15 +59,12 @@ impl Between {
                     )
                     .collect();
                 steps.sort_by_key(|step| step.0);
-                let observed =
-                    Extent::from_normalized(opening.observed.intersection_spans(closing.observed));
+                let observed = opening.observed.intersection(closing.observed);
 
                 (steps, observed)
             };
 
-        // A span runs from a start to the next end, both observed, across a
-        // gap in the extent too: an end is evidence of the span it closes, as
-        // ending an open span is. It is known only where the extent observed.
+        // A span runs from a start to the next end, both observed.
         let mut spans = Vec::new();
         let mut opened: Option<Timestamp> = None;
         for (timestamp, opens, closes) in steps {
@@ -85,27 +82,16 @@ impl Between {
             }
         }
 
-        // A span left open is known over the observed run holding its start,
-        // and the runs after it are unknown: it may have ended in the gap
-        // before them. Over the extent of everything, the default, the
-        // instants after the start are unknown, as after `start_at`.
+        // A span left open is known up to the extent's end, which holds its
+        // start. Over the extent of everything, the default, the instants
+        // after the start are unknown, as after `start_at`.
         let mut observed = observed;
         if let Some(from) = opened {
-            let run_end = observed
-                .as_slice()
-                .iter()
-                .find(|run| run.start() <= from && from < run.end())
-                .map_or(from + 1, TimeIntervalEvent::end);
-            let cut = if observed == Extent::everything() {
-                from + 1
-            } else {
-                run_end
-            };
-            observed.narrow(&Extent::from_normalized(vec![TimeIntervalEvent::raw(
-                Timestamp::MIN,
-                cut,
-            )]));
-            spans.push(TimeIntervalEvent::raw(from, cut));
+            if observed == Extent::everything() {
+                observed = Extent::between(Timestamp::MIN, from + 1);
+            }
+            let end = observed.span().map_or(from + 1, |span| span.end());
+            spans.push(TimeIntervalEvent::raw(from, end));
         }
         let spans = intersection_spans(&normalize(spans), observed.as_slice());
 

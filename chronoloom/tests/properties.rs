@@ -3,6 +3,8 @@
 //! property with `for_each_seed` narrowed to that one seed.
 
 mod common;
+#[path = "common/streams.rs"]
+mod streams;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -619,6 +621,12 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
         knowledge
     });
 
+    // Every member shares the system's observation time, the hull of the
+    // drawn ones, and widening it adds no active instant.
+    let observed = observed_instants(system.observation_time());
+    let points = points.map(|sequence| system.points::<i64>(sequence.label()).unwrap().clone());
+    let states = states.map(|knowledge| Knowledge::new(observed.clone(), &knowledge.active));
+
     World {
         system,
         points,
@@ -985,7 +993,8 @@ fn observed_until(random: &mut Random, common: i64, end: i64) -> ObservationTime
 /// A timeline for the closing property, and the instant its span was opened
 /// if it is open. Every closed span starts before `common`.
 ///
-/// Open two times in three: observed from `common` to `horizon`,
+/// Open always when `all_open`, two times in three otherwise: observed from
+/// `common` to `horizon`,
 /// opened at or after `common`, at the end of the last span one time in two,
 /// and one time in two with a span inserted up to the open instant, merging
 /// into the open span.
@@ -996,9 +1005,10 @@ fn ongoing_input(
     id: &str,
     common: i64,
     horizon: i64,
+    all_open: bool,
 ) -> (TimeIntervalSequence, Option<i64>) {
     let closed = spans_before(random, common);
-    if random.chance(2, 3) {
+    if all_open || random.chance(2, 3) {
         let mut timeline = TimeIntervalSequence::from_spans(id, closed)
             .with_observation_time(observed_until(random, common, horizon));
         let last_end = timeline
@@ -1078,10 +1088,16 @@ fn evaluate_over(formula: &Formula, system: &StreamSystem) -> TimeIntervalSequen
 /// the end, as documented.
 #[test]
 fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
+    let mut bounded = 0;
     for_each_seed(property_cases(), |random, _| {
         let common = random.between(DOMAIN_START, DOMAIN_END);
         let horizon = random.between(common + 1, DOMAIN_END + 1);
-        let inputs = ONGOING_KEYS.map(|id| ongoing_input(random, id, common, horizon));
+        // A closed input is observed to the end of time, and so is every
+        // input once the system shares its observation time: half the seeds
+        // draw only open inputs, so that the common end is `horizon` and the
+        // ends past it are checked.
+        let all_open = random.chance(1, 2);
+        let inputs = ONGOING_KEYS.map(|id| ongoing_input(random, id, common, horizon, all_open));
         let (formula, negated) = ongoing_formula(random, 3);
         let latest = inputs
             .iter()
@@ -1091,6 +1107,19 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
         let mut system = StreamSystem::batch();
         for (input, _) in &inputs {
             system.insert_stream(input.clone()).unwrap();
+        }
+        // The inputs as the system holds them, sharing its observation time:
+        // to the end of time when one is closed, so its common end is then
+        // the end of time.
+        let inputs = inputs.map(|(input, opened)| {
+            let shared = system.intervals(input.label()).unwrap().clone();
+            (shared, opened)
+        });
+        let common_end = system
+            .observation_time()
+            .map_or(horizon, |observed| observed.end());
+        if common_end < i64::MAX {
+            bounded += 1;
         }
         let result = evaluate_over(&formula, &system);
 
@@ -1103,9 +1132,13 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
             .into_iter()
             .flatten()
         {
-            check_closing(&formula, negated, &inputs, &result, end, horizon);
+            check_closing(&formula, negated, &inputs, &result, end, common_end);
         }
     });
+    assert!(
+        bounded * 5 > property_cases() * 2,
+        "the ends past a bounded common end are checked often: {bounded} seeds did"
+    );
 }
 
 /// One end of the closing property.
@@ -1426,5 +1459,151 @@ fn a_shift_in_a_formula_saturates_at_the_ends_of_the_range() {
             shifted.observation_time(),
             Some(ObservationTime::everything())
         );
+    });
+}
+
+/// The instants a stream holds data at: its spans, and a point stamped `t` as
+/// `[t, t + 1)`, but for a point at `i64::MAX`, which no observation time
+/// covers.
+fn data_of(stream: &Sequence) -> Vec<(i64, i64)> {
+    let instants = |timestamps: Vec<i64>| {
+        timestamps
+            .into_iter()
+            .filter(|&timestamp| timestamp < i64::MAX)
+            .map(|timestamp| (timestamp, timestamp + 1))
+            .collect()
+    };
+    if let Some(timeline) = stream.as_time_interval() {
+        bounds(timeline)
+    } else if let Some(points) = stream.as_time_point::<i64>() {
+        instants(points.iter().map(TimePointEvent::timestamp).collect())
+    } else if let Some(points) = stream.as_time_point::<String>() {
+        instants(points.iter().map(TimePointEvent::timestamp).collect())
+    } else {
+        unreachable!("the generator makes integers, texts and timelines")
+    }
+}
+
+/// Every stream observed over the system's observation time, which covers its
+/// data.
+fn assert_shares_its_observation_time(system: &StreamSystem, step: &str) {
+    let shared = system.observation_time();
+    for label in system.labels() {
+        let stream = system.get(label).unwrap();
+        assert_eq!(stream.observation_time(), shared, "{step}: `{label}`");
+        for (start, end) in data_of(stream) {
+            assert!(
+                shared.is_some_and(|observed| observed.start() <= start && end <= observed.end()),
+                "{step}: `{label}` holds [{start}, {end}) outside {shared:?}"
+            );
+        }
+    }
+}
+
+/// An observation time around the system's, wider or narrower at either end,
+/// or a random one when the system has none.
+fn around(random: &mut Random, current: Option<ObservationTime>) -> Option<ObservationTime> {
+    let Some(current) = current else {
+        return observation_time(random);
+    };
+    let move_by = |random: &mut Random, bound: i64| {
+        if bound == i64::MIN || bound == i64::MAX {
+            bound
+        } else {
+            bound + random.between(-6, 7)
+        }
+    };
+    let start = move_by(random, current.start());
+    let end = move_by(random, current.end());
+    ObservationTime::new(start, end).ok()
+}
+
+#[test]
+fn every_stream_shares_the_observation_time_of_its_system() {
+    for_each_seed(property_cases(), |random, _| {
+        let drawn = streams::stream(random);
+        let mut updates = streams::updates(random, &drawn).into_iter();
+        let mut system = streams::empty_streams();
+        let mut inserted = 0;
+        assert_shares_its_observation_time(&system, "empty");
+
+        for _ in 0..random.between(4, 16) {
+            let before = system.clone();
+            let step = match random.below(7) {
+                0 | 1 => {
+                    let Some((batch, _)) = updates.next() else {
+                        continue;
+                    };
+                    // Refused after an open span the batch comes before.
+                    if system.record_batch(batch).is_err() {
+                        assert_eq!(system, before);
+                    }
+                    "record"
+                }
+                2 => {
+                    // An open span, refused when it starts before what `s` holds.
+                    let start = random.between(DOMAIN_START, DOMAIN_END);
+                    let event = Event::Interval { start, end: None };
+                    if system.record_stream_event("s", event).is_err() {
+                        assert_eq!(system, before);
+                    }
+                    "open"
+                }
+                3 => {
+                    inserted += 1;
+                    let label = format!("inserted {inserted}");
+                    let observed_over = observation_time(random);
+                    if random.chance(1, 2) {
+                        let timeline = TimeIntervalSequence::from_spans(label, spans(random, 4))
+                            .with_observed_over(observed_over);
+                        system.insert_stream(timeline).unwrap();
+                    } else {
+                        let points = TimePointSequence::from_events(
+                            label,
+                            point_events(random, 4)
+                                .into_iter()
+                                .map(|event| TimePointEvent::new(event.timestamp(), 0_i64))
+                                .collect(),
+                        )
+                        .with_observed_over(observed_over);
+                        system.insert_stream(points).unwrap();
+                    }
+                    "insert"
+                }
+                4 => {
+                    let Some(requested) = around(random, system.observation_time()) else {
+                        continue;
+                    };
+                    let covers = before.observation_time().is_none_or(|current| {
+                        requested.start() <= current.start() && current.end() <= requested.end()
+                    });
+                    match system.set_observation_time(requested) {
+                        Ok(()) => {
+                            assert!(covers);
+                            assert_eq!(system.observation_time(), Some(requested));
+                        }
+                        Err(_) => {
+                            assert!(!covers);
+                            assert_eq!(system, before);
+                        }
+                    }
+                    "set"
+                }
+                5 => {
+                    let Some(window) = around(random, system.observation_time()) else {
+                        continue;
+                    };
+                    system.observe(&window).unwrap();
+                    "observe"
+                }
+                _ => {
+                    let start = random.between(DOMAIN_START - 5, DOMAIN_END + 5);
+                    let end = random.between(DOMAIN_START - 5, DOMAIN_END + 5);
+                    system = system.slice(start..end);
+                    "slice"
+                }
+            };
+            assert_shares_its_observation_time(&system, step);
+        }
     });
 }

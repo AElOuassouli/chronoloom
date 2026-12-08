@@ -251,6 +251,15 @@ impl TimeIntervalSequence {
         self
     }
 
+    /// Widen the observation time to `observation_time`, which covers it, as
+    /// [`with_observation_time`](Self::with_observation_time) sets it: an open
+    /// span is extended to the new end.
+    pub(crate) fn widen_observation_time(&mut self, observation_time: ObservationTime) {
+        self.observation_time = Some(observation_time);
+        self.clip();
+        self.settle_open_span();
+    }
+
     /// Narrow the observation time to its overlap with `observation_time`,
     /// cutting the spans to it. An open span stays open.
     pub fn observe(&mut self, observation_time: &ObservationTime) {

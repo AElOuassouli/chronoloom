@@ -74,7 +74,9 @@
 //!   system, and no stream twice among the inputs a processor declares. A `While` timeout is
 //!   positive.
 //! - A system is loaded as it is built in code: its streams are inserted, each
-//!   under its label.
+//!   under its label. Every stream's observation time is the system's, and a
+//!   document in which one differs is refused, naming the stream's label and
+//!   both observation times.
 //!
 //! A refusal is the error of the format in use, and its message says what was
 //! wrong and, for a stream of a system, under which label.
@@ -148,8 +150,10 @@
 //!   point document it reads as a missing key, and the observation time grows
 //!   from the events.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
-//!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
-//!   `streams` in label order: `{ "format": 3, "mode", "streams" }`. A stream
+//!   `"live"` ([`DatasetMode`](crate::DatasetMode)), its `observation_time`
+//!   (left out when it is `None`, and a document without it loads observed
+//!   over no instant), and its `streams` in label order:
+//!   `{ "format": 3, "mode", "observation_time", "streams" }`. A stream
 //!   is a sequence tagged with its `type`, its `label` its key in the system;
 //!   a label that appears twice is refused, naming it. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its

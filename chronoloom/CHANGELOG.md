@@ -153,8 +153,17 @@
     unknown label in label order (`RecordError::Unknown`), then the first
     refusing stream in label order (`RecordError::Refused`, holding the
     stream's `SequenceError` as its `error` and `source`), is the error, and
-    nothing changes. `observe(&observation_time)` narrows every stream at once. Every
-    changing method returns `RecordError`, which is `#[non_exhaustive]`.
+    nothing changes. Every changing method returns `RecordError`, which is
+    `#[non_exhaustive]`.
+  - An observation time of its own, when the system was recording:
+    `observation_time()`, `None` for a new system, shared by every stream.
+    Recording and `insert_stream` grow it to the hull of itself and every
+    stream's and give it to every stream, so an open span is stored up to the
+    shared end; a refused change leaves it as it was.
+    `set_observation_time(observation_time)` widens it, refusing one that does
+    not cover it with `RecordError::NotCovering { current, requested }`.
+    `observe(&observation_time)` and `slice(range)` narrow it and every stream
+    at once, to `None` when nothing is left. `ObservationTime` is `Hash`.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.
@@ -205,10 +214,12 @@
     one `[start, end]` pair (the key left out when it is `None`, and `null`
     for a timeline observed over no instant that holds an open span) and its
     events or spans.
-  - A system is `{ "format": 3, "mode", "streams" }`, its mode `"batch"` or
-    `"live"`, with its streams in label order, each a sequence document
-    tagged with its type and keyed by its `label`; a label that appears twice
-    is refused, naming it. A system is saved without processors, and a
+  - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
+    mode `"batch"` or `"live"`, its observation time (left out when `None`),
+    with its streams in label order, each a sequence document tagged with its
+    type and keyed by its `label`; a label that appears twice is refused,
+    naming it, and so is a stream whose observation time differs from the
+    system's, naming its label and both observation times. A system is saved without processors, and a
     `processors` field in a system document is ignored on load. A pattern and
     a declared input name the stream they read under `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and

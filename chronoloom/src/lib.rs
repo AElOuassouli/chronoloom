@@ -91,20 +91,23 @@
 //! span holding every event recorded. Operations keep a result wherever it can
 //! be decided, and
 //! [`TimeIntervalSequence::complement`] is the observed instants that are not
-//! active.
+//! active. In a stream system, every stream shares the system's observation
+//! time, when the system was recording.
 //!
 //! # Stream systems
 //!
-//! A [`StreamSystem`] is a [`DatasetMode`] and the streams of a subject, each a
-//! [`Sequence`] held under its label. A stream is a timeline or points of one
+//! A [`StreamSystem`] is a [`DatasetMode`], an observation time and the
+//! streams of a subject, each a [`Sequence`] held under its label. A stream is a timeline or points of one
 //! [`PointValue`] type (`bool`, `i64`, `f64` or `String`), whose [`DType`]
 //! names it as data. Live mode is a placeholder for now, behaving exactly as
 //! batch mode. [`StreamSystem::record_batch`] records into the streams by
 //! label, all or nothing across them, refusing with a [`RecordError`]. A
 //! recorded stream is never rewritten: cleaning one is evaluating a processor
-//! and inserting its output as a new stream. As a dataset,
-//! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow every stream to
-//! an observation time or a window of time at once.
+//! and inserting its output as a new stream. The system's observation time,
+//! when it was recording, is every stream's: recording and inserting grow it,
+//! [`StreamSystem::set_observation_time`] widens it, and, as a dataset,
+//! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow it and every
+//! stream to an observation time or a window of time at once.
 //!
 //! # Processors
 //!

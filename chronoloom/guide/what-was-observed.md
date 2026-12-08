@@ -70,7 +70,7 @@ assert!(up.is_observed(20) && !up.contains(20));
 ```
 
 `with_observation_time` sets the observation time and cuts the data to it, and
-`StreamSystem::observe` narrows every member at once. Equality includes the
+`StreamSystem::observe` narrows the system's and every member's at once. Equality includes the
 observation time; `covers_same` does not.
 
 ## Datasets
@@ -79,9 +79,13 @@ A `StreamSystem` describes a dataset: the recordings of one subject over a
 stretch of time. Each piece answers one question.
 
 - **Labels** say which sequence is which.
-- **The observation time** says what was seen. A dataset that stopped early is
-  the stream system narrowed with `observe`: every stream ends at the same
-  instant, and after it `contains` and `is_observed` are both false.
+- **The observation time** says what was seen. The system has one, when it was
+  recording, and every stream shares it: recording into any stream grows it
+  for all of them, so a stream that did not report is known inactive while
+  another did. `set_observation_time` widens it, refusing one that does not
+  cover it. A dataset that stopped early is the stream system narrowed with
+  `observe`: every stream ends at the same instant, and after it `contains`
+  and `is_observed` are both false.
 - **Value types** say what a point means: every point sequence of a system
   carries one of the basic types `bool`, `i64`, `f64` or `String` (the
   `PointValue` trait), so whatever reads the system knows what it reads.
@@ -94,16 +98,22 @@ stretch of time. Each piece answers one question.
 use chronoloom::{ObservationTime, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
-// Both streams were recording over [0, 100).
-let recording = ObservationTime::new(0, 100).unwrap();
 let mut room = StreamSystem::batch();
 room.insert_stream(TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(40, "motion_end".to_owned()),
-]).with_observation_time(recording)).unwrap();
+])).unwrap();
 room.insert_stream(TimeIntervalSequence::from_spans("presence", vec![
     TimeIntervalEvent::span(10, 40).unwrap(),
-]).with_observation_time(recording)).unwrap();
+])).unwrap();
+// The streams share the hull of their data.
+assert_eq!(room.observation_time(), Some(ObservationTime::new(10, 41).unwrap()));
+
+// The system was recording over [0, 100), and every stream with it.
+let recording = ObservationTime::new(0, 100).unwrap();
+room.set_observation_time(recording).unwrap();
+assert_eq!(room.get("presence").unwrap().observation_time(), Some(recording));
+assert!(room.set_observation_time(ObservationTime::new(20, 100).unwrap()).is_err());
 
 // The recording stopped at 50: nothing is known after it.
 room.observe(&ObservationTime::new(i64::MIN, 50).unwrap()).unwrap();

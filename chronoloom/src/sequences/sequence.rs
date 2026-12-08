@@ -187,6 +187,16 @@ impl Sequence {
         )
     }
 
+    /// Widen the observation time to `observation_time`, which covers it,
+    /// cutting nothing; an open span is extended to the new end.
+    pub(crate) fn widen_observation_time(&mut self, observation_time: ObservationTime) {
+        match_sequence!(
+            self,
+            points => points.widen_observation_time(observation_time),
+            timeline => timeline.widen_observation_time(observation_time)
+        );
+    }
+
     /// Narrow the observation time to its overlap with `observation_time`,
     /// cutting the data outside it.
     pub(crate) fn observe(&mut self, observation_time: &ObservationTime) {

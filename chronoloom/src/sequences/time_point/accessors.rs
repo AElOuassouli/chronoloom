@@ -181,6 +181,12 @@ impl<T> TimePointSequence<T> {
         self
     }
 
+    /// Widen the observation time to `observation_time`, which covers it.
+    /// Nothing is dropped, a point stamped `i64::MAX` included.
+    pub(crate) const fn widen_observation_time(&mut self, observation_time: ObservationTime) {
+        self.observation_time = Some(observation_time);
+    }
+
     /// Narrow the observation time to its overlap with `observation_time`,
     /// dropping the events outside it.
     pub fn observe(&mut self, observation_time: &ObservationTime) {

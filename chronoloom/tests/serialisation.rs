@@ -18,7 +18,7 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
-    Condition, DType, Formula, Input, IntervalError, ObservationTime, Pattern, Processor,
+    Condition, DType, Event, Formula, Input, IntervalError, ObservationTime, Pattern, Processor,
     TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
 };
 
@@ -763,8 +763,22 @@ fn points(dtype: &str, events: Json) -> Json {
     json!({"type": dtype, "label": "x", "events": events})
 }
 
+/// A system observed over `[0, 100)`, as every stream in it is: a stream that
+/// does not say is given that observation time.
 fn system_of(streams: Vec<Json>) -> Json {
-    json!({"format": 3, "mode": "batch", "streams": streams})
+    let observed = json!([0, 100]);
+    let streams: Vec<Json> = streams
+        .into_iter()
+        .map(|mut stream| {
+            if let Some(fields) = stream.as_object_mut() {
+                fields
+                    .entry("observation_time")
+                    .or_insert_with(|| observed.clone());
+            }
+            stream
+        })
+        .collect();
+    json!({"format": 3, "mode": "batch", "observation_time": observed, "streams": streams})
 }
 
 #[test]
@@ -1433,8 +1447,9 @@ fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
 
 #[test]
 fn a_text_tag_next_to_other_fields_in_any_order_loads() {
-    let text = r#"{"format": 3, "mode": "batch", "streams": [
-        {"events": [{"timestamp": 1, "value": 4}], "label": "p", "type": "integer"}]}"#;
+    let text = r#"{"format": 3, "mode": "batch", "observation_time": [1, 2], "streams": [
+        {"events": [{"timestamp": 1, "value": 4}], "label": "p", "type": "integer",
+         "observation_time": [1, 2]}]}"#;
     let system = serde_json::from_str::<StreamSystem>(text).unwrap();
     assert_eq!(system.get("p").unwrap().dtype(), Some(DType::Integer));
 
@@ -1665,7 +1680,7 @@ fn random_systems_round_trip_losslessly() {
 }
 
 #[test]
-fn a_system_document_is_its_mode_and_streams_and_round_trips() {
+fn a_system_document_is_its_mode_observation_time_and_streams_and_round_trips() {
     let mut system = StreamSystem::batch();
     system
         .insert_stream(TimePointSequence::from_events(
@@ -1680,10 +1695,11 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
     let document = json!({
         "format": 3,
         "mode": "batch",
+        "observation_time": [0, 5],
         "streams": [
             {
                 "type": "integer", "label": "count",
-                "observation_time": [3, 4], "events": [{"timestamp": 3, "value": 7}]
+                "observation_time": [0, 5], "events": [{"timestamp": 3, "value": 7}]
             },
             {
                 "type": "intervals", "label": "up", "observation_time": [0, 5], "spans": [[0, 5]]
@@ -1698,6 +1714,83 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
     for empty in [StreamSystem::batch(), StreamSystem::live()] {
         assert_eq!(round_trip(&empty), empty);
     }
+}
+
+#[test]
+fn a_system_round_trips_with_and_without_an_observation_time() {
+    // Observed over no instant: the key is left out, and the streams hold
+    // none either.
+    let mut unobserved = StreamSystem::batch();
+    unobserved
+        .insert_stream(TimeIntervalSequence::new("up"))
+        .unwrap();
+    let saved = serde_json::to_value(&unobserved).unwrap();
+    assert!(saved.get("observation_time").is_none(), "{saved}");
+    assert_eq!(round_trip(&unobserved), unobserved);
+
+    // Observed, with an open span stored up to the shared end.
+    let mut observed = unobserved.clone();
+    observed
+        .record_stream_event(
+            "up",
+            Event::Interval {
+                start: 2,
+                end: None,
+            },
+        )
+        .unwrap();
+    observed
+        .set_observation_time(ObservationTime::new(-10, 40).unwrap())
+        .unwrap();
+    let saved = serde_json::to_value(&observed).unwrap();
+    assert_eq!(saved["observation_time"], json!([-10, 40]));
+    assert_eq!(saved["streams"][0]["observation_time"], json!([-10, 40]));
+    let loaded = round_trip(&observed);
+    assert_eq!(loaded, observed);
+    assert_eq!(loaded.observation_time(), observed.observation_time());
+
+    // An observed system without streams keeps its observation time.
+    let mut empty = StreamSystem::live();
+    empty
+        .set_observation_time(ObservationTime::new(0, 1).unwrap())
+        .unwrap();
+    assert_eq!(round_trip(&empty), empty);
+}
+
+#[test]
+fn a_stream_observed_otherwise_than_its_system_is_refused_naming_both() {
+    let up = |observed: Json| json!({"type": "intervals", "label": "up", "observation_time": observed, "spans": [[0, 5]]});
+    let document = |system: Option<Json>, stream: Json| {
+        let mut document = json!({"format": 3, "mode": "batch", "streams": [stream]});
+        if let Some(system) = system {
+            document["observation_time"] = system;
+        }
+        document
+    };
+
+    let message = refusal::<StreamSystem>(&document(Some(json!([0, 10])), up(json!([0, 5]))));
+    assert!(
+        message.contains("`up`") && message.contains("[0, 5)") && message.contains("[0, 10)"),
+        "{message}"
+    );
+
+    // A system observed over no instant holds no observed stream.
+    let message = refusal::<StreamSystem>(&document(None, up(json!([0, 5]))));
+    assert!(
+        message.contains("`up`") && message.contains("[0, 5)") && message.contains("no instant"),
+        "{message}"
+    );
+
+    // A stream without the key grows its observation time from its data,
+    // which must then be the system's.
+    let mut grown = up(json!(null));
+    grown.as_object_mut().unwrap().remove("observation_time");
+    assert!(load::<StreamSystem>(&document(Some(json!([0, 5])), grown.clone())).is_ok());
+    let message = refusal::<StreamSystem>(&document(Some(json!([0, 6])), grown));
+    assert!(
+        message.contains("`up`") && message.contains("[0, 6)"),
+        "{message}"
+    );
 }
 
 // ------------------------------------------------------------ processors

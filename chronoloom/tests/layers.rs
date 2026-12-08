@@ -336,10 +336,13 @@ fn the_system_records_a_stream_as_its_sequence_records_on_a_copy() {
             Ok(()) => {
                 accepted += 1;
                 assert_eq!(through_system, Ok(()));
-                assert_eq!(system.get(label), Some(&copy));
-                for other in labels.iter().filter(|other| *other != label) {
-                    assert_eq!(system.get(other), before.get(other));
-                }
+                // Recording through the system is recording on the copy and
+                // putting it back: the system then shares the observation
+                // time the copy grew with every stream.
+                let mut expected = before.clone();
+                expected.remove_stream(label);
+                expected.insert_stream(copy).expect("its label was freed");
+                assert_eq!(system, expected);
             }
             Err(error) => {
                 refused += 1;

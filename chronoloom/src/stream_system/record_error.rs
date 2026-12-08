@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::sequences::SequenceError;
+use crate::sequences::{ObservationTime, SequenceError};
 
 /// Why a change to a [`StreamSystem`] was refused. Whatever the failure,
 /// nothing changed.
@@ -36,6 +36,20 @@ pub enum RecordError {
         /// Why the sequence refused them.
         error: SequenceError,
     },
+
+    /// [`set_observation_time`] was given an observation time that does not
+    /// cover the system's: it only widens, and narrowing is [`observe`] or
+    /// [`slice`], which cut the data.
+    ///
+    /// [`observe`]: crate::StreamSystem::observe
+    /// [`set_observation_time`]: crate::StreamSystem::set_observation_time
+    /// [`slice`]: crate::StreamSystem::slice
+    NotCovering {
+        /// The system's observation time, left as it was.
+        current: ObservationTime,
+        /// The observation time that was refused.
+        requested: ObservationTime,
+    },
 }
 
 impl fmt::Display for RecordError {
@@ -48,6 +62,13 @@ impl fmt::Display for RecordError {
             Self::Refused { stream, error } => {
                 write!(f, "the stream `{stream}` refused the events: {error}")
             }
+            Self::NotCovering { current, requested } => write!(
+                f,
+                "the observation time {} does not cover the system's {}: narrow it with `observe` \
+                 or `slice`",
+                ObservationTime::describe(Some(*requested)),
+                ObservationTime::describe(Some(*current)),
+            ),
         }
     }
 }

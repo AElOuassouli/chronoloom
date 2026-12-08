@@ -414,7 +414,15 @@ fn round_trip(system: &StreamSystem) -> StreamSystem {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
+    if system.observation_time().is_some() {
+        assert_eq!(
+            keys,
+            ["format", "mode", "observation_time", "streams"],
+            "{saved}"
+        );
+    } else {
+        assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
+    }
     assert_eq!(saved["format"], 3);
 
     let text = serde_json::to_string(system).expect("the system serialises");
@@ -514,7 +522,13 @@ fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
     system
         .record_batch(batch)
         .expect("every event matches its stream");
-    let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)]);
+    // The timeline shares the system's observation time, which the points grew.
+    let timeline = TimeIntervalSequence::from_spans("up", vec![span(10, 30)])
+        .with_observation_time(
+            system
+                .observation_time()
+                .expect("the batch grew the observation time"),
+        );
     assert_holds_every_dtype(&system, &INSTANTS, &timeline);
 
     // Refuse: every dtype recorded into the stream of the next dtype, after

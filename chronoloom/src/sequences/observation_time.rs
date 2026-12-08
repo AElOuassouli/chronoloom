@@ -97,7 +97,7 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 ///
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 /// [`TimePointSequence`]: crate::sequences::TimePointSequence
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ObservationTime {
     /// `t_start`, the first instant observed.
     start: Timestamp,
@@ -198,6 +198,21 @@ impl ObservationTime {
         first
             .zip(second)
             .and_then(|(first, second)| first.intersection(&second))
+    }
+
+    /// The smallest span holding both optional observation times, `None`
+    /// only when both are.
+    pub(crate) fn joined(first: Option<Self>, second: Option<Self>) -> Option<Self> {
+        Self::hull(first, second.map(Self::span).as_slice())
+    }
+
+    /// The optional observation time as text: `[start, end)`, or `no instant`
+    /// for `None`.
+    pub(crate) fn describe(observation_time: Option<Self>) -> String {
+        observation_time.map_or_else(
+            || "no instant".to_owned(),
+            |observed| format!("[{}, {})", observed.start, observed.end),
+        )
     }
 
     /// Whether the span `[start, end)` lies inside the observation time.

@@ -12,8 +12,8 @@ mod observed_over;
 mod update;
 
 use chronoloom::{
-    Condition, Events, Formula, ObservationTime, Pattern, ProcessError, Processor, Recipe,
-    StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
+    Condition, Event, Events, Formula, ObservationTime, Pattern, ProcessError, Processor, Recipe,
+    StreamSystem, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit, Value,
 };
 
 use between::between_states;
@@ -446,7 +446,7 @@ fn an_or_with_a_span_apart_from_the_open_one_is_closed() {
     let mut a = TimeIntervalSequence::new("a").with_observation_time(window(0, 100));
     a.start_at(20).unwrap();
     let b = TimeIntervalSequence::from_spans("b", vec![span(50, 60)])
-        .with_observation_time(window(0, 200));
+        .with_observation_time(window(0, 100));
     let mut system = StreamSystem::batch();
     system.insert_stream(a).unwrap();
     system.insert_stream(b).unwrap();
@@ -504,25 +504,33 @@ fn openness_depends_on_how_the_formula_is_written() {
 }
 
 #[test]
-fn between_two_members_is_observed_where_both_are() {
+fn between_two_members_is_observed_where_the_system_is() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(
-            words("door", &[(5, "open"), (10, "open"), (60, "open")])
-                .with_observation_time(window(0, 100)),
-        )
+        .insert_stream(words("door", &[(5, "open"), (10, "open"), (60, "open")]))
         .unwrap();
     system
-        .insert_stream(
-            words("light", &[(5, "off"), (30, "off"), (70, "off")])
-                .with_observation_time(window(0, 50)),
+        .insert_stream(words("light", &[(5, "off"), (30, "off"), (70, "off")]))
+        .unwrap();
+    system.set_observation_time(window(0, 100)).unwrap();
+    system.observe(&window(0, 50)).unwrap();
+    // A point at the end of time, which no observation time covers, is kept
+    // when recorded, and outside the observation time all the same.
+    system
+        .record_stream_event(
+            "door",
+            Event::Point(TimePointEvent::new(i64::MAX, Value::from("open"))),
         )
         .unwrap();
+    let door = system.points::<String>("door").unwrap();
+    assert_eq!(door.last().map(|event| event.timestamp()), Some(i64::MAX));
+    assert_eq!(observed_bounds(system.observation_time()), [(0, 50)]);
     let formula = Formula::between(word("door", "open"), word("light", "off"));
     let active = formula.evaluate_over(&system).unwrap();
 
     // At 5 the start comes before the end, so the span lasts one tick; then
-    // 10 opens another until 30. The points past 50 are outside the observation time.
+    // 10 opens another until 30. The points past 50, the one at the end of
+    // time included, are outside the observation time.
     assert_eq!(bounds(&active), [(5, 6), (10, 30)]);
     assert_eq!(observed_bounds(active.observation_time()), [(0, 50)]);
 }
@@ -1499,8 +1507,11 @@ fn between_matches_its_definition_at_every_instant() {
         let (end_condition, ends) = random_test(random);
 
         let mut system = StreamSystem::batch();
-        system.insert_stream(first.clone()).unwrap();
-        system.insert_stream(second.clone()).unwrap();
+        system.insert_stream(first).unwrap();
+        system.insert_stream(second).unwrap();
+        // The streams as the system holds them, sharing its observation time.
+        let first = system.points::<i64>("p").unwrap().clone();
+        let second = system.points::<i64>("q").unwrap().clone();
         let end_key = if same_member { "p" } else { "q" };
         let closing = if same_member { &first } else { &second };
 

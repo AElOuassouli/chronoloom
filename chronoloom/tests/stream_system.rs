@@ -229,8 +229,8 @@ fn record_batch_records_into_every_stream_it_names() {
 #[test]
 fn record_batch_records_as_each_sequence_records_its_own_batch() {
     let mut room = room();
-    let mut motion = room.get("motion").unwrap().clone();
-    let mut door = room.get("door").unwrap().clone();
+    let motion = room.points::<String>("motion").unwrap().clone();
+    let door = room.intervals("door").unwrap().clone();
     let motion_events = vec![point(30, "b"), point(5, "a"), point(30, "c")];
     let door_events = vec![
         interval(70, None),
@@ -243,11 +243,26 @@ fn record_batch_records_as_each_sequence_records_its_own_batch() {
         ("door", door_events.clone()),
     ]))
     .unwrap();
+    let mut motion = Sequence::from(motion);
+    let mut door = Sequence::from(door);
     motion.record_batch(motion_events).unwrap();
     door.record_batch(door_events).unwrap();
 
-    assert_eq!(room.get("motion"), Some(&motion));
-    assert_eq!(room.get("door"), Some(&door));
+    // Each as it records alone, then given the observation time they share:
+    // the hull of theirs.
+    let shared = ObservationTime::new(5, 90).unwrap();
+    assert_eq!(room.observation_time(), Some(shared));
+    let motion = motion
+        .into_time_point::<String>()
+        .unwrap()
+        .with_observation_time(shared);
+    let door = door
+        .as_time_interval()
+        .unwrap()
+        .clone()
+        .with_observation_time(shared);
+    assert_eq!(room.points::<String>("motion"), Some(&motion));
+    assert_eq!(room.intervals("door"), Some(&door));
 }
 
 #[test]
@@ -348,6 +363,17 @@ fn record_errors_describe_themselves_and_their_source() {
         refused.source().map(ToString::to_string),
         Some(SequenceError::ShapeMismatch.to_string())
     );
+
+    let not_covering = RecordError::NotCovering {
+        current: ObservationTime::new(0, 30).unwrap(),
+        requested: ObservationTime::new(5, 30).unwrap(),
+    };
+    let message = not_covering.to_string();
+    assert!(
+        message.contains("[5, 30)") && message.contains("[0, 30)"),
+        "{message}"
+    );
+    assert!(not_covering.source().is_none());
 }
 
 #[test]
@@ -390,6 +416,10 @@ fn sequence_and_record_errors_are_hash_keys() {
                 open: 10,
                 start: 20,
             }),
+        },
+        RecordError::NotCovering {
+            current: ObservationTime::new(0, 30).unwrap(),
+            requested: ObservationTime::new(5, 30).unwrap(),
         },
     ];
     let distinct: HashSet<RecordError> = record_errors
@@ -514,6 +544,225 @@ fn a_start_past_a_bounded_observation_time_is_accepted_and_grows_it_by_its_insta
         Some(ObservationTime::new(0, 101).unwrap())
     );
     assert!(up.is_open() && !up.is_observed(101));
+}
+
+// Observation time
+
+fn observed(start: i64, end: i64) -> ObservationTime {
+    ObservationTime::new(start, end).unwrap()
+}
+
+/// A system of two timelines, `a` recording `[0, 10)` and `b` `[20, 30)`.
+fn two_rooms() -> StreamSystem {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::new("b"))
+        .unwrap();
+    system
+        .record_batch(batch([
+            ("a", vec![interval(0, Some(10))]),
+            ("b", vec![interval(20, Some(30))]),
+        ]))
+        .unwrap();
+    system
+}
+
+/// Check that the system and every stream are observed over `expected`.
+fn assert_observed_over(system: &StreamSystem, expected: Option<ObservationTime>) {
+    assert_eq!(system.observation_time(), expected);
+    for label in system.labels() {
+        assert_eq!(
+            system.get(label).unwrap().observation_time(),
+            expected,
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn a_new_system_is_observed_over_no_instant() {
+    let mut system = StreamSystem::new();
+    assert_eq!(system.observation_time(), None);
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::<i64>::new("p"))
+        .unwrap();
+    assert_observed_over(&system, None);
+}
+
+#[test]
+fn recording_grows_the_observation_time_every_stream_shares() {
+    let system = two_rooms();
+    assert_observed_over(&system, Some(observed(0, 30)));
+
+    // `a` is known inactive while `b` reported, and the reverse.
+    let a = system.intervals("a").unwrap();
+    let b = system.intervals("b").unwrap();
+    assert!(!a.contains(25) && a.is_observed(25));
+    assert!(!b.contains(5) && b.is_observed(5));
+    assert_eq!(bounds(&a.union(b)), [(0, 10), (20, 30)]);
+}
+
+#[test]
+fn recording_one_event_shares_the_observation_time_too() {
+    let mut system = two_rooms();
+    system
+        .record_stream_event("a", interval(40, Some(45)))
+        .unwrap();
+    assert_observed_over(&system, Some(observed(0, 45)));
+}
+
+#[test]
+fn an_open_span_is_stored_up_to_the_shared_end() {
+    let mut system = two_rooms();
+    system.record_stream_event("a", interval(12, None)).unwrap();
+    assert_observed_over(&system, Some(observed(0, 30)));
+    assert_eq!(bounds(system.intervals("a").unwrap()), [(0, 10), (12, 30)]);
+
+    system
+        .record_stream_event("b", interval(40, Some(50)))
+        .unwrap();
+    assert_eq!(bounds(system.intervals("a").unwrap()), [(0, 10), (12, 50)]);
+    assert_eq!(system.intervals("a").unwrap().open_start(), Some(12));
+}
+
+#[test]
+fn set_observation_time_widens_and_refuses_to_narrow() {
+    let mut system = two_rooms();
+    system.set_observation_time(observed(-10, 40)).unwrap();
+    assert_observed_over(&system, Some(observed(-10, 40)));
+    assert_eq!(bounds(system.intervals("a").unwrap()), [(0, 10)]);
+
+    // Equal is accepted, and changes nothing.
+    let before = system.clone();
+    system.set_observation_time(observed(-10, 40)).unwrap();
+    assert_eq!(system, before);
+
+    for narrower in [observed(5, 30), observed(-10, 39), observed(50, 60)] {
+        assert_eq!(
+            system.set_observation_time(narrower),
+            Err(RecordError::NotCovering {
+                current: observed(-10, 40),
+                requested: narrower,
+            })
+        );
+        assert_eq!(system, before);
+    }
+
+    // A new system takes any observation time, even without streams.
+    let mut empty = StreamSystem::batch();
+    empty.set_observation_time(observed(3, 4)).unwrap();
+    assert_eq!(empty.observation_time(), Some(observed(3, 4)));
+    empty.insert_stream(TimeIntervalSequence::new("a")).unwrap();
+    assert_observed_over(&empty, Some(observed(3, 4)));
+}
+
+#[test]
+fn set_observation_time_keeps_a_point_at_the_end_of_time() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "p",
+            vec![TimePointEvent::new(i64::MAX, 1_i64)],
+        ))
+        .unwrap();
+    system.set_observation_time(observed(0, 10)).unwrap();
+    assert_observed_over(&system, Some(observed(0, 10)));
+    assert_eq!(system.points::<i64>("p").unwrap().len(), 1);
+}
+
+#[test]
+fn observe_and_slice_narrow_the_system_and_every_stream() {
+    let system = two_rooms();
+
+    let mut narrowed = system.clone();
+    narrowed.observe(&observed(5, 25)).unwrap();
+    assert_observed_over(&narrowed, Some(observed(5, 25)));
+    assert_eq!(bounds(narrowed.intervals("a").unwrap()), [(5, 10)]);
+    assert_eq!(bounds(narrowed.intervals("b").unwrap()), [(20, 25)]);
+
+    let sliced = system.slice(5..25);
+    assert_eq!(sliced, narrowed);
+
+    // Apart from the observation time: observed over no instant.
+    let mut apart = system.clone();
+    apart.observe(&observed(40, 50)).unwrap();
+    assert_observed_over(&apart, None);
+    assert!(apart.intervals("a").unwrap().is_empty());
+    assert_observed_over(&system.slice(40..50), None);
+    assert_observed_over(&system.slice(..), Some(observed(0, 30)));
+
+    // A narrowed system grows again from what it records.
+    apart
+        .record_stream_event("b", interval(60, Some(70)))
+        .unwrap();
+    assert_observed_over(&apart, Some(observed(60, 70)));
+}
+
+#[test]
+fn a_refused_change_leaves_the_observation_time_as_it_was() {
+    let mut system = two_rooms();
+    let before = system.clone();
+
+    // `a` accepts its span, `b` refuses a point: nothing changes.
+    assert!(system
+        .record_batch(batch([
+            ("a", vec![interval(50, Some(60))]),
+            ("b", vec![point(55, true)]),
+        ]))
+        .is_err());
+    assert_eq!(system, before);
+    assert!(system.record_stream_event("b", point(70, true)).is_err());
+    assert!(system
+        .insert_stream(TimeIntervalSequence::from_spans("a", vec![span(-50, 100)]))
+        .is_err());
+    assert_eq!(system, before);
+    assert_observed_over(&system, Some(observed(0, 30)));
+}
+
+#[test]
+fn inserting_a_stream_observed_beyond_the_system_widens_it() {
+    let mut system = two_rooms();
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("c", vec![span(-5, 2)]))
+        .unwrap();
+    assert_observed_over(&system, Some(observed(-5, 30)));
+
+    // Observed over more than its data says, and over everything.
+    system
+        .insert_stream(TimePointSequence::<i64>::new("p").with_observation_time(observed(0, 80)))
+        .unwrap();
+    assert_observed_over(&system, Some(observed(-5, 80)));
+    system
+        .insert_stream(
+            TimeIntervalSequence::new("everything")
+                .with_observation_time(ObservationTime::everything()),
+        )
+        .unwrap();
+    assert_observed_over(&system, Some(ObservationTime::everything()));
+
+    // A stream observed inside the system's gets the system's.
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("d", vec![span(0, 1)]))
+        .unwrap();
+    assert_observed_over(&system, Some(ObservationTime::everything()));
+}
+
+#[test]
+fn relabelling_removing_and_switching_mode_keep_the_observation_time() {
+    let mut system = two_rooms();
+    system.relabel("a", "kitchen").unwrap();
+    assert_observed_over(&system, Some(observed(0, 30)));
+    system.remove_stream("b");
+    system.remove_stream("kitchen");
+    assert_eq!(system.observation_time(), Some(observed(0, 30)));
+    system.set_mode(DatasetMode::Live);
+    assert_eq!(system.observation_time(), Some(observed(0, 30)));
 }
 
 // Modes

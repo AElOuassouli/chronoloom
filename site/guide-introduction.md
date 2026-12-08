@@ -1,7 +1,7 @@
 # chronoloom
 
-chronoloom is set algebra over time points and intervals. This guide covers what the library holds now, layer by
-layer:
+chronoloom holds time points, intervals and their sequences, recorded into a stream system. This guide covers what
+the library holds now, layer by layer:
 
 - [Concepts](../concepts/index.md): the basic concepts, in plain words with the notation beside them.
 - [Primitives](primitives.md): events at an instant or over a span, and the values they carry.

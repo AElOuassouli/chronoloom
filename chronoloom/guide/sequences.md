@@ -69,6 +69,7 @@ assert!(uptime.contains(12));
 ```
 
 Because the timeline is normalized, `len` counts the spans left after merging —
-not the number inserted — and two timelines are equal only when they have the
-same label and unit and cover the same instants, however they were built.
+not the number inserted — and two timelines are equal only when, among other
+things, they have the same label and unit and cover the same instants, however
+they were built.
 `covers_same` asks about the coverage alone, for timelines labelled differently.

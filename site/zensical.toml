@@ -3,7 +3,7 @@
 # PyPI for Python.
 [project]
 site_name = "chronoloom"
-site_description = "chronoloom: set algebra over time points and intervals, in Rust, with a Python API."
+site_description = "chronoloom: time points, intervals and their sequences, recorded into a stream system, in Rust, with a Python API."
 docs_dir = "docs"
 site_dir = "_build"
 repo_url = "https://github.com/AElOuassouli/chronoloom"

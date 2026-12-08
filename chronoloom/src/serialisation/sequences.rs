@@ -50,12 +50,14 @@ impl<'a, T> PointsBodyRef<'a, StandaloneEvents<'a, T>> {
 }
 
 impl<'a, T> PointsBodyRef<'a, DocumentEvents<'a, T>> {
-    /// The sequence, its values written in their [`DocumentForm`].
-    pub(super) fn in_document_form(sequence: &'a TimePointSequence<T>) -> Self {
+    /// The sequence as a stream of a system, its values written in their
+    /// [`DocumentForm`] and its observation time left out: it is the
+    /// system's, written once on the system.
+    pub(super) fn in_system(sequence: &'a TimePointSequence<T>) -> Self {
         Self {
             label: sequence.label(),
             unit: sequence.unit(),
-            observation_time: sequence.observation_time(),
+            observation_time: None,
             events: DocumentEvents(sequence.as_slice()),
         }
     }
@@ -121,6 +123,14 @@ impl<T> PointsBody<DocumentValue<T>> {
 }
 
 impl<T> PointsBody<T> {
+    /// The body observed over `observation_time` when it left its own out.
+    pub(super) fn observed_by_default(self, observation_time: Option<ObservationTime>) -> Self {
+        Self {
+            observation_time: self.observation_time.or(observation_time),
+            ..self
+        }
+    }
+
     /// The sequence, with its events sorted and checked against the
     /// observation time.
     pub(super) fn build(self) -> Result<TimePointSequence<T>, String> {
@@ -185,6 +195,15 @@ impl<'a> IntervalsBodyRef<'a> {
             spans: written_spans(timeline),
         }
     }
+
+    /// The timeline as a stream of a system, its observation time left out:
+    /// it is the system's, written once on the system.
+    pub(super) fn in_system(timeline: &'a TimeIntervalSequence) -> Self {
+        Self {
+            observation_time: None,
+            ..Self::new(timeline)
+        }
+    }
 }
 
 /// The spans of `timeline` as they are written: the closed ones with their
@@ -215,6 +234,14 @@ fn written_spans(timeline: &TimeIntervalSequence) -> Vec<(Timestamp, Option<Time
 }
 
 impl IntervalsBody {
+    /// The body observed over `observation_time` when it left its own out.
+    pub(super) fn observed_by_default(self, observation_time: Option<ObservationTime>) -> Self {
+        Self {
+            observation_time: self.observation_time.or(observation_time),
+            ..self
+        }
+    }
+
     /// The timeline, with its spans normalized and checked against the
     /// observation time.
     ///

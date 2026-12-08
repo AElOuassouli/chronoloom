@@ -226,9 +226,11 @@
   - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
     mode `"batch"` or `"live"`, its observation time (left out when `None`),
     with its streams in label order, each a sequence document tagged with its
-    type and keyed by its `label`; a label that appears twice is refused,
-    naming it, and so is a stream whose observation time differs from the
-    system's, naming its label and both observation times. A system is saved
+    type and keyed by its `label`, saved without its observation time, which
+    is the system's. A stream that leaves `observation_time` out loads with
+    the system's. A label that appears twice is refused,
+    naming it, and so is a stream that gives an observation time other than
+    the system's, naming its label and both observation times. A system is saved
     without processors, and a `processors` field in a system document is
     ignored on load. A pattern and
     a declared input name the stream they read under `stream`.

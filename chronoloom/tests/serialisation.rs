@@ -807,21 +807,9 @@ fn points(dtype: &str, events: Json) -> Json {
 }
 
 /// A system observed over `[0, 100)`, as every stream in it is: a stream that
-/// does not say is given that observation time.
+/// does not say takes that observation time.
 fn system_of(streams: Vec<Json>) -> Json {
-    let observed = json!([0, 100]);
-    let streams: Vec<Json> = streams
-        .into_iter()
-        .map(|mut stream| {
-            if let Some(fields) = stream.as_object_mut() {
-                fields
-                    .entry("observation_time")
-                    .or_insert_with(|| observed.clone());
-            }
-            stream
-        })
-        .collect();
-    json!({"format": 3, "mode": "batch", "observation_time": observed, "streams": streams})
+    json!({"format": 3, "mode": "batch", "observation_time": [0, 100], "streams": streams})
 }
 
 #[test]
@@ -1740,18 +1728,21 @@ fn a_system_document_is_its_mode_observation_time_and_streams_and_round_trips() 
         "mode": "batch",
         "observation_time": [0, 5],
         "streams": [
-            {
-                "type": "integer", "label": "count",
-                "observation_time": [0, 5], "events": [{"timestamp": 3, "value": 7}]
-            },
-            {
-                "type": "intervals", "label": "up", "observation_time": [0, 5], "spans": [[0, 5]]
-            }
+            {"type": "integer", "label": "count", "events": [{"timestamp": 3, "value": 7}]},
+            {"type": "intervals", "label": "up", "spans": [[0, 5]]}
         ]
     });
     assert_eq!(serde_json::to_value(&system).unwrap(), document);
     assert_eq!(load::<StreamSystem>(&document), Ok(system.clone()));
     assert_eq!(round_trip(&system), system);
+
+    // A document that repeats the system's observation time on every stream
+    // loads the same system.
+    let mut repeated = document.clone();
+    for stream in repeated["streams"].as_array_mut().unwrap() {
+        stream["observation_time"] = json!([0, 5]);
+    }
+    assert_eq!(load::<StreamSystem>(&repeated), Ok(system.clone()));
 
     // An empty system, in either mode, round trips too.
     for empty in [StreamSystem::batch(), StreamSystem::live()] {
@@ -1787,7 +1778,10 @@ fn a_system_round_trips_with_and_without_an_observation_time() {
         .unwrap();
     let saved = serde_json::to_value(&observed).unwrap();
     assert_eq!(saved["observation_time"], json!([-10, 40]));
-    assert_eq!(saved["streams"][0]["observation_time"], json!([-10, 40]));
+    assert!(
+        saved["streams"][0].get("observation_time").is_none(),
+        "{saved}"
+    );
     let loaded = round_trip(&observed);
     assert_eq!(loaded, observed);
     assert_eq!(loaded.observation_time(), observed.observation_time());
@@ -1824,16 +1818,60 @@ fn a_stream_observed_otherwise_than_its_system_is_refused_naming_both() {
         "{message}"
     );
 
-    // A stream without the key grows its observation time from its data,
-    // which must then be the system's.
-    let mut grown = up(json!(null));
-    grown.as_object_mut().unwrap().remove("observation_time");
-    assert!(load::<StreamSystem>(&document(Some(json!([0, 5])), grown.clone())).is_ok());
-    let message = refusal::<StreamSystem>(&document(Some(json!([0, 6])), grown));
+    // A stream that gives the system's observation time loads.
+    let loaded = load::<StreamSystem>(&document(Some(json!([0, 10])), up(json!([0, 10])))).unwrap();
+    assert_eq!(
+        loaded.get("up").unwrap().observation_time(),
+        ObservationTime::new(0, 10).ok()
+    );
+}
+
+#[test]
+fn a_stream_without_an_observation_time_takes_the_systems() {
+    let mut up = json!({"type": "intervals", "label": "up", "spans": [[2, 5]]});
+    let count =
+        json!({"type": "integer", "label": "count", "events": [{"timestamp": 3, "value": 7}]});
+    let document = |system: Json, streams: Vec<Json>| json!({"format": 3, "mode": "batch", "observation_time": system, "streams": streams});
+
+    // Wider than the data, which would grow `[2, 5)` and `[3, 4)`.
+    let loaded =
+        load::<StreamSystem>(&document(json!([0, 10]), vec![count.clone(), up.clone()])).unwrap();
+    let observed = ObservationTime::new(0, 10).ok();
+    assert_eq!(loaded.observation_time(), observed);
+    assert_eq!(loaded.get("up").unwrap().observation_time(), observed);
+    assert_eq!(loaded.get("count").unwrap().observation_time(), observed);
+    assert_eq!(round_trip(&loaded), loaded);
+
+    // A stream without the key next to one that gives it.
+    let mut given = count.clone();
+    given["observation_time"] = json!([0, 10]);
+    assert_eq!(
+        load::<StreamSystem>(&document(json!([0, 10]), vec![given, up.clone()])),
+        Ok(loaded)
+    );
+
+    // A `null` observation time reads as a missing key.
+    up["observation_time"] = json!(null);
+    assert!(load::<StreamSystem>(&document(json!([0, 10]), vec![up.clone()])).is_ok());
+
+    // Data outside the system's observation time is refused, naming the stream.
+    let message = refusal::<StreamSystem>(&document(json!([0, 4]), vec![up.clone()]));
     assert!(
-        message.contains("`up`") && message.contains("[0, 6)"),
+        message.contains("`up`") && message.contains("outside the observation time"),
         "{message}"
     );
+
+    // A system observed over no instant gives a stream none: one with data is
+    // refused, an empty one loads.
+    up.as_object_mut().unwrap().remove("observation_time");
+    let unobserved = json!({"format": 3, "mode": "batch", "streams": [up]});
+    let message = refusal::<StreamSystem>(&unobserved);
+    assert!(message.contains("`up`"), "{message}");
+    let empty = json!({"format": 3, "mode": "batch", "streams": [
+        {"type": "intervals", "label": "up", "spans": []}
+    ]});
+    let loaded = load::<StreamSystem>(&empty).unwrap();
+    assert_eq!(loaded.get("up").unwrap().observation_time(), None);
 }
 
 // ------------------------------------------------------------ processors

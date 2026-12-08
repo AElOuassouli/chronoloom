@@ -68,9 +68,7 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// opened on, and the instants from `t_end` on are unknown. A start grows
 /// `T_obs` to its own instant only, so the open span is known there alone
 /// until `t_end` is moved later with [`with_observation_time`], which extends
-/// the open span to the new end. Its stored part ends at `t_end`; narrowing
-/// the observation time with [`observe`] or [`slice`] cuts it, and it stays
-/// open while `T_obs` holds an instant from the one it was opened on.
+/// the open span to the new end. Its stored part ends at `t_end`.
 /// [`end_at`] closes it at the instant given, even one past `t_end`, which
 /// grows `T_obs` to that end: starting at `s` then ending at `e` covers what
 /// inserting `[s, e)` covers, with the same observation time when the start
@@ -79,10 +77,14 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// An open timeline always has an observation time, holding the instant the
 /// open span was opened on: an open span known over no instant would say
-/// nothing. Narrowing the observation time, or setting it, to end at or
-/// before that instant closes the timeline, keeping the spans observed, and
-/// to start after it moves the instant to `t_start`, so a later end cannot
-/// add back what was cut. The set operations follow the same rule.
+/// nothing. Narrowing the observation time ([`observe`], [`slice`]) or
+/// setting it ([`with_observation_time`]) cuts the
+/// open span and keeps it open while the observation time holds an instant
+/// from the one it was opened on. One ending at or before that instant closes
+/// the timeline, keeping the spans observed, and one starting after it moves
+/// the instant to `t_start`, so a later end cannot add back what was cut. The
+/// set operations follow the same rule; every other operation on closed
+/// timelines gives a closed one.
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
@@ -111,9 +113,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// The derived open span is opened at that instant, or at the start of the
 /// result's observation time when that is later, and the result is closed
 /// when that observation time ends at or before it. That instant may be later
-/// than the instants its operands were opened at: it cannot be closed before
-/// its own start, although an operand can. What the operands record whatever the
-/// end, their closed spans and what they recorded across their open
+/// than the instants its operands were opened at: the result cannot be closed
+/// before its own open instant, although an operand can. What the operands
+/// record whatever the end, their closed spans and what they recorded across their open
 /// instants, is what the result records from its open instant on, so
 /// closing it keeps it. That is one block from the open instant at most: when
 /// it is more, a span apart from the open one that an end would cut off, the
@@ -121,10 +123,6 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// so two expressions with the same spans and observation time may differ in
 /// it:
 /// `a.union(&a.union(&b))` may be open where `a.union(&b)` is closed.
-/// [`slice`], [`observe`], [`with_observation_time`] and loading a saved timeline keep
-/// an open span open while the observation time holds an instant from the one
-/// it was opened on; every other operation on closed timelines gives a closed
-/// one.
 ///
 /// ```
 /// use chronoloom::primitives::{IntervalError, TimeIntervalEvent};

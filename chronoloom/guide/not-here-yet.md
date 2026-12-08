@@ -12,6 +12,9 @@ What is open:
   live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
+- No formula reads a sampled value as holding until the next sample: a
+  threshold or a range over a temperature is read at the samples' instants
+  (`Occurs`, `Between`), not as a state between them.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.

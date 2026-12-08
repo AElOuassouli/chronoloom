@@ -47,8 +47,8 @@ assert_eq!(both.label(), "running ∩ watched");
   introduce the basic concepts: primitives and events (with time), sequences
   and the stream system.
 - The Rust API is on [docs.rs](https://docs.rs/chronoloom).
-- The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
-  runs with `cargo run --example overview`.
+- The [`overview` example](https://aelouassouli.github.io/chronoloom/examples/overview/), on the
+  site as released, runs with `cargo run --example overview`.
 
 ## Python
 

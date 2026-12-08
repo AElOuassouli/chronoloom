@@ -42,7 +42,7 @@ primitives, sequences and stream systems, with
 the basic concepts (primitives and events, with time, sequences and the stream
 system); the other chapters are read here. The site's home page draws the
 `home` example as a figure, and the API reference of the latest release is
-linked on docs.rs. The [`overview` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/overview.rs)
-runs with `cargo run --example overview`: a system of two point sequences and
+linked on docs.rs. The [`overview` example](https://aelouassouli.github.io/chronoloom/examples/overview/),
+shown on the site as released, runs with `cargo run --example overview`: a system of two point sequences and
 two timelines recorded in one batch, then the instants the room ran with its
 door shut, read as active, inactive and unknown.

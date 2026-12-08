@@ -13,9 +13,10 @@ on:
     paths:
       - "site/**"
       # What the build reads outside site/: the guide's chapters, the home
-      # example and the crate's version.
+      # and overview examples and the crate's version.
       - "chronoloom/guide/**"
       - "chronoloom/examples/home.rs"
+      - "chronoloom/examples/overview.rs"
       - "chronoloom/Cargo.toml"
       # The `site`, `test-site` and `lint-site` targets, and the ruff settings
       # and version that lint-site takes from chronoloompy.

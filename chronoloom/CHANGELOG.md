@@ -231,7 +231,9 @@
   crate's homepage. It publishes the guide's core chapters (primitives,
   sequences, stream systems) after Concepts pages that introduce the basic
   concepts (primitives and events, with time, sequences and the stream
-  system), and links to the API reference of the latest release on docs.rs,
+  system), an overview example page that shows the `overview` example as
+  released (the README and the guide link it there, not to the repository's
+  main branch), and links to the API reference of the latest release on docs.rs,
   to `chronoloompy` on PyPI and to the changelogs. The full guide is in
   `guide/`, one chapter per topic, set algebra, processors and saving
   included, and its examples run as doctests. Its logo is a pixel stopwatch,

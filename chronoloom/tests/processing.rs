@@ -504,6 +504,44 @@ fn openness_depends_on_how_the_formula_is_written() {
 }
 
 #[test]
+fn the_normal_form_keeps_true_and_false_where_they_change_the_observation_time() {
+    // Weak Kleene: `⊤ ∨ x` is observed only where `x` is, so the normal form
+    // keeps `⊤` in the clause rather than letting it absorb `x`.
+    let x = timeline("x", &[(2, 5)]).with_observation_time(window(0, 10));
+    let mut system = StreamSystem::batch();
+    system.insert_stream(x).unwrap();
+    let truth = Formula::And(Vec::new());
+    let falsity = Formula::Or(Vec::new());
+    let x = Formula::state("x");
+
+    for (formula, written) in [
+        (truth.clone().or(x.clone()), "((⊤) ∨ x)"),
+        ((!falsity.clone()).or(x.clone()), "((⊤) ∨ x)"),
+        (falsity.clone().and(x.clone()), "(⊥) ∧ (x)"),
+        ((!truth.clone()).and(x.clone()), "(⊥) ∧ (x)"),
+        (truth.clone().and(x.clone()), "(x)"),
+        (falsity.clone().or(x.clone()), "(x)"),
+    ] {
+        let normal = formula.conjunctive_normal_form();
+        assert_eq!(normal.to_string(), written, "{formula}");
+        let original = formula.evaluate_over(&system).unwrap();
+        let rewritten = normal.evaluate_over(&system).unwrap();
+        assert!(rewritten.covers_same(&original), "{formula}");
+        assert_eq!(
+            observed_bounds(rewritten.observation_time()),
+            [(0, 10)],
+            "{formula}"
+        );
+        assert_eq!(rewritten.observation_time(), original.observation_time());
+        assert!(!rewritten.is_observed(50), "{formula}");
+    }
+
+    // Alone, `⊤` and `⊥` are observed everywhere, and stay so.
+    assert_eq!(truth.conjunctive_normal_form().to_string(), "⊤");
+    assert_eq!(falsity.conjunctive_normal_form().to_string(), "(⊥)");
+}
+
+#[test]
 fn between_two_members_is_observed_where_the_system_is() {
     let mut system = StreamSystem::batch();
     system

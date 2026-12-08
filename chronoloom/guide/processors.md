@@ -64,7 +64,8 @@ what `complement`, `intersection`, `union` and `transform` mean, observation
 times included, except that a `Shift` never fails: a span that reaches the
 end of time keeps reaching it, and other bounds saturate.
 `conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of literals
-that denotes the same spans and observation time (whether it is open may differ), and
+that denotes the same spans and observation time (whether it is open may differ;
+a `⊤` stays in a clause, since `⊤ ∨ x` is observed only where `x` is), and
 `Events::Matching` and `Events::changes` are the outputs that are points rather
 than a timeline.
 

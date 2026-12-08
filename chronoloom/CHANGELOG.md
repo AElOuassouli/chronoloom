@@ -83,8 +83,9 @@
 - The set operations and `transform` of `TimeIntervalSequence` are
   three-valued: an instant is active, inactive or unknown, and the
   observation time says where it is known. The result of `∪ ∩ \ △` is
-  observed where both operands are, its spans cut there, and a `transform`
-  where the whole window each instant reads is.
+  observed where both operands are, its spans cut there (weak Kleene, or
+  Bochvar's, logic: `unknown ∨ true` is unknown), and a `transform` where the
+  whole window each instant reads is.
   `TimeIntervalSequence::complement` is the observed instants that are not
   active, over the same observation time, labelled `¬A`.
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
@@ -186,7 +187,9 @@
   `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
   `Shift` rather than a variant, and panics unless `ticks` is at least one.
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
-  literals denoting the same spans and observation time, its openness aside. `Events`
+  literals denoting the same spans and observation time, its openness aside,
+  keeping `⊤` in a clause it would otherwise absorb, since `⊤ ∨ x` is observed
+  only where `x` is. `Events`
   (`Matching`, `Changes`) are the formulas whose result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes. `Events::changes(stream)` is the

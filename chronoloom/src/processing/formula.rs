@@ -45,8 +45,10 @@ use super::condition::Pattern;
 /// either end of the timestamp range stands for "without end" and stays put,
 /// as an observation time's does, and any other bound saturates. A span observed always
 /// (`ObservationTime::everything()`) may reach the end of time, so a formula shifting it must not
-/// overflow, and its result is closed, an open span included. The leaves are
-/// defined here.
+/// overflow, and its result is closed, an open span included. The logic is
+/// weak Kleene (Bochvar's): an operation is known only where all its operands
+/// are, so `unknown ∨ true` is unknown, unlike SQL's `NULL`, where it is true.
+/// The leaves are defined here.
 ///
 /// - **`State`** is the stream's timeline, observation time included, open span
 ///   included.
@@ -150,9 +152,12 @@ use super::condition::Pattern;
 /// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
 /// the same spans and observation time; whether it is open may differ, since openness
 /// is decided operation by operation (see open spans above). It pushes every
-/// `Not` inward and distributes `Or` over `And`, which three-valued logic
-/// allows because it is Kleene's: its "and" and "or" are distributive and
-/// `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// `Not` inward and distributes `Or` over `And`, which weak Kleene logic
+/// allows: its "and" and "or" are distributive and `¬(a ∧ b)` is `¬a ∨ ¬b`.
+/// It uses no law that lets one side decide alone: `⊤ ∨ x` is
+/// observed only where `x` is, so a true part of an `Or` stays in its clause as
+/// the literal `⊤` rather than absorbing it, and a false part of an `And`
+/// stays as the clause `⊥`.
 /// A `Shift` is an atom, since a complement does not commute with it, but the
 /// formula inside it is normalized too. This is one more way to write a state,
 /// not a separate mechanism.
@@ -309,7 +314,8 @@ impl Formula {
     /// observation time as this formula; whether it is open may differ.
     ///
     /// A literal is a leaf (`State`, `Between`, `Occurs`) or a
-    /// `Shift`, plain or under one `Not`. The result is always an `And`, of one
+    /// `Shift`, plain or under one `Not`, or `⊤`, an empty `And`, in a clause
+    /// it would otherwise absorb. The result is always an `And`, of one
     /// `Or` per clause, even for a single literal, so its shape can be relied
     /// on; a clause or literal that repeats is kept once.
     #[must_use]
@@ -384,11 +390,16 @@ impl Normal {
             Self::Literal(literal) => vec![vec![literal]],
             Self::And(parts) => parts.into_iter().flat_map(Self::clauses).collect(),
             Self::Or(parts) => {
-                // One empty clause, which is false, and each part either
-                // extends every clause or, if it is true, absorbs them all.
+                // One empty clause, which is false, and each part extends
+                // every clause. A true part, which has no clause, stays as the
+                // literal `⊤` rather than absorbing them all: under weak Kleene
+                // `⊤ ∨ x` is observed only where `x` is.
                 let mut product: Vec<Vec<Formula>> = vec![Vec::new()];
                 for part in parts {
-                    let alternatives = part.clauses();
+                    let mut alternatives = part.clauses();
+                    if alternatives.is_empty() {
+                        alternatives.push(vec![Formula::And(Vec::new())]);
+                    }
                     let mut next = Vec::with_capacity(product.len() * alternatives.len());
                     for clause in &product {
                         for alternative in &alternatives {

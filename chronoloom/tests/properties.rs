@@ -724,17 +724,26 @@ fn formula(random: &mut Random, world: &World, depth: u32) -> (Formula, Knowledg
             (inner.shift(alpha, beta), known.transform(alpha, beta))
         }
         choice => {
-            let count = random.between(2, 4);
+            // Now and then no part: an empty `And` is `⊤` and an empty `Or`
+            // is `⊥`, both known everywhere.
+            let count = if random.chance(1, 4) {
+                0
+            } else {
+                random.between(2, 4)
+            };
             let parts: Vec<(Formula, Knowledge)> = (0..count)
                 .map(|_| formula(random, world, depth - 1))
                 .collect();
-            let (formulas, mut known): (Vec<Formula>, Vec<Knowledge>) = parts.into_iter().unzip();
-            let first = known.remove(0);
+            let (formulas, known): (Vec<Formula>, Vec<Knowledge>) = parts.into_iter().unzip();
             if choice == 2 {
-                let combined = known.iter().fold(first, |all, next| all.intersection(next));
+                let everything = Knowledge::from_states(|_| Truth::Active);
+                let combined = known
+                    .iter()
+                    .fold(everything, |all, next| all.intersection(next));
                 (Formula::And(formulas), combined)
             } else {
-                let combined = known.iter().fold(first, |all, next| all.union(next));
+                let nothing = Knowledge::from_states(|_| Truth::Inactive);
+                let combined = known.iter().fold(nothing, |all, next| all.union(next));
                 (Formula::Or(formulas), combined)
             }
         }
@@ -784,8 +793,11 @@ fn is_conjunctive_normal_form(formula: &Formula) -> bool {
         Formula::Shift { formula, .. } => is_conjunctive_normal_form(formula),
         _ => false,
     };
+    // `⊤`, an empty `And`, stays in a clause it would otherwise absorb: the
+    // clause is observed where its other literals are.
     let literal = |formula: &Formula| match formula {
         Formula::Not(inner) => atom(inner),
+        Formula::And(parts) => parts.is_empty(),
         other => atom(other),
     };
 

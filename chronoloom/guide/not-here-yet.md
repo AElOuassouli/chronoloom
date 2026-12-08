@@ -25,6 +25,13 @@ What is open:
   cannot be stated, and the instants between them read as known inactive. A
   set operation is observed only where both operands are, so what one side
   alone saw is lost.
+- The logic is weak Kleene (Bochvar's), not strong Kleene: an operation is
+  unknown wherever an operand is, so laws that need one side only fail.
+  `a ∨ ¬a` is not `⊤`, `a ∨ (a ∧ b)` is not `a` (it is observed over where
+  both `a` and `b` are), and `⊤ ∨ x` is not `⊤`. What weak Kleene calls known,
+  strong Kleene knows too, with the same value, so every known instant is
+  right and only some are left unknown. Strong Kleene would need an
+  observation time made of several spans.
 - Openness of a derived timeline is decided operation by operation, so two
   formulas with the same spans and observation time may differ in it, and
   `conjunctive_normal_form` may change it.

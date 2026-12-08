@@ -35,7 +35,10 @@ assert!(!readings.is_observed(9));
 ```
 
 A set operation is observed where both operands are, and its spans are cut
-there: what one side alone saw is lost. A transform is observed where the whole
+there: what one side alone saw is lost. This is weak Kleene logic (Bochvar's):
+an operation is known only where both sides are, so `unknown ∨ true` is
+unknown, unlike SQL's `NULL`, where it is true. Distributivity and De Morgan's
+laws still hold. A transform is observed where the whole
 window each instant reads was. `complement` is the observed instants that are
 not active, `¬A`, over the same observation time.
 

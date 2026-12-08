@@ -149,7 +149,7 @@ use super::condition::Pattern;
 /// # Normal form
 ///
 /// [`conjunctive_normal_form`] rewrites a formula as an `And` of `Or`s of
-/// literals, a literal being a leaf, a `Shift` or their `Not`, which denotes
+/// literals, a literal being a leaf, a `Shift`, their `Not` or `⊤`, which denotes
 /// the same spans and observation time; whether it is open may differ, since openness
 /// is decided operation by operation (see open spans above). It pushes every
 /// `Not` inward and distributes `Or` over `And`, which weak Kleene logic

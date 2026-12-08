@@ -189,8 +189,8 @@
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
   literals denoting the same spans and observation time, its openness aside,
   keeping `⊤` in a clause it would otherwise absorb, since `⊤ ∨ x` is observed
-  only where `x` is. `Events`
-  (`Matching`, `Changes`) are the formulas whose result is points.
+  only where `x` is. `Events` (`Matching`, `Changes`) are the formulas whose
+  result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes. `Events::changes(stream)` is the
   points of a stream of any value type with each repeat dropped, keeping the

@@ -1,7 +1,7 @@
 # CI for the project site. pages.yml builds the site only after a release, so
 # without this workflow a broken site/build.py, or a page that no longer
 # builds, would show up only then. This workflow builds the site from the pull
-# request's tree and lints site/; it never deploys.
+# request's tree, tests site/build.py and lints site/; it never deploys.
 #
 # NOTE: as for the library workflows, a filtered-out workflow reports no checks
 # at all, so do not mark these jobs as required directly.
@@ -17,8 +17,8 @@ on:
       - "chronoloom/guide/**"
       - "chronoloom/examples/home.rs"
       - "chronoloom/Cargo.toml"
-      # The `site` and `lint-site` targets, and the ruff settings and version
-      # that lint-site takes from chronoloompy.
+      # The `site`, `test-site` and `lint-site` targets, and the ruff settings
+      # and version that lint-site takes from chronoloompy.
       - "makefile"
       - "chronoloompy/pyproject.toml"
       - "chronoloompy/uv.lock"
@@ -37,6 +37,9 @@ jobs:
       - uses: astral-sh/setup-uv@v10
       # ruff over site/, with the settings of chronoloompy.
       - run: make lint-site
+      # The tests of site/build.py, such as which lines of the guide's Rust
+      # blocks the site hides.
+      - run: make test-site
       # The same build as pages.yml, which fails on a chapter the nav lists
       # but chronoloom/guide does not hold, or on a missing index.html.
       - run: make site

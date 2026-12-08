@@ -18,7 +18,8 @@ fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
 const ATTRIBUTE: &str = "up";
 
 /// Build a timeline of [`ATTRIBUTE`] from `(start, end)` pairs through
-/// `from_spans`.
+/// `from_spans`, observed always, so that the set algebra reads every instant
+/// outside the spans as inactive.
 fn from_spans(bounds: impl IntoIterator<Item = (i64, i64)>) -> TimeIntervalSequence {
     let sequence = TimeIntervalSequence::from_spans(
         ATTRIBUTE,
@@ -26,16 +27,18 @@ fn from_spans(bounds: impl IntoIterator<Item = (i64, i64)>) -> TimeIntervalSeque
             .into_iter()
             .map(|(start, end)| span(start, end))
             .collect(),
-    );
+    )
+    .with_observed(Extent::everything());
     assert_normalized(&sequence);
 
     sequence
 }
 
 /// Build a timeline of [`ATTRIBUTE`] by inserting `(start, end)` pairs one
-/// at a time, checking the invariant holds after every step.
+/// at a time into a timeline observed always, checking the invariant holds
+/// after every step.
 fn inserted(bounds: impl IntoIterator<Item = (i64, i64)>) -> TimeIntervalSequence {
-    let mut sequence = TimeIntervalSequence::new(ATTRIBUTE);
+    let mut sequence = TimeIntervalSequence::new(ATTRIBUTE).with_observed(Extent::everything());
     for (start, end) in bounds {
         sequence.insert(span(start, end)).unwrap();
         assert_normalized(&sequence);
@@ -507,7 +510,8 @@ fn collecting_round_trips_through_into_iter() {
     let spans: Vec<TimeIntervalEvent<()>> = uptime.clone().into_iter().collect();
     assert_eq!(spans.len(), 2);
 
-    let rebuilt = TimeIntervalSequence::from_spans(ATTRIBUTE, spans);
+    let rebuilt =
+        TimeIntervalSequence::from_spans(ATTRIBUTE, spans).with_observed(Extent::everything());
     assert_eq!(rebuilt, uptime);
 }
 
@@ -517,7 +521,10 @@ fn into_spans_round_trips_from_spans() {
     let spans = uptime.clone().into_spans();
 
     assert_eq!(spans.len(), 2);
-    assert_eq!(TimeIntervalSequence::from_spans(ATTRIBUTE, spans), uptime);
+    assert_eq!(
+        TimeIntervalSequence::from_spans(ATTRIBUTE, spans).with_observed(Extent::everything()),
+        uptime
+    );
 }
 
 #[test]
@@ -565,7 +572,7 @@ fn every_operation_means_what_it_says_on_varied_shapes() {
 #[test]
 fn every_operation_handles_an_empty_operand_on_either_side() {
     let a = from_spans([(0, 10), (20, 30)]);
-    let empty = TimeIntervalSequence::new("empty");
+    let empty = TimeIntervalSequence::new("empty").with_observed(Extent::everything());
 
     assert_all_operations(&a, &empty);
     assert_all_operations(&empty, &a);
@@ -655,7 +662,7 @@ fn operations_against_itself_collapse() {
 #[test]
 fn the_empty_sequence_is_the_identity_it_should_be() {
     let a = from_spans([(0, 10), (20, 30)]);
-    let empty = TimeIntervalSequence::new("empty");
+    let empty = TimeIntervalSequence::new("empty").with_observed(Extent::everything());
 
     assert_same_coverage(&a.union(&empty), &a);
     assert!(a.intersection(&empty).is_empty());
@@ -1057,9 +1064,7 @@ fn open_over_a_window(start: i64) -> TimeIntervalSequence {
     up
 }
 
-/// The last instant an open span can be known at: the extent of everything is
-/// no claim about the future, so an open span is never known up to the end of
-/// time.
+/// An instant just short of the end of time.
 const LAST: i64 = i64::MAX - 1;
 
 /// `timeline` opened at `start`, then observed up to [`LAST`]: known active
@@ -1090,7 +1095,7 @@ fn an_open_last_span_is_held_by_the_timeline_and_reaches_the_extent_end() {
 #[test]
 fn a_closed_span_to_the_end_of_time_is_not_open() {
     let to_the_end = from_spans([(10, i64::MAX)]);
-    let mut inserted = TimeIntervalSequence::new(ATTRIBUTE);
+    let mut inserted = TimeIntervalSequence::new(ATTRIBUTE).with_observed(Extent::everything());
     inserted.insert(span(10, i64::MAX)).unwrap();
 
     assert!(!to_the_end.is_open() && !inserted.is_open());
@@ -1104,26 +1109,28 @@ fn a_closed_span_to_the_end_of_time_is_not_open() {
 }
 
 #[test]
-fn a_start_on_the_default_extent_is_unknown_after_its_instant() {
-    // The extent of everything is no claim about the future: the start cuts
-    // it at its own instant.
-    let mut up = from_spans([(0, 5)]);
+fn a_start_grown_from_the_data_is_unknown_after_its_instant() {
+    // The extent grows from the data: the start adds its own instant only.
+    let mut up = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(0, 5)]);
     up.start_at(10).unwrap();
     assert!(up.is_open());
     assert_eq!(bounds(&up), [(0, 5), (10, 11)]);
-    assert_eq!(up.observed(), &window(i64::MIN, 11));
+    assert_eq!(up.observed(), &window(0, 11));
     assert_eq!(up.active_duration(), 6);
 
     // The complement, and `Not`, is unknown past it rather than inactive.
     let not_up = up.complement();
-    assert_eq!(bounds(&not_up), [(i64::MIN, 0), (5, 10)]);
+    assert_eq!(bounds(&not_up), [(5, 10)]);
     assert!(!not_up.is_observed(11) && !not_up.contains(50));
 
     // An end grows the extent to it, and no further.
     up.end_at(30).unwrap();
     assert_eq!(bounds(&up), [(0, 5), (10, 30)]);
-    assert_eq!(up.observed(), &window(i64::MIN, 30));
-    assert!(up.covers_same(&from_spans([(0, 5), (10, 30)]).with_observed(window(i64::MIN, 30))));
+    assert_eq!(up.observed(), &window(0, 30));
+    assert_eq!(
+        up,
+        TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(0, 5), span(10, 30)])
+    );
 }
 
 #[test]
@@ -1162,13 +1169,13 @@ fn a_start_then_an_end_equals_the_span_inserted_over_the_same_extent() {
         assert!(!fed.is_open());
     }
 
-    // Where the start left instants unknown, on the default extent, the end
-    // covers the same span and the extent stops at the end.
+    // On a new timeline, unobserved, the end covers the same span and the
+    // extent is the span.
     let mut fed = TimeIntervalSequence::new(ATTRIBUTE);
     fed.start_at(-5).unwrap();
     fed.end_at(5).unwrap();
     assert_eq!(bounds(&fed), [(-5, 5)]);
-    assert_eq!(fed.observed(), &window(i64::MIN, 5));
+    assert_eq!(fed.observed(), &window(-5, 5));
 }
 
 #[test]
@@ -1233,15 +1240,16 @@ fn the_active_duration_of_an_open_span_stops_at_the_extent_end() {
     let up = open_over_a_window(0);
     assert_eq!(up.active_duration(), 100);
 
-    // On the default extent, the instant of the start alone.
+    // On a new timeline, the instant of the start alone.
     let mut started = TimeIntervalSequence::new(ATTRIBUTE);
     started.start_at(0).unwrap();
     assert_eq!(started.active_duration(), 1);
 
-    // Given the extent of everything back, still known at the start only.
+    // Observed always, the open span reaches the end of time.
     let everything = started.with_observed(Extent::everything());
-    assert_eq!(everything.active_duration(), 1);
-    assert_eq!(everything.observed(), &window(i64::MIN, 1));
+    assert_eq!(everything.active_duration(), i64::MAX as u64);
+    assert_eq!(bounds(&everything), [(0, i64::MAX)]);
+    assert!(everything.is_open());
 
     let mut everywhere = open_everywhere(TimeIntervalSequence::new(ATTRIBUTE), 0);
     assert_eq!(everywhere.active_duration(), LAST as u64);
@@ -1271,7 +1279,7 @@ fn a_span_starting_inside_the_open_span_is_refused() {
 
 #[test]
 fn a_span_starting_before_the_open_span_merges_into_it() {
-    let mut up = inserted([(0, 2)]);
+    let mut up = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(0, 2)]);
     up.start_at(10).unwrap();
 
     // Ending at the open instant: touching the open span, it merges into it.
@@ -1285,7 +1293,10 @@ fn a_span_starting_before_the_open_span_merges_into_it() {
     assert_normalized(&up);
 
     up.end_at(30).unwrap();
-    assert_eq!(up, inserted([(0, 30)]).with_observed(window(i64::MIN, 30)));
+    assert_eq!(
+        up,
+        TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(0, 30)])
+    );
 }
 
 #[test]
@@ -1331,7 +1342,7 @@ fn slicing_keeps_an_open_span_open_and_cut_at_the_range() {
 #[test]
 fn set_operations_are_open_where_an_open_operand_keeps_them_ongoing() {
     let open_up = open_everywhere(TimeIntervalSequence::new(ATTRIBUTE), 10);
-    // On the default extent, known inactive from 40 to the end of time.
+    // Observed always, known inactive from 40 to the end of time.
     let closed = from_spans([(0, 20), (30, 40)]);
 
     // Open, keeping what `[0, 20)` covers after 10 when it ends.
@@ -1456,7 +1467,7 @@ fn closing_a_derived_open_union_keeps_what_the_other_operand_covers() {
 
     // What an operand recorded across the instant it was opened.
     let mut d = open_over_a_hundred().union(&from_spans([(10, 40)]));
-    let empty = TimeIntervalSequence::new(ATTRIBUTE);
+    let empty = TimeIntervalSequence::new(ATTRIBUTE).with_observed(Extent::everything());
     let mut union = d.union(&empty);
     union.end_at(25).unwrap();
     d.end_at(25).unwrap();
@@ -1688,7 +1699,7 @@ fn an_end_not_after_the_start_of_the_open_span_is_refused() {
 fn an_end_before_the_instant_a_span_was_re_opened_is_refused() {
     // Re-opened at the end of the last span: one span to read, but `[10, 20)`
     // was recorded before it was re-opened.
-    let mut up = from_spans([(10, 20)]);
+    let mut up = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(10, 20)]);
     up.start_at(20).unwrap();
     assert_eq!(up.open_start(), Some(10));
     let before = up.clone();
@@ -1699,11 +1710,12 @@ fn an_end_before_the_instant_a_span_was_re_opened_is_refused() {
     up.end_at(25).unwrap();
     assert_eq!(
         up,
-        from_spans([(10, 25)]).with_observed(window(i64::MIN, 25))
+        TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(10, 25)])
     );
 
     // The same with the span inserted rather than built.
-    let mut up = inserted([(0, 10)]);
+    let mut up = TimeIntervalSequence::new(ATTRIBUTE);
+    up.insert(span(0, 10)).unwrap();
     up.start_at(10).unwrap();
     let before = up.clone();
     assert_eq!(up.end_at(5), Err(IntervalError::NoOpenSpan { end: 5 }));
@@ -1812,7 +1824,10 @@ fn an_end_at_the_last_instant_closes_the_span() {
 
     up.end_at(i64::MAX).unwrap();
     assert!(!up.is_open());
-    assert_eq!(up, from_spans([(10, i64::MAX)]));
+    assert_eq!(
+        up,
+        TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(10, i64::MAX)])
+    );
     assert_eq!(
         up.end_at(i64::MAX),
         Err(IntervalError::NoOpenSpan { end: i64::MAX })
@@ -1920,7 +1935,10 @@ fn set_operations_on_open_timelines_follow_the_same_unit_rule() -> Result<(), In
 
 #[test]
 fn every_other_operation_keeps_the_unit() -> Result<(), IntervalError> {
-    let mut timeline = in_unit(&[(0, 10), (20, 30)], Some(Unit::Milliseconds));
+    // Grown from its data, so that the open span is not stored to the end of
+    // time, where the transform would overflow.
+    let mut timeline = TimeIntervalSequence::from_spans(ATTRIBUTE, vec![span(0, 10), span(20, 30)]);
+    timeline.set_unit(Some(Unit::Milliseconds));
     timeline.start_at(40)?;
     let unit = Some(Unit::Milliseconds);
 

@@ -33,12 +33,13 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{Extent, TimeIntervalSequence};
     ///
     /// let alerts = TimeIntervalSequence::from_spans("alerts", vec![
     ///     TimeIntervalEvent::span(0, 10)?,
     ///     TimeIntervalEvent::span(14, 20)?,
-    /// ]);
+    /// ])
+    /// .with_observed(Extent::everything());
     ///
     /// // Two ticks of slack on each side closes the four-tick gap exactly.
     /// let within_two = alerts.transform(-2, 2)?;

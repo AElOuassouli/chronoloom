@@ -7,12 +7,14 @@ here"; narrowing it asks "was this active for a solid stretch". Spans that meet
 after widening are merged, and spans narrowed away to nothing disappear.
 
 ```rust
-use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
 
+// Observed always, so that the instants around the spans are known inactive.
 let alerts = TimeIntervalSequence::from_spans("alerts", vec![
     TimeIntervalEvent::span(0, 10).unwrap(),
     TimeIntervalEvent::span(14, 20).unwrap(),
-]);
+])
+.with_observed(Extent::everything());
 
 // Two ticks of slack on each side close the four-tick gap exactly.
 let within_two = alerts.transform(-2, 2).unwrap();

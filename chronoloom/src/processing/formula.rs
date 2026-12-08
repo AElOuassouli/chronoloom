@@ -44,8 +44,8 @@ use super::condition::Pattern;
 /// empty `And` is active everywhere while an empty `Or` is active nowhere, both
 /// observed everywhere. One difference: a `Shift` never fails. A bound at
 /// either end of the timestamp range stands for "without end" and stays put,
-/// as an extent's does, and any other bound saturates. A span on the default
-/// extent may reach the end of time, so a formula shifting it must not
+/// as an extent's does, and any other bound saturates. A span observed always
+/// (`Extent::everything()`) may reach the end of time, so a formula shifting it must not
 /// overflow, and its result is closed, an open span included. The leaves are
 /// defined here.
 ///
@@ -63,13 +63,13 @@ use super::condition::Pattern;
 ///   would be empty, closed at its own start, lasts the one tick `[s, s + 1)`.
 ///   A span that no end closes is open, "ongoing", and read as a start on a
 ///   timeline is (see [open spans][open]): known active up to the extent's
-///   end, and unknown after it. Over the extent of everything, the default,
-///   it is known at its start only. So [`State`](Self::State) over a timeline
-///   fed by starts and ends on the default extent, then given a bounded
-///   extent with [`with_observed`](TimeIntervalSequence::with_observed), is
-///   `Between` over the points that fed it, observed over the same extent.
-///   On the default extent a timeline is unknown after its last start or end,
-///   while `Between` reads the points as observed everywhere.
+///   end, and unknown after it. So [`State`](Self::State) over a timeline
+///   fed by starts and ends, then given a bounded extent with
+///   [`with_observed`](TimeIntervalSequence::with_observed), is `Between`
+///   over the points that fed it, observed over the same extent. Left to grow
+///   from their data, the two extents differ: a timeline ends its extent at
+///   its last end, or one tick after its last start, and the points one tick
+///   after the last of them.
 /// - **`While`** holds the last sample: at `t` it is active when the last
 ///   point of the stream at or before `t`, within its extent, matches, and
 ///   where several points share an instant the last recorded one is the

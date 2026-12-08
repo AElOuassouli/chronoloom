@@ -3,10 +3,30 @@
 A timeline with no span after `t` reads as "inactive after `t`", whether the
 data stopped, the sensor was offline, or it has not arrived yet. Every sequence
 therefore carries an `Extent`, the instants it was observed over: one span
-`[start, end)`, or no instant at all, which starts as everything. Inside it, no
-span means inactive; outside it, nothing is known.
+`[start, end)`, or no instant at all. Inside it, no span means inactive;
+outside it, nothing is known.
 `contains` keeps asking whether an instant is active, and `is_observed` tells
 inactive from unknown.
+
+A new sequence is observed over no instant, and its extent grows from its
+data: recording an event widens it to the smallest span holding the extent and
+the event. A point at `t` adds `[t, t + 1)`, a span adds itself, and a start
+adds its own instant; a point at `i64::MAX` is kept, and adds nothing.
+`Extent::everything()` says "observed always", given with `with_observed`.
+
+```rust
+use chronoloom::{Extent, TimePointEvent, TimePointSequence};
+
+let mut readings = TimePointSequence::new("readings");
+assert_eq!(readings.observed(), &Extent::nothing());
+
+readings.insert(TimePointEvent::new(2, 1.5));
+readings.insert(TimePointEvent::new(7, 1.8));
+assert_eq!(readings.observed().as_slice()[0].bounds(), (2, 8));
+// No reading at 5, and known so; nothing is known at 9.
+assert!(readings.get(5).is_empty() && readings.is_observed(5));
+assert!(!readings.is_observed(9));
+```
 
 A set operation is observed where both operands are, and its spans are cut
 there: what one side alone saw is lost. A transform is observed where the whole
@@ -69,14 +89,16 @@ stretch of time. Each piece answers one question.
 use chronoloom::{Extent, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
+// Both streams were recording over [0, 100).
+let recording = Extent::from_spans(vec![TimeIntervalEvent::span(0, 100).unwrap()]);
 let mut room = StreamSystem::batch();
 room.insert_stream(TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(40, "motion_end".to_owned()),
-])).unwrap();
+]).with_observed(recording.clone())).unwrap();
 room.insert_stream(TimeIntervalSequence::from_spans("presence", vec![
     TimeIntervalEvent::span(10, 40).unwrap(),
-])).unwrap();
+]).with_observed(recording)).unwrap();
 
 // The recording stopped at 50: nothing is known after it.
 room.observe(&Extent::from_spans(vec![TimeIntervalEvent::span(i64::MIN, 50).unwrap()]))

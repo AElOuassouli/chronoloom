@@ -2,7 +2,6 @@
 //! and the covered total before it returns.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
-use crate::sequences::extent::Extent;
 
 use super::normalization::{span_ticks, OVERFLOW, UNDERFLOW};
 use super::operations::{intersection_spans, union_spans};
@@ -40,7 +39,8 @@ impl TimeIntervalSequence {
     ///   and the start is then before its end, as [`start_at`] refuses it.
     ///
     /// A span ending at or before that instant is accepted; one touching or
-    /// overlapping the open span merges into it, and the extent it grows
+    /// overlapping the open span merges into it. It cannot grow the extent
+    /// past the open instant, so only a wider extent (`with_observed`)
     /// extends the open span.
     ///
     /// ```
@@ -136,10 +136,9 @@ impl TimeIntervalSequence {
     ///
     /// The instant `at` is observed, so the [`observed`] extent grows to hold
     /// it: the open span covers the extent from `at` on, and is unknown after
-    /// it (see [the type documentation][open]). The extent of everything, the
-    /// default, is cut at `at`: a start alone says nothing of the instants
-    /// after it. A start at the end of the last span re-opens that
-    /// span, since the two would touch: reading the timeline sees one span,
+    /// it (see [the type documentation][open]). Widening the extent extends
+    /// the open span to the new end. A start at the end of the last span
+    /// re-opens that span, since the two would touch: reading the timeline sees one span,
     /// and [`open_start`] is that span's start, but the span was re-opened at
     /// `at`, and [`end_at`] refuses an end at or before it. Ending it later with
     /// [`end_at`] covers what inserting the whole span covers.
@@ -162,9 +161,9 @@ impl TimeIntervalSequence {
     /// up.start_at(10)?;
     /// assert_eq!(up.start_at(12), Err(IntervalError::AfterOpenSpan { open: 10, start: 12 }));
     ///
-    /// // On the default extent, known at the start only: unknown after it.
+    /// // Observed at the start only: unknown after it.
     /// assert_eq!(up.active_duration(), 1);
-    /// assert!(up.is_observed(10) && !up.is_observed(11));
+    /// assert!(up.contains(10) && up.is_observed(10) && !up.is_observed(11));
     ///
     /// up.end_at(20)?;
     /// assert_eq!(up.last().map(TimeIntervalEvent::bounds), Some((10, 20)));
@@ -197,11 +196,9 @@ impl TimeIntervalSequence {
         }
 
         // The start is evidence that its instant was observed, and of nothing
-        // after it. No span reaches past `at`, so cutting the extent after it
-        // cuts no span.
+        // after it.
         self.observed.grow(&[TimeIntervalEvent::raw(at, at + 1)]);
         self.open = Some(OpenSpan::at(at));
-        self.cut_everything_after_open();
         self.settle_open_span();
         Ok(())
     }
@@ -274,8 +271,7 @@ impl TimeIntervalSequence {
 
     /// Open the timeline's last span at `start`, read back from a saved
     /// timeline: unchecked, and extended over the extent past `start`,
-    /// absorbing the spans there, the extent of everything cut after it as
-    /// after a start. The closed span holding `start`, even one starting
+    /// absorbing the spans there. The closed span holding `start`, even one starting
     /// there, is what was recorded across it.
     #[cfg(feature = "serde")]
     pub(crate) fn reopen(&mut self, start: Timestamp) {
@@ -284,7 +280,6 @@ impl TimeIntervalSequence {
             open.recorded_until = holding.end();
         }
         self.open = Some(open);
-        self.cut_everything_after_open();
         self.clip();
         self.settle_open_span();
     }
@@ -328,18 +323,6 @@ impl TimeIntervalSequence {
             .map(|observed| observed.end());
         open.recorded_until = observed_end.map_or(open.since, |end| open.recorded_until.min(end));
         self.follow_open_start();
-    }
-
-    /// Cut the extent of everything after the instant the open span was
-    /// opened: it is no claim about the future. Only the extent is cut; the
-    /// caller cuts the spans to it.
-    pub(super) fn cut_everything_after_open(&mut self) {
-        let Some(since) = self.open.map(|open| open.since) else {
-            return;
-        };
-        if self.observed == Extent::everything() {
-            self.observed = Extent::between(Timestamp::MIN, since.saturating_add(1));
-        }
     }
 
     /// Restore the open span's invariant after the spans or the extent changed:

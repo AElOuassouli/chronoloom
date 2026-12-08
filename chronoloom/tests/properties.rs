@@ -20,11 +20,74 @@ use common::{
 /// Most spans an operand is built from.
 const SPAN_COUNT: u64 = 12;
 
-/// A random timeline and the oracle of the instants it covers.
+/// A random timeline, observed always, and the oracle of the instants it
+/// covers.
 fn timeline(random: &mut Random, label: &str) -> (TimeIntervalSequence, InstantSet) {
     let drawn = spans(random, SPAN_COUNT);
     let oracle = InstantSet::from_spans(&drawn);
-    (TimeIntervalSequence::from_spans(label, drawn), oracle)
+    (
+        TimeIntervalSequence::from_spans(label, drawn).with_observed(Extent::everything()),
+        oracle,
+    )
+}
+
+/// The extent recorded data grows: the instants from the first to the last
+/// one, or none.
+fn hull_of(instants: &InstantSet) -> Vec<(i64, i64)> {
+    instants.hull(instants).to_spans()
+}
+
+#[test]
+fn recorded_points_grow_the_extent_to_their_hull() {
+    for_each_seed(property_cases(), |random, _| {
+        let mut events = point_events(random, 8);
+        if random.chance(1, 4) {
+            events.push(TimePointEvent::new(i64::MAX, 99));
+        }
+        let mut recorded = TimePointSequence::new("p");
+        let mut oracle = InstantSet::default();
+        for event in &events {
+            recorded.insert(*event);
+            let at = event.timestamp();
+            // A point at `i64::MAX` adds nothing.
+            if at != i64::MAX {
+                oracle = oracle.union(&InstantSet::from_spans(&[span(at, at + 1)]));
+            }
+            let extent: Vec<(i64, i64)> = recorded
+                .observed()
+                .as_slice()
+                .iter()
+                .map(|s| s.bounds())
+                .collect();
+            assert_eq!(extent, hull_of(&oracle), "{events:?}");
+        }
+        assert_eq!(recorded.len(), events.len());
+        let built = TimePointSequence::from_events("p", events.clone());
+        assert_eq!(built.observed(), recorded.observed(), "{events:?}");
+    });
+}
+
+#[test]
+fn recorded_spans_grow_the_extent_to_their_hull() {
+    for_each_seed(property_cases(), |random, _| {
+        let drawn = spans(random, SPAN_COUNT);
+        let mut recorded = TimeIntervalSequence::new("a");
+        let mut oracle = InstantSet::default();
+        for piece in &drawn {
+            recorded.insert(*piece).unwrap();
+            oracle = oracle.union(&InstantSet::from_spans(&[*piece]));
+            let extent: Vec<(i64, i64)> = recorded
+                .observed()
+                .as_slice()
+                .iter()
+                .map(|s| s.bounds())
+                .collect();
+            assert_eq!(extent, hull_of(&oracle), "{drawn:?}");
+        }
+        let built = TimeIntervalSequence::from_spans("a", drawn.clone());
+        assert_eq!(built.observed(), recorded.observed(), "{drawn:?}");
+        assert_eq!(built, recorded);
+    });
 }
 
 #[test]
@@ -760,18 +823,6 @@ fn the_conjunctive_normal_form_denotes_the_same_spans_and_extent() {
     });
 }
 
-/// What a timeline observed over `observed` knows after a start at `start`:
-/// the default extent, `everything`, is cut at the start, and any other grows
-/// to hold the start, which is evidence of its own instant.
-fn observed_after_a_start(observed: &InstantSet, everything: bool, start: i64) -> InstantSet {
-    let started = InstantSet::from_spans(&[span(start, start + 1)]);
-    if everything {
-        InstantSet::from_spans(&[span(CHECK_START, start + 1)])
-    } else {
-        observed.hull(&started)
-    }
-}
-
 #[test]
 fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_extent() {
     for_each_seed(property_cases(), |random, _| {
@@ -784,12 +835,11 @@ fn starts_and_ends_match_the_spans_inserted_and_an_open_span_is_known_up_to_the_
         // the span it closes, inserted whole.
         let mut fed = TimeIntervalSequence::new("a").with_observed(extent.clone());
         let mut observed = observed_instants(&extent);
-        let mut everything = extent == Extent::everything();
         let mut closed = Vec::new();
         for (index, &(start, end)) in pieces.iter().enumerate() {
             fed.start_at(start).unwrap();
-            observed = observed_after_a_start(&observed, everything, start);
-            everything = false;
+            // A start is evidence of its own instant.
+            observed = observed.hull(&InstantSet::from_spans(&[span(start, start + 1)]));
             if leave_open && index + 1 == pieces.len() {
                 break;
             }
@@ -1156,15 +1206,16 @@ fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
 // `Window` at `i64::MIN` or at `i64::MAX`, check results in offsets against
 // the instant-set oracle, and place the expected bounds in the range.
 
-/// A random timeline inside `window`, and the oracle of its instants in
-/// offsets.
+/// A random timeline inside `window`, observed always, and the oracle of its
+/// instants in offsets.
 fn timeline_at(
     random: &mut Random,
     window: Window,
     label: &str,
 ) -> (TimeIntervalSequence, Vec<TimeIntervalEvent<()>>) {
     let offsets = window.offset_spans(random, SPAN_COUNT);
-    let timeline = TimeIntervalSequence::from_spans(label, window.placed(&offsets));
+    let timeline = TimeIntervalSequence::from_spans(label, window.placed(&offsets))
+        .with_observed(Extent::everything());
     (timeline, offsets)
 }
 

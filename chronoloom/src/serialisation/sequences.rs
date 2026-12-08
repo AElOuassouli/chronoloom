@@ -19,8 +19,9 @@ pub(super) struct PointsBody<T> {
     /// Missing when the sequence has no unit.
     #[serde(default)]
     unit: Option<Unit>,
+    /// Missing when the extent grows from the data, as in code.
     #[serde(default)]
-    observed: Extent,
+    observed: Option<Extent>,
     events: Vec<TimePointEvent<T>>,
 }
 
@@ -123,9 +124,19 @@ impl<T> PointsBody<T> {
     pub(super) fn build(self) -> Result<TimePointSequence<T>, String> {
         let mut events = self.events;
         events.sort_by_key(TimePointEvent::timestamp);
+        let observed = self.observed.unwrap_or_else(|| {
+            Extent::from_spans(
+                events
+                    .iter()
+                    .map(TimePointEvent::timestamp)
+                    .filter(|&at| at != Timestamp::MAX)
+                    .map(|at| TimeIntervalEvent::raw(at, at + 1))
+                    .collect(),
+            )
+        });
         if let Some(event) = events.iter().find(|event| {
             let at = event.timestamp();
-            at != Timestamp::MAX && !self.observed.contains(at)
+            at != Timestamp::MAX && !observed.contains(at)
         }) {
             return Err(format!(
                 "the event at {} lies outside the extent the sequence was observed over",
@@ -133,7 +144,7 @@ impl<T> PointsBody<T> {
             ));
         }
 
-        let mut sequence = TimePointSequence::from_parts(self.label, events, self.observed);
+        let mut sequence = TimePointSequence::from_parts(self.label, events, observed);
         sequence.set_unit(self.unit);
         Ok(sequence)
     }
@@ -146,8 +157,9 @@ pub(super) struct IntervalsBody {
     /// Missing when the sequence has no unit.
     #[serde(default)]
     unit: Option<Unit>,
+    /// Missing when the extent grows from the data, as in code.
     #[serde(default)]
-    observed: Extent,
+    observed: Option<Extent>,
     /// `[start, end]` pairs, the end `null` for the open span.
     spans: Vec<(Timestamp, Option<Timestamp>)>,
 }
@@ -223,9 +235,23 @@ impl IntervalsBody {
         }
 
         let spans = normalize(closed);
+        let observed = self.observed.unwrap_or_else(|| {
+            let mut grown = Extent::from_spans(spans.clone());
+            if let Some(start) = open_start {
+                grown = Extent::from_spans(
+                    grown
+                        .as_slice()
+                        .iter()
+                        .copied()
+                        .chain([TimeIntervalEvent::raw(start, start + 1)])
+                        .collect(),
+                );
+            }
+            grown
+        });
         if let Some(span) = spans
             .iter()
-            .find(|span| !self.observed.covers(span.start(), span.end()))
+            .find(|span| !observed.covers(span.start(), span.end()))
         {
             return Err(format!(
                 "the span [{}, {}) lies outside the extent the sequence was observed over",
@@ -234,7 +260,7 @@ impl IntervalsBody {
             ));
         }
 
-        let mut timeline = TimeIntervalSequence::from_parts(self.label, spans, self.observed);
+        let mut timeline = TimeIntervalSequence::from_parts(self.label, spans, observed);
         timeline.set_unit(self.unit);
         if let Some(start) = open_start {
             timeline.reopen(start);

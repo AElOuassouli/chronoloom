@@ -1,6 +1,6 @@
 //! An always-ordered sequence of point events.
 
-use crate::primitives::TimePointEvent;
+use crate::primitives::{TimePointEvent, Timestamp};
 use crate::sequences::extent::Extent;
 use crate::sequences::Unit;
 
@@ -64,9 +64,11 @@ mod traits;
 ///
 /// A sequence also knows the instants it was observed over, its [`observed`]
 /// [`Extent`], so that "no event" can be told from "not observed" with
-/// [`is_observed`]. It starts as everything. Inserting an event outside it
-/// grows the extent to cover the event, and [`with_observed`] sets the extent
-/// and drops the events outside it. Equality includes the extent.
+/// [`is_observed`]. A new sequence is observed over no instant, and its extent
+/// grows from its events: inserting an event outside it grows the extent to
+/// the smallest span holding both, so the instants between them read as known
+/// to hold no event. [`with_observed`] sets the extent and drops the events
+/// outside it. Equality includes the extent.
 ///
 /// # Unit
 ///
@@ -106,7 +108,7 @@ impl<T> TimePointSequence<T> {
         Self {
             events: Vec::new(),
             label: label.into(),
-            observed: Extent::everything(),
+            observed: Extent::nothing(),
             unit: None,
         }
     }
@@ -116,7 +118,8 @@ impl<T> TimePointSequence<T> {
     /// The usual way to create one when the data exists up front rather than
     /// arriving over time. The events may be in any order; they are sorted
     /// once, in place, reusing the `Vec` you pass rather than building a second
-    /// one. Events sharing an instant keep the order they appear in.
+    /// one. Events sharing an instant keep the order they appear in. The
+    /// sequence is observed from its first event to its last one.
     ///
     /// Already-ordered input costs only a scan to confirm it — the sort
     /// recognises a sorted run and does no work — so there is no reason to
@@ -138,13 +141,26 @@ impl<T> TimePointSequence<T> {
     pub fn from_events(label: impl Into<String>, mut events: Vec<TimePointEvent<T>>) -> Self {
         // Stable, so events sharing an instant keep their given order.
         events.sort_by_key(TimePointEvent::timestamp);
-
-        Self {
+        let mut sequence = Self {
             events,
             label: label.into(),
-            observed: Extent::everything(),
+            observed: Extent::nothing(),
             unit: None,
+        };
+        // Sorted, so the first event and the last one below `i64::MAX`, which
+        // adds nothing, bound the extent.
+        let first = sequence.events.first().map(TimePointEvent::timestamp);
+        let last = sequence
+            .events
+            .iter()
+            .rev()
+            .map(TimePointEvent::timestamp)
+            .find(|&at| at < Timestamp::MAX);
+        if let (Some(first), Some(last)) = (first, last) {
+            sequence.observe_instant(first);
+            sequence.observe_instant(last);
         }
+        sequence
     }
 
     /// Wrap events already in time order, keeping `observed` as given.

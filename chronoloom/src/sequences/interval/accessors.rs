@@ -239,14 +239,11 @@ impl TimeIntervalSequence {
 
     /// This timeline observed over `extent` instead: the extent is set and the
     /// spans are cut to it. An open span stays open, and covers `extent` from
-    /// the instant it was opened on. An open span cannot be observed to the
-    /// end of time: the extent of everything, `[i64::MIN, i64::MAX)` however
-    /// it is built, is read as the default, no claim about the future, and cut
-    /// after the open instant.
+    /// the instant it was opened on, up to the end of time over
+    /// [`Extent::everything`].
     #[must_use]
     pub fn with_observed(mut self, extent: Extent) -> Self {
         self.observed = extent;
-        self.cut_everything_after_open();
         self.clip();
         self.settle_open_span();
         self
@@ -256,7 +253,6 @@ impl TimeIntervalSequence {
     /// An open span stays open.
     pub fn observe(&mut self, extent: &Extent) {
         self.observed.narrow(extent);
-        self.cut_everything_after_open();
         self.clip();
     }
 

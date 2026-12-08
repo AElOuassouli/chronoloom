@@ -57,8 +57,17 @@
   and any other end inserts the whole span as `insert`.
 - `Extent`, the instants a sequence was observed over: one half-open span or
   none. `Extent::from_spans` takes the one span holding every span given.
-  Every `TimeIntervalSequence` and `TimePointSequence` carries one, defaulting
-  to everything, so existing behaviour is unchanged. `observed()`,
+  Every `TimeIntervalSequence` and `TimePointSequence` carries one. A new
+  sequence is observed over no instant (`Extent::nothing()`, also
+  `Extent::default()`), and its extent grows from its data: `from_spans` and
+  `from_events` give the smallest span holding their data, a point at `t`
+  adds `[t, t + 1)` (a point at `i64::MAX` is kept and adds nothing), a span
+  adds itself and a start its own instant. So a sequence is unknown before
+  its first event and after its last one, where it read as inactive before,
+  and two sequences built apart are observed together only where their data
+  overlaps: `with_observed(Extent::everything())` says "observed always".
+  A sequence saved without its extent loads with the extent its data grows.
+  `observed()`,
   `is_observed(t)`, `with_observed(extent)` and `observe(&extent)` read, set and
   narrow it, clipping the data to it. Inserting an event outside the extent
   grows it to the span holding both, so the instants between are known
@@ -91,11 +100,13 @@
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
   open span is known only where it was observed: it covers the extent from
   its start on, so its stored part and `active_duration` stop at the end of
-  the extent. On the default extent, everything, a start cuts the extent at
-  its own instant, so the open span is known there only and `complement` is
-  unknown after it. Narrowing the extent (`observe`, `slice`, `with_observed`)
-  and loading a saved timeline keep the span open;
-  `with_observed(Extent::everything())` cuts it at the open instant.
+  the extent. A start adds its own instant to the extent, so on a new
+  timeline the open span is known there only and `complement` is unknown
+  after it; widening the extent's end with `with_observed` extends the open
+  span to the new end, and over
+  `Extent::everything()` it reaches the end of time. Narrowing the extent
+  (`observe`, `slice`, `with_observed`) and loading a saved timeline keep the
+  span open.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
   (`record_batch`) holding both the start and the span gives, so the result
@@ -117,8 +128,7 @@
   follow: `State` keeps the stream's open span, `And` and `Or` are the set
   operations, `Not`, `Shift`, `While` and `Occurs` are closed, and `Between`
   gives an open span for a start that no end follows, read as a start on a
-  timeline is: known up to the end of the extent, and known at its start only
-  over the default extent.
+  timeline is: known up to the end of the extent.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by label.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode

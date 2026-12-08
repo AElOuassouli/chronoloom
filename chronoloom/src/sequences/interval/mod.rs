@@ -64,9 +64,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// The open span is known only where the timeline was [`observed`]: it covers
 /// the extent from the instant it was opened on, and the instants after the
-/// extent's end are unknown. The extent of everything, the default, is no
-/// claim about the future: a start, or [`with_observed`] on an open timeline,
-/// cuts it at the open instant, so the open span is known there only. Its
+/// extent's end are unknown. A start grows the extent to its own instant
+/// only, so the open span is known there alone until the extent is widened
+/// with [`with_observed`], which extends the open span to the new end. Its
 /// stored part ends where the extent does; narrowing the extent with
 /// [`observe`] or [`slice`] cuts it, and it stays open. [`end_at`] closes it at
 /// the instant given, even one past the extent, which grows the extent to that
@@ -187,7 +187,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// A timeline also knows the instants it was observed over, its
 /// [`observed`] [`Extent`], so that "inactive" can be told from "not observed"
-/// with [`is_observed`]. It starts as everything, and the set operations,
+/// with [`is_observed`]. A new timeline is observed over no instant, and its
+/// extent grows from its data, to the smallest span holding every span and
+/// start recorded; the set operations,
 /// [`transform`] and [`complement`] carry it through: see [`Extent`] for what
 /// each result is observed over. Equality includes the extent;
 /// [`covers_same`] does not.
@@ -310,7 +312,7 @@ impl TimeIntervalSequence {
             spans: Vec::new(),
             active_duration: 0,
             label: label.into(),
-            observed: Extent::everything(),
+            observed: Extent::nothing(),
             open: None,
             unit: None,
         }
@@ -320,10 +322,20 @@ impl TimeIntervalSequence {
     ///
     /// The usual way to create one when the data exists up front. The spans may
     /// be in any order and may overlap freely; they are sorted once, in place,
-    /// then merged into canonical form in a single pass.
+    /// then merged into canonical form in a single pass. The timeline is
+    /// observed from the start of its first span to the end of its last one.
     #[must_use]
     pub fn from_spans(label: impl Into<String>, spans: Vec<TimeIntervalEvent<()>>) -> Self {
-        Self::from_parts(label.into(), normalize(spans), Extent::everything())
+        let spans = normalize(spans);
+        let observed = Extent::from_spans(
+            spans
+                .first()
+                .zip(spans.last())
+                .map(|(first, last)| TimeIntervalEvent::raw(first.start(), last.end()))
+                .into_iter()
+                .collect(),
+        );
+        Self::from_parts(label.into(), spans, observed)
     }
 
     /// Wrap spans that are already in canonical form, under a label, as a

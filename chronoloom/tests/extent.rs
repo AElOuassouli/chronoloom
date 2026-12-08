@@ -22,9 +22,13 @@ fn timeline(spans: &[(i64, i64)]) -> TimeIntervalSequence {
 }
 
 #[test]
-fn everything_is_the_default_and_excludes_only_the_last_instant() {
+fn nothing_is_the_default() {
+    assert_eq!(Extent::default(), Extent::nothing());
+}
+
+#[test]
+fn everything_excludes_only_the_last_instant() {
     let everything = Extent::everything();
-    assert_eq!(Extent::default(), everything);
     assert!(everything.contains(i64::MIN));
     assert!(everything.contains(0));
     assert!(everything.contains(i64::MAX - 1));
@@ -51,8 +55,115 @@ fn from_spans_takes_the_hull() {
 }
 
 #[test]
-fn a_new_timeline_is_observed_everywhere() {
-    let up = timeline(&[(0, 5)]);
+fn a_new_sequence_is_unobserved() {
+    let up = TimeIntervalSequence::new("up");
+    assert_eq!(up.observed(), &Extent::nothing());
+    assert!(!up.is_observed(0));
+
+    let readings = TimePointSequence::<u8>::new("r");
+    assert_eq!(readings.observed(), &Extent::nothing());
+    assert!(!readings.is_observed(0));
+
+    assert_eq!(timeline(&[]).observed(), &Extent::nothing());
+    assert_eq!(
+        TimePointSequence::<u8>::from_events("r", Vec::new()).observed(),
+        &Extent::nothing()
+    );
+}
+
+#[test]
+fn a_timeline_built_from_spans_is_observed_over_their_hull() {
+    let up = timeline(&[(20, 30), (0, 5)]);
+    assert_eq!(up.observed(), &window(0, 30));
+    // Between the spans, known inactive; outside them, unknown.
+    assert!(up.is_observed(10) && !up.contains(10));
+    assert!(!up.is_observed(30) && !up.is_observed(-1));
+    assert!(!up.is_observed(1_000_000));
+}
+
+#[test]
+fn points_at_two_and_seven_are_observed_over_two_to_eight() {
+    let built = TimePointSequence::from_events(
+        "r",
+        vec![TimePointEvent::new(7, 'b'), TimePointEvent::new(2, 'a')],
+    );
+    assert_eq!(built.observed(), &window(2, 8));
+
+    let mut inserted = TimePointSequence::new("r");
+    inserted.insert(TimePointEvent::new(2, 'a'));
+    inserted.insert(TimePointEvent::new(7, 'b'));
+    assert_eq!(inserted, built);
+    assert!(inserted.is_observed(5) && inserted.get(5).is_empty());
+    assert!(inserted.is_observed(7) && !inserted.is_observed(8));
+    assert!(!inserted.is_observed(1));
+}
+
+#[test]
+fn recording_outside_the_extent_grows_it_to_the_hull() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.insert(span(0, 5)).unwrap();
+    assert_eq!(up.observed(), &window(0, 5));
+    assert!(!up.is_observed(10));
+
+    up.insert(span(20, 30)).unwrap();
+    assert_eq!(up.observed(), &window(0, 30));
+    // The gap between the two reads inactive and observed.
+    assert!(up.is_observed(10) && !up.contains(10));
+
+    let mut readings = TimePointSequence::new("r");
+    readings.insert(TimePointEvent::new(10, 1_u8));
+    readings.insert(TimePointEvent::new(-10, 2));
+    assert_eq!(readings.observed(), &window(-10, 11));
+    assert!(readings.is_observed(0) && readings.get(0).is_empty());
+}
+
+#[test]
+fn an_open_start_alone_is_active_at_its_instant_and_unknown_after() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.start_at(10).unwrap();
+    assert!(up.is_open());
+    assert_eq!(up.observed(), &window(10, 11));
+    assert_eq!(bounds(&up), [(10, 11)]);
+    assert!(up.contains(10) && up.is_observed(10));
+    assert!(!up.contains(11) && !up.is_observed(11));
+    assert!(!up.is_observed(9));
+    assert_eq!(up.active_duration(), 1);
+}
+
+#[test]
+fn an_open_span_reaches_the_end_the_extent_grows_to() {
+    let mut up = TimeIntervalSequence::new("up");
+    up.start_at(10).unwrap();
+
+    // A span recorded before the start grows the extent's start only.
+    up.insert(span(0, 3)).unwrap();
+    assert_eq!(up.observed(), &window(0, 11));
+    assert_eq!(bounds(&up), [(0, 3), (10, 11)]);
+
+    // A later instant observed, as a system observing its streams to a
+    // later event does, extends the open span to the new end.
+    let up = up.with_observed(window(0, 40));
+    assert!(up.is_open());
+    assert_eq!(bounds(&up), [(0, 3), (10, 40)]);
+    assert_eq!(up.active_duration(), 33);
+    assert!(!up.is_observed(40));
+
+    // Observed always, the open span is stored to the end of time.
+    let always = up.clone().with_observed(Extent::everything());
+    assert!(always.is_open());
+    assert_eq!(bounds(&always), [(0, 3), (10, i64::MAX)]);
+
+    // An end closes it, and grows the extent to the closed span.
+    let mut up = up;
+    up.end_at(60).unwrap();
+    assert!(!up.is_open());
+    assert_eq!(bounds(&up), [(0, 3), (10, 60)]);
+    assert_eq!(up.observed(), &window(0, 60));
+}
+
+#[test]
+fn a_new_timeline_observed_always_is_observed_everywhere() {
+    let up = timeline(&[(0, 5)]).with_observed(Extent::everything());
     assert_eq!(up.observed(), &Extent::everything());
     assert!(up.is_observed(1_000_000));
 }
@@ -113,14 +224,47 @@ fn inserting_a_point_outside_the_extent_grows_it() {
 }
 
 #[test]
-fn default_extents_never_grow_or_change_equality() {
+fn a_point_at_the_last_instant_is_kept_and_adds_nothing() {
     let mut readings = TimePointSequence::<u8>::new("r");
+    readings.insert(TimePointEvent::new(i64::MAX, 1));
+    assert_eq!(readings.observed(), &Extent::nothing());
+    assert_eq!(readings.len(), 1);
+
+    readings.insert(TimePointEvent::new(5, 2));
+    assert_eq!(readings.observed(), &window(5, 6));
+    assert_eq!(readings.len(), 2);
+
+    let built = TimePointSequence::from_events(
+        "r",
+        vec![
+            TimePointEvent::new(i64::MAX, 1_u8),
+            TimePointEvent::new(5, 2),
+        ],
+    );
+    assert_eq!(built.observed(), &window(5, 6));
+    assert_eq!(built.len(), 2);
+
+    // The last point below `i64::MAX` bounds the extent.
+    let built = TimePointSequence::from_events(
+        "r",
+        vec![
+            TimePointEvent::new(2, 1_u8),
+            TimePointEvent::new(i64::MAX, 2),
+            TimePointEvent::new(7, 3),
+        ],
+    );
+    assert_eq!(built.observed(), &window(2, 8));
+}
+
+#[test]
+fn extents_of_everything_never_grow_or_change_equality() {
+    let mut readings = TimePointSequence::<u8>::new("r").with_observed(Extent::everything());
     readings.insert(TimePointEvent::new(i64::MAX, 1));
     readings.insert(TimePointEvent::new(i64::MIN, 2));
     assert_eq!(readings.observed(), &Extent::everything());
     assert_eq!(readings.len(), 2);
 
-    let mut up = timeline(&[]);
+    let mut up = timeline(&[]).with_observed(Extent::everything());
     up.insert(TimeIntervalEvent::span(i64::MIN, i64::MAX).unwrap())
         .unwrap();
     assert_eq!(up.observed(), &Extent::everything());
@@ -128,7 +272,7 @@ fn default_extents_never_grow_or_change_equality() {
 
 #[test]
 fn equality_includes_the_extent_but_covers_same_does_not() {
-    let whole = timeline(&[(0, 5)]);
+    let whole = timeline(&[(0, 5)]).with_observed(Extent::everything());
     let partial = timeline(&[(0, 5)]).with_observed(window(0, 10));
     assert_ne!(whole, partial);
     assert!(whole.covers_same(&partial));
@@ -145,7 +289,9 @@ fn complement_flips_within_the_extent() {
 
 #[test]
 fn complement_of_everything_stays_inside_the_range() {
-    let down = timeline(&[(0, 5)]).complement();
+    let down = timeline(&[(0, 5)])
+        .with_observed(Extent::everything())
+        .complement();
     assert_eq!(bounds(&down), [(i64::MIN, 0), (5, i64::MAX)]);
 }
 
@@ -233,7 +379,7 @@ fn a_narrowing_transform_is_observed_where_its_whole_window_is() {
 
 #[test]
 fn a_transform_keeps_the_extent_of_everything() {
-    let up = timeline(&[(0, 6)]);
+    let up = timeline(&[(0, 6)]).with_observed(Extent::everything());
     assert_eq!(
         up.transform(3, -2).unwrap().observed(),
         &Extent::everything()
@@ -247,15 +393,20 @@ fn a_transform_keeps_the_extent_of_everything() {
 #[test]
 fn a_system_observe_narrows_every_member() {
     let mut system = StreamSystem::batch();
-    system.insert_stream(timeline(&[(0, 50)])).unwrap();
     system
-        .insert_stream(TimePointSequence::from_events(
-            "r",
-            vec![
-                TimePointEvent::new(5, 1.0_f64),
-                TimePointEvent::new(30, 2.0),
-            ],
-        ))
+        .insert_stream(timeline(&[(0, 50)]).with_observed(Extent::everything()))
+        .unwrap();
+    system
+        .insert_stream(
+            TimePointSequence::from_events(
+                "r",
+                vec![
+                    TimePointEvent::new(5, 1.0_f64),
+                    TimePointEvent::new(30, 2.0),
+                ],
+            )
+            .with_observed(Extent::everything()),
+        )
         .unwrap();
 
     system.observe(&window(0, 20)).unwrap();

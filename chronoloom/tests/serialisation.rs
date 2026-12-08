@@ -254,9 +254,8 @@ fn an_open_span_is_written_with_a_null_end_and_round_trips() {
 
     let document = serde_json::to_value(&up).unwrap();
     assert_eq!(document["spans"], json!([[0, 10], [20, null]]));
-    // The start cut the default extent at its instant. The extent is not a
-    // timeline: its unbounded side stays a number.
-    assert_eq!(document["observed"], json!([[i64::MIN, 21]]));
+    // The extent grew from the span and the start's instant.
+    assert_eq!(document["observed"], json!([[0, 21]]));
 
     let loaded = round_trip(&up);
     assert_eq!(loaded, up);
@@ -402,9 +401,11 @@ fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     }))
     .unwrap();
     assert_eq!(open.open_start(), Some(8));
-    // Over the default extent, known at its start only, as after a start.
+    // Without an extent, it grows from the data: known at the start only, as
+    // after a start.
     assert_eq!(bounds(&open), [(0, 5), (8, 9)]);
     assert!(!open.is_observed(9));
+    assert_eq!(open.observed().as_slice()[0].bounds(), (0, 9));
 
     let closed: TimeIntervalSequence = load(&json!({
         "format": 3, "label": "up", "spans": [[0, 5], [8, i64::MAX]]
@@ -482,7 +483,8 @@ fn a_derived_open_span_storing_nothing_round_trips() {
 
 #[test]
 fn a_derived_tail_to_the_end_of_time_is_saved_as_a_number() {
-    let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)]);
+    let up = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
+        .with_observed(Extent::everything());
     let not_up = up.complement();
     assert_eq!(bounds(&not_up), [(i64::MIN, 0), (10, i64::MAX)]);
 
@@ -526,6 +528,20 @@ fn spans_and_extents_that_are_not_normalized_are_normalized() {
 }
 
 #[test]
+fn a_point_at_the_last_instant_loads_without_an_extent_and_adds_nothing() {
+    let points: TimePointSequence<i64> = load(&json!({
+        "format": 3,
+        "label": "readings",
+        "events": [{"timestamp": i64::MAX, "value": 1}]
+    }))
+    .unwrap();
+
+    assert_eq!(points.observed(), &Extent::nothing());
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].timestamp(), i64::MAX);
+}
+
+#[test]
 fn events_are_sorted_keeping_the_order_of_ties() {
     let points: TimePointSequence<i64> = load(&json!({
         "format": 3,
@@ -544,10 +560,9 @@ fn events_are_sorted_keeping_the_order_of_ties() {
         .map(|event| (event.timestamp(), *event.value()))
         .collect();
     assert_eq!(order, [(3, 1), (3, 3), (9, 0), (9, 2)]);
-    assert!(
-        points.observed().contains(0),
-        "an omitted extent is everything"
-    );
+    // An omitted extent grows from the data, as in code.
+    assert_eq!(points.observed().as_slice()[0].bounds(), (3, 10));
+    assert!(!points.observed().contains(0));
 }
 
 #[test]
@@ -1548,17 +1563,16 @@ fn a_system_document_is_its_mode_and_streams_and_round_trips() {
         .insert_stream(TimeIntervalSequence::from_spans("up", vec![span(0, 5)]))
         .unwrap();
 
-    let everything = json!([[i64::MIN, i64::MAX]]);
     let document = json!({
         "format": 3,
         "mode": "batch",
         "streams": [
             {
                 "type": "integer", "label": "count",
-                "observed": everything, "events": [{"timestamp": 3, "value": 7}]
+                "observed": [[3, 4]], "events": [{"timestamp": 3, "value": 7}]
             },
             {
-                "type": "intervals", "label": "up", "observed": everything, "spans": [[0, 5]]
+                "type": "intervals", "label": "up", "observed": [[0, 5]], "spans": [[0, 5]]
             }
         ]
     });

@@ -16,10 +16,14 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 /// and `at` keep answering only whether the instant is active.
 ///
 /// The extent is a single span, so every instant between two observed ones is
-/// observed too. It starts as [`Extent::everything`], so a sequence that never
-/// mentions its extent behaves as though nothing is unknown. The instant
-/// [`i64::MAX`] is outside it, since the span is half-open, and a point event
-/// stamped there is kept although no extent covers it.
+/// observed too. A new sequence is observed over no instant,
+/// [`Extent::nothing`], and its extent grows from its data: it is the smallest
+/// span holding every event recorded, so a sequence that never mentions its
+/// extent is unknown before its first event and after its last one.
+/// [`Extent::everything`] says "observed always", for a sequence given it with
+/// `with_observed`. The instant [`i64::MAX`] is outside every extent, since the
+/// span is half-open, and a point event stamped there is kept although no
+/// extent covers it.
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -42,10 +46,28 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 /// inserting an event outside it **grows** the extent to the smallest span
 /// holding both, because an event is evidence that its instant was observed:
 /// the instants between the old extent and the event become known inactive.
-/// The open span of a timeline is no exception: a start grows the extent to
-/// its own instant, and the open span is stored up to the extent's end,
-/// unknown after it, until an end closes it and grows the extent to the closed
-/// span.
+/// A point at `t` adds `[t, t + 1)`, and a point at `i64::MAX` adds nothing; a
+/// closed span adds itself. The open span of a timeline is no exception: a
+/// start at `at` adds `[at, at + 1)`, and the open span is stored up to the
+/// extent's end, unknown after it. Widening the extent's end extends the open
+/// span to the new end, until an end closes it and grows the extent to the
+/// closed span.
+///
+/// ```
+/// use chronoloom::primitives::TimePointEvent;
+/// use chronoloom::sequences::{Extent, TimePointSequence};
+///
+/// let mut readings = TimePointSequence::new("readings");
+/// assert_eq!(readings.observed(), &Extent::nothing());
+///
+/// readings.insert(TimePointEvent::new(2, 1.5));
+/// readings.insert(TimePointEvent::new(7, 1.8));
+/// assert_eq!(readings.observed().as_slice()[0].bounds(), (2, 8));
+///
+/// // Between the two points: no event, and known so.
+/// assert!(readings.get(5).is_empty() && readings.is_observed(5));
+/// assert!(!readings.is_observed(9));
+/// ```
 ///
 /// # Operations
 ///
@@ -75,7 +97,8 @@ pub struct Extent {
 }
 
 impl Extent {
-    /// Every instant, as `[i64::MIN, i64::MAX)`: nothing is unknown.
+    /// Every instant, as `[i64::MIN, i64::MAX)`: observed always, nothing
+    /// is unknown.
     #[must_use]
     pub const fn everything() -> Self {
         Self {
@@ -203,9 +226,9 @@ impl Extent {
 }
 
 impl Default for Extent {
-    /// Everything, as [`Extent::everything`].
+    /// No instant, as [`Extent::nothing`]: a new sequence is unobserved.
     fn default() -> Self {
-        Self::everything()
+        Self::nothing()
     }
 }
 

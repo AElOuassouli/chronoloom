@@ -83,13 +83,8 @@ impl Between {
         }
 
         // A span left open is known up to the extent's end, which holds its
-        // start. Over the extent of everything, the default, the instants
-        // after the start are unknown, as after `start_at`.
-        let mut observed = observed;
+        // start, as after `start_at`.
         if let Some(from) = opened {
-            if observed == Extent::everything() {
-                observed = Extent::between(Timestamp::MIN, from + 1);
-            }
             let end = observed.span().map_or(from + 1, |span| span.end());
             spans.push(TimeIntervalEvent::raw(from, end));
         }

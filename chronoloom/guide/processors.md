@@ -90,8 +90,8 @@ assert!(!room.intervals("hot").unwrap().is_observed(-1));
 
 A span runs from a start to the next end, and is known where the extent was
 observed. A start that no end follows gives an open span, read as a start on a
-timeline is: known active up to the end of the extent, and over the default
-extent known at the start only. `Occurs` is
+timeline is: known active up to the end of the extent, and on a new timeline
+at the start only, the extent growing from its data. `Occurs` is
 active for one tick at each matching point, and `Formula::hold(pattern, ticks)`
 is active for `ticks` ticks from each one, holds that overlap or touch merging
 (it is a `Shift` of `Occurs`, not a variant of its own, and `ticks` must be at
@@ -105,7 +105,7 @@ that denotes the same spans and extent (whether it is open may differ), and
 than a timeline.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
+use chronoloom::{Extent, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimePointEvent, TimePointSequence};
 
@@ -114,7 +114,7 @@ room.insert_stream(TimePointSequence::from_events("door", vec![
     TimePointEvent::new(10, "open".to_owned()),
     TimePointEvent::new(12, "open".to_owned()),
     TimePointEvent::new(30, "open".to_owned()),
-])).unwrap();
+]).with_observed(Extent::everything())).unwrap();
 
 // Recently opened: three ticks from each opening, merged where they overlap.
 let recent = Formula::hold(Pattern::new("door", Condition::Equals("open".to_owned())), 3);
@@ -133,18 +133,20 @@ their outputs inserted, in the order they depend on each other. A formula
 reading its own output is `ProcessError::Cycle`.
 
 ```rust
-use chronoloom::{Processor, StreamSystem};
+use chronoloom::{Extent, Processor, StreamSystem};
 use chronoloom::{Condition, Formula, Pattern};
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence};
 
+// Both streams were recording over [0, 100).
+let recording = Extent::from_spans(vec![TimeIntervalEvent::span(0, 100).unwrap()]);
 let mut room = StreamSystem::batch();
 room.insert_stream(TimePointSequence::from_events("motion", vec![
     TimePointEvent::new(10, "motion_start".to_owned()),
     TimePointEvent::new(25, "motion_end".to_owned()),
-])).unwrap();
+]).with_observed(recording.clone())).unwrap();
 room.insert_stream(TimeIntervalSequence::from_spans("door", vec![
     TimeIntervalEvent::span(40, 50).unwrap(),
-])).unwrap();
+]).with_observed(recording)).unwrap();
 
 let present = Processor::new("present", "present", Formula::between(
     Pattern::new("motion", Condition::Equals("motion_start".to_owned())),
@@ -187,11 +189,14 @@ let evaluate = |room: &StreamSystem| {
     closed.evaluate(room).unwrap().as_time_interval().unwrap().clone()
 };
 
+room.record_stream_event("door", Event::Interval { start: 0, end: Some(5) }).unwrap();
 room.record_stream_event("door", Event::Interval { start: 10, end: None }).unwrap();
-assert_eq!(evaluate(&room)[0].bounds(), (i64::MIN, 10));
+// Known closed between the two spans, and unknown after the start.
+assert_eq!(evaluate(&room)[0].bounds(), (5, 10));
+assert!(evaluate(&room).is_observed(10) && !evaluate(&room).is_observed(11));
 
 room.record_stream_event("door", Event::Interval { start: 10, end: Some(25) }).unwrap();
-// Fed by a start and an end alone, the door is known up to the end only:
+// Fed by starts and ends alone, the door is known up to the last end only:
 // nothing says what came after it.
 assert_eq!(evaluate(&room).len(), 1);
 assert!(!evaluate(&room).is_observed(25));

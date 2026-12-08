@@ -27,13 +27,15 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{Extent, TimeIntervalSequence};
     ///
-    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 5)?]);
+    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 5)?])
+    ///     .with_observed(Extent::everything());
     /// let extra = TimeIntervalSequence::from_spans("extra", vec![
     ///     TimeIntervalEvent::span(5, 9)?,
     ///     TimeIntervalEvent::span(20, 30)?,
-    /// ]);
+    /// ])
+    /// .with_observed(Extent::everything());
     ///
     /// let either = up.union(&extra);
     /// let bounds: Vec<(i64, i64)> = either.iter().map(TimeIntervalEvent::bounds).collect();
@@ -112,13 +114,15 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{Extent, TimeIntervalSequence};
     ///
-    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 100)?]);
+    /// let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 100)?])
+    ///     .with_observed(Extent::everything());
     /// let maintenance = TimeIntervalSequence::from_spans("maintenance", vec![
     ///     TimeIntervalEvent::span(10, 20)?,
     ///     TimeIntervalEvent::span(30, 40)?,
-    /// ]);
+    /// ])
+    /// .with_observed(Extent::everything());
     ///
     /// let serving = up.difference(&maintenance);
     /// let bounds: Vec<(i64, i64)> = serving.iter().map(TimeIntervalEvent::bounds).collect();
@@ -159,10 +163,12 @@ impl TimeIntervalSequence {
     ///
     /// ```
     /// use chronoloom::primitives::TimeIntervalEvent;
-    /// use chronoloom::sequences::TimeIntervalSequence;
+    /// use chronoloom::sequences::{Extent, TimeIntervalSequence};
     ///
-    /// let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]);
-    /// let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(5, 15)?]);
+    /// let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?])
+    ///     .with_observed(Extent::everything());
+    /// let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(5, 15)?])
+    ///     .with_observed(Extent::everything());
     ///
     /// let only_one = a.symmetric_difference(&b);
     /// let bounds: Vec<(i64, i64)> = only_one.iter().map(TimeIntervalEvent::bounds).collect();

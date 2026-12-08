@@ -138,8 +138,10 @@ fn typed_reads_refuse_the_wrong_type_shape_or_label() {
 
 #[test]
 fn a_derived_timeline_is_found_under_its_default_label() {
-    let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)]);
-    let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)]);
+    let a = TimeIntervalSequence::from_spans("A", vec![span(0, 10)])
+        .with_observed(Extent::everything());
+    let b = TimeIntervalSequence::from_spans("B", vec![span(20, 30)])
+        .with_observed(Extent::everything());
 
     let mut system = StreamSystem::batch();
     insert(&mut system, a.union(&b));

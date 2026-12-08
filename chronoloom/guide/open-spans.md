@@ -20,9 +20,25 @@ both are closed or both are open since the same instant.
 
 The open span is known only where the timeline was observed. It covers the
 extent from its start on, so its stored part stops at the end of the extent and
-`active_duration` counts it up to there. The default extent, everything, is no
-claim about the future: a start cuts it at its own instant, so the open span is
-known there only. Narrowing the extent (`observe`, `slice`) keeps the span open.
+`active_duration` counts it up to there. A start adds its own instant to the
+extent, and nothing after it: on a new timeline, the open span is known at its
+start only, and unknown after. Widening the extent's end, with
+`with_observed`, extends the open span to the new end. Narrowing the extent (`observe`, `slice`) keeps the span open.
+
+```rust
+use chronoloom::{Extent, TimeIntervalEvent, TimeIntervalSequence};
+
+let mut door = TimeIntervalSequence::new("door");
+door.start_at(10).unwrap();
+// Active at 10, unknown after it.
+assert!(door.contains(10) && door.is_observed(10));
+assert!(!door.is_observed(11));
+
+// Observed up to 60 after all: the open span reaches it.
+let door = door.with_observed(Extent::from_spans(vec![TimeIntervalEvent::span(0, 60).unwrap()]));
+assert!(door.is_open());
+assert_eq!(door[0].bounds(), (10, 60));
+```
 
 While the span is open, `insert` refuses a span ending after the instant it was
 opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before

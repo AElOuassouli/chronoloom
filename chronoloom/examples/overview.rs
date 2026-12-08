@@ -43,6 +43,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("door_open".to_owned(), door_open),
     ]))?;
 
+    // A sequence is observed from its first event to its last, unless told
+    // otherwise: the temperature from 0 to 10, and nothing is known at 11.
+    let temperature = room
+        .points::<f64>("temperature")
+        .ok_or("no temperature sequence")?;
+    assert!(temperature.is_observed(7) && !temperature.is_observed(11));
+
     let running = room.intervals("running").ok_or("no running timeline")?;
     let door_open = room.intervals("door_open").ok_or("no door_open timeline")?;
     assert_eq!(door_open.open_start(), Some(14));

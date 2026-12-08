@@ -51,7 +51,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":3,"label":"up","observed":[[-9223372036854775808,9223372036854775807]],"spans":[[0,10]]}"#
+//!     r#"{"format":3,"label":"up","observed":[[0,10]],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -131,8 +131,7 @@
 //!   pairs. An extent is one pair or none, and a list of several pairs loads
 //!   as the smallest span holding them all. The open last span of a timeline is written with the end `null`,
 //!   from the instant it was (re-)opened, and read back as open, as a start
-//!   reads it: covering the extent past that instant, and over the extent of
-//!   everything known at that instant only; the closed spans are cut there, and a closed
+//!   reads it: covering the extent past that instant; the closed spans are cut there, and a closed
 //!   span holding that instant is recorded across it, kept when the open span
 //!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
 //!   which is a closed span to the end of time. Names are lower case with
@@ -140,8 +139,9 @@
 //!   object when it does: `"any"`, `{"equals": 5}`.
 //! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
 //!   `"milliseconds"` (the key is left out when it has none, and a document
-//!   without it loads with none), its `observed` extent, and its `events` or
-//!   `spans`.
+//!   without it loads with none), its `observed` extent (a document without
+//!   it loads with the extent its data grows, as built in code), and its
+//!   `events` or `spans`.
 //! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), with its
 //!   `streams` in label order: `{ "format": 3, "mode", "streams" }`. A stream

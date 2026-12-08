@@ -85,8 +85,9 @@
 //! # What was observed
 //!
 //! Every sequence carries an [`Extent`], the instants it was observed over. An
-//! instant inside it with no span is inactive; outside it, nothing is known.
-//! Operations keep a result wherever it can be decided, and
+//! instant inside it with no span is inactive; outside it, nothing is known. A
+//! new sequence is observed over no instant, and its extent grows from its
+//! data, to the smallest span holding every event recorded. Operations keep a result wherever it can be decided, and
 //! [`TimeIntervalSequence::complement`] is the observed instants that are not
 //! active.
 //!

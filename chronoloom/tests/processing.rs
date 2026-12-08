@@ -229,7 +229,8 @@ fn between_spans_from_a_start_to_the_next_end() {
     let active = motion_between().evaluate_over(&system).unwrap();
 
     assert_eq!(bounds(&active), [(10, 25), (40, 50)]);
-    assert_eq!(active.observed(), &Extent::everything());
+    // Observed from the first point to the last, as the points are.
+    assert_eq!(active.observed(), &window(10, 51));
     assert_eq!(
         active.label(),
         "between(motion = \"start\", motion = \"end\")"
@@ -282,8 +283,8 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
         .insert_stream(numbers("signal", &[(1, 0), (4, 0), (6, 0)]))
         .unwrap();
 
-    // Opens at 1, closes at 4, opens at 6, and stays open, known at 6 only
-    // over the default extent.
+    // Opens at 1, closes at 4, opens at 6, and stays open, known at 6 only,
+    // the last instant observed.
     let active = both.evaluate_over(&system).unwrap();
     assert_eq!(bounds(&active), [(1, 4), (6, 7)]);
     assert_eq!(active.open_start(), Some(6));
@@ -293,11 +294,11 @@ fn one_point_matching_both_patterns_opens_while_inactive_and_closes_while_active
 fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
     let open = [(4, "start")];
 
-    // The default extent is no claim about the future: known at the start.
-    let default = system_with(words("motion", &open));
-    let active = motion_between().evaluate_over(&default).unwrap();
+    // Grown from the one point: known at the start only.
+    let grown = system_with(words("motion", &open));
+    let active = motion_between().evaluate_over(&grown).unwrap();
     assert_eq!(bounds(&active), [(4, 5)]);
-    assert_eq!(extent_bounds(active.observed()), [(i64::MIN, 5)]);
+    assert_eq!(extent_bounds(active.observed()), [(4, 5)]);
 
     let bounded = system_with(words("motion", &open).with_observed(window(0, 30)));
     let active = motion_between().evaluate_over(&bounded).unwrap();
@@ -308,8 +309,8 @@ fn an_open_span_stops_at_the_end_of_its_run_of_the_extent() {
 
 #[test]
 fn a_start_with_no_end_is_an_open_span() {
-    // Over the default extent, open and known at its start only, as a start
-    // on a timeline is.
+    // Grown from the one point, open and known at its start only, as a start
+    // on a new timeline is.
     let system = system_with(words("motion", &[(4, "start")]));
     let active = motion_between().evaluate_over(&system).unwrap();
     assert_eq!(bounds(&active), [(4, 5)]);
@@ -525,7 +526,9 @@ fn while_holds_the_last_sample() {
         .map(|(index, count)| (index as i64 * 10, *count))
         .collect();
     let mut system = StreamSystem::batch();
-    system.insert_stream(numbers("count", &events)).unwrap();
+    system
+        .insert_stream(numbers("count", &events).with_observed(Extent::everything()))
+        .unwrap();
     let crowded = Formula::while_matching(Pattern::new("count", Condition::Greater(5_i64)));
     let active = crowded.evaluate_over(&system).unwrap();
 
@@ -1177,10 +1180,10 @@ fn occurs_matches_its_definition_at_every_instant() {
 fn hold_is_active_for_a_duration_from_each_matching_point() {
     let mut system = StreamSystem::batch();
     system
-        .insert_stream(words(
-            "p",
-            &[(0, "a"), (2, "a"), (3, "b"), (10, "a"), (20, "a")],
-        ))
+        .insert_stream(
+            words("p", &[(0, "a"), (2, "a"), (3, "b"), (10, "a"), (20, "a")])
+                .with_observed(Extent::everything()),
+        )
         .unwrap();
     let pattern = word("p", "a");
 
@@ -1397,14 +1400,15 @@ fn while_within_refuses_a_timeout_that_is_not_positive() {
 }
 
 #[test]
-fn not_of_a_state_started_on_the_default_extent_is_unknown_after_the_start() {
+fn not_of_a_state_started_on_a_new_timeline_is_unknown_after_the_start() {
     let mut up = TimeIntervalSequence::new("up");
+    up.insert(span(0, 5)).unwrap();
     up.start_at(10).unwrap();
     let mut system = StreamSystem::batch();
     system.insert_stream(up).unwrap();
 
     let not_up = (!Formula::state("up")).evaluate_over(&system).unwrap();
-    assert_eq!(bounds(&not_up), [(i64::MIN, 10)]);
+    assert_eq!(bounds(&not_up), [(5, 10)]);
     assert!(not_up.is_observed(10) && !not_up.contains(10));
     for after in [11, 50, i64::MAX - 1] {
         assert!(!not_up.is_observed(after) && !not_up.contains(after));

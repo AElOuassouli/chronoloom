@@ -4,17 +4,17 @@
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chronoloom::{
-    Condition, Extent, Formula, IntervalError, Pattern, Processor, StreamSystem, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Condition, Event, Extent, Formula, IntervalError, Pattern, Processor, Sequence, StreamSystem,
+    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
 use common::{
     assert_knows, between_states, bounds, extent, for_each_seed, instants, observed_instants,
     point_events, property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge, Random,
-    Truth, CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
+    Truth, Window, CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
 };
 
 /// Most spans an operand is built from.
@@ -392,6 +392,132 @@ fn slicing_twice_is_slicing_once_to_the_overlap() {
             readings.slice(a.max(c)..b.min(d))
         );
     });
+}
+
+/// Instants a tied batch draws from: few, so most events share one.
+const TIED_INSTANTS: i64 = 6;
+
+/// Up to `count` point events on a few instants, in no particular order, each
+/// carrying its arrival order as its value.
+fn tied_point_events(random: &mut Random, count: u64) -> Vec<TimePointEvent<i64>> {
+    let drawn = random.below(count + 1);
+    let base = random.between(DOMAIN_START, DOMAIN_END - TIED_INSTANTS);
+    (0..drawn)
+        .map(|order| {
+            let at = base + random.between(0, TIED_INSTANTS);
+            TimePointEvent::new(at, order as i64)
+        })
+        .collect()
+}
+
+/// `events` cut into consecutive batches of random sizes, in arrival order.
+fn cut_into_batches<T: Clone>(random: &mut Random, events: &[T]) -> Vec<Vec<T>> {
+    let mut batches = Vec::new();
+    let mut rest = events;
+    while !rest.is_empty() {
+        let size = 1 + random.below(rest.len() as u64) as usize;
+        let (batch, after) = rest.split_at(size);
+        batches.push(batch.to_vec());
+        rest = after;
+    }
+    batches
+}
+
+/// Checks `sequence` against the tie-order oracle: at each instant, the
+/// events of `arrivals` at it in the order they arrived, and nothing else.
+fn assert_ties_keep_arrival_order(
+    sequence: &TimePointSequence<i64>,
+    arrivals: &[TimePointEvent<i64>],
+    route: &str,
+) {
+    let instants: BTreeSet<i64> = arrivals.iter().map(TimePointEvent::timestamp).collect();
+    for &instant in &instants {
+        let expected: Vec<i64> = arrivals
+            .iter()
+            .filter(|event| event.timestamp() == instant)
+            .map(|event| *event.value())
+            .collect();
+        let held: Vec<i64> = sequence
+            .get(instant)
+            .iter()
+            .map(|event| *event.value())
+            .collect();
+        assert_eq!(held, expected, "{route}: the events at {instant}");
+    }
+    assert_eq!(
+        sequence.len(),
+        arrivals.len(),
+        "{route}: no event lost or added"
+    );
+    assert_eq!(sequence.instant_count(), instants.len(), "{route}");
+    assert!(
+        sequence
+            .as_slice()
+            .is_sorted_by_key(TimePointEvent::timestamp),
+        "{route}: events in time order"
+    );
+}
+
+#[test]
+fn events_sharing_an_instant_keep_their_arrival_order_however_they_are_recorded() {
+    let mut tied = 0;
+    for_each_seed(property_cases(), |random, _| {
+        let arrivals = tied_point_events(random, 2 * SPAN_COUNT);
+        let batches = cut_into_batches(random, &arrivals);
+        let instants: BTreeSet<i64> = arrivals.iter().map(TimePointEvent::timestamp).collect();
+        if instants.len() < arrivals.len() {
+            tied += 1;
+        }
+
+        let built = TimePointSequence::from_events("r", arrivals.clone());
+        assert_ties_keep_arrival_order(&built, &arrivals, "from_events");
+
+        let mut inserted = TimePointSequence::new("r");
+        for event in arrivals.iter().cloned() {
+            inserted.insert(event);
+        }
+        assert_ties_keep_arrival_order(&inserted, &arrivals, "insert");
+
+        let mut extended = TimePointSequence::new("r");
+        for batch in &batches {
+            extended.extend(batch.iter().cloned());
+        }
+        assert_ties_keep_arrival_order(&extended, &arrivals, "extend");
+
+        let as_event = |event: &TimePointEvent<i64>| {
+            Event::Point(TimePointEvent::new(
+                event.timestamp(),
+                Value::from(*event.value()),
+            ))
+        };
+        let mut recorded = Sequence::from(TimePointSequence::<i64>::new("r"));
+        for batch in &batches {
+            recorded
+                .record_batch(batch.iter().map(as_event))
+                .expect("integer points are accepted");
+        }
+        let recorded = recorded.as_time_point::<i64>().expect("a point sequence");
+        assert_ties_keep_arrival_order(recorded, &arrivals, "Sequence::record_batch");
+
+        let mut system = StreamSystem::batch();
+        system
+            .insert_stream(TimePointSequence::<i64>::new("r"))
+            .unwrap();
+        for batch in &batches {
+            system
+                .record_batch(BTreeMap::from([(
+                    "r".to_owned(),
+                    batch.iter().map(as_event).collect(),
+                )]))
+                .expect("integer points are accepted");
+        }
+        let through_system = system.points::<i64>("r").expect("a point stream");
+        assert_ties_keep_arrival_order(through_system, &arrivals, "StreamSystem::record_batch");
+    });
+    assert!(
+        tied * 2 > property_cases(),
+        "most batches share instants: {tied} did"
+    );
 }
 
 /// A random system for formulas to read: two point members of small numbers
@@ -1041,5 +1167,208 @@ fn a_union_is_closed_where_an_end_would_cut_off_the_other_operand() {
             a_ended.end_at(end).unwrap();
             assert!(ended.covers_same(&a_ended.union(&c)), "ended at {end}");
         }
+    });
+}
+
+// The ends of the timestamp range. The oracles above know a bounded stretch
+// around the domain only, so these properties draw the domain inside a
+// `Window` at `i64::MIN` or at `i64::MAX`, check results in offsets against
+// the instant-set oracle, and place the expected bounds in the range.
+
+/// A random timeline inside `window`, and the oracle of its instants in
+/// offsets.
+fn timeline_at(
+    random: &mut Random,
+    window: Window,
+    label: &str,
+) -> (TimeIntervalSequence, Vec<TimeIntervalEvent<()>>) {
+    let offsets = window.offset_spans(random, SPAN_COUNT);
+    let timeline = TimeIntervalSequence::from_spans(label, window.placed(&offsets));
+    (timeline, offsets)
+}
+
+#[test]
+fn set_operations_at_the_ends_of_the_range_match_the_oracle_in_a_window() {
+    for_each_seed(property_cases(), |random, _| {
+        let window = Window::draw(random);
+        let (a, a_offsets) = timeline_at(random, window, "a");
+        let (b, b_offsets) = timeline_at(random, window, "b");
+        let (left, right) = (
+            InstantSet::from_spans(&a_offsets),
+            InstantSet::from_spans(&b_offsets),
+        );
+
+        assert_eq!(bounds(&a), window.bounds(&left.to_spans()), "{window:?}");
+        assert_eq!(a.active_duration(), left.len());
+        for offset in (DOMAIN_START - 4)..(DOMAIN_END + 4) {
+            if let Some(instant) = window.place(offset, 0) {
+                assert_eq!(a.contains(instant), left.contains(offset), "{instant}");
+            }
+        }
+        assert!(!a.contains(i64::MAX), "no span covers the instant i64::MAX");
+
+        let cases = [
+            (a.union(&b), left.union(&right)),
+            (a.intersection(&b), left.intersection(&right)),
+            (a.difference(&b), left.difference(&right)),
+            (
+                a.symmetric_difference(&b),
+                left.symmetric_difference(&right),
+            ),
+        ];
+        for (result, expected) in cases {
+            assert_eq!(
+                bounds(&result),
+                window.bounds(&expected.to_spans()),
+                "{window:?}"
+            );
+            assert_eq!(result.active_duration(), expected.len());
+        }
+    });
+}
+
+#[test]
+fn the_complement_over_everything_reaches_both_ends_of_the_range() {
+    for_each_seed(property_cases(), |random, _| {
+        let window = Window::draw(random);
+        let (timeline, offsets) = timeline_at(random, window, "a");
+        assert_eq!(timeline.observed(), &Extent::everything());
+
+        // One instant past the window on each side stands for the rest of the
+        // range, except on the side where the window already reaches it.
+        let (first, past) = match window {
+            Window::AtStart => (DOMAIN_START, DOMAIN_END + 1),
+            Window::AtEnd => (DOMAIN_START - 1, DOMAIN_END),
+        };
+        let whole = InstantSet::from_spans(&[span(first, past)]);
+        let expected: Vec<(i64, i64)> = whole
+            .difference(&InstantSet::from_spans(&offsets))
+            .to_spans()
+            .into_iter()
+            .map(|(start, end)| {
+                let start = if start == first {
+                    i64::MIN
+                } else {
+                    window.place(start, 0).expect("inside the window")
+                };
+                let end = if end == past {
+                    i64::MAX
+                } else {
+                    window.place(end, 0).expect("inside the window")
+                };
+                (start, end)
+            })
+            .collect();
+
+        let complement = timeline.complement();
+        assert_eq!(bounds(&complement), expected, "{window:?}");
+        assert_eq!(complement.observed(), &Extent::everything());
+        assert_eq!(
+            complement.active_duration() + timeline.active_duration(),
+            u64::MAX,
+            "together they cover every instant from i64::MIN to i64::MAX - 1"
+        );
+        assert_eq!(bounds(&complement.complement()), bounds(&timeline));
+    });
+}
+
+/// A shift that moves the window: near its limit of the range three times in
+/// four, so that it crosses the limit about as often as not, otherwise
+/// anywhere a shift can be drawn without the small part pushing it out of
+/// `i64`.
+fn window_shift(random: &mut Random) -> i64 {
+    if random.chance(3, 4) {
+        random.between(-2 * DOMAIN_END, 2 * DOMAIN_END)
+    } else {
+        random.between(i64::MIN + 16, i64::MAX - 16)
+    }
+}
+
+#[test]
+fn transform_overflows_exactly_when_a_shifted_bound_leaves_the_range() {
+    for_each_seed(property_cases(), |random, _| {
+        let window = Window::draw(random);
+        let (timeline, offsets) = timeline_at(random, window, "a");
+        let shift = window_shift(random);
+        let (small_alpha, small_beta) = (random.between(-8, 9), random.between(-8, 9));
+        let (alpha, beta) = (shift + small_alpha, shift + small_beta);
+
+        // Every stored bound is shifted, those of spans that narrow away
+        // included, starts by `alpha` and ends by `beta`, in time order: the
+        // first one to leave the range is the one reported.
+        let runs = InstantSet::from_spans(&offsets);
+        let overflow = runs.to_spans().into_iter().find_map(|(start, end)| {
+            let bound = |offset| window.place(offset, 0).expect("inside the window");
+            if window.place(start, alpha).is_none() {
+                Some(IntervalError::BoundOverflow {
+                    bound: bound(start),
+                    shift: alpha,
+                })
+            } else if window.place(end, beta).is_none() {
+                Some(IntervalError::BoundOverflow {
+                    bound: bound(end),
+                    shift: beta,
+                })
+            } else {
+                None
+            }
+        });
+
+        let context = format!("{window:?}, alpha {alpha}, beta {beta}");
+        match (timeline.transform(alpha, beta), overflow) {
+            (Err(error), Some(expected)) => assert_eq!(error, expected, "{context}"),
+            (Ok(transformed), None) => {
+                // Every bound stayed in the range, so the transform is the
+                // small one, translated by the common part of the shifts.
+                let expected: Vec<(i64, i64)> = runs
+                    .transform(small_alpha, small_beta)
+                    .to_spans()
+                    .into_iter()
+                    .map(|(start, end)| {
+                        let place = |offset| window.place(offset, shift).expect("in the range");
+                        (place(start), place(end))
+                    })
+                    .collect();
+                assert_eq!(bounds(&transformed), expected, "{context}");
+            }
+            (result, expected) => panic!("{context}: got {result:?}, expected {expected:?}"),
+        }
+    });
+}
+
+#[test]
+fn a_shift_in_a_formula_saturates_at_the_ends_of_the_range() {
+    for_each_seed(property_cases(), |random, _| {
+        let window = Window::draw(random);
+        let (timeline, offsets) = timeline_at(random, window, "a");
+        let shift = window_shift(random);
+        let (small_alpha, small_beta) = (random.between(-8, 9), random.between(-8, 9));
+        let (alpha, beta) = (shift + small_alpha, shift + small_beta);
+
+        let mut system = StreamSystem::batch();
+        system.insert_stream(timeline).unwrap();
+        let formula = Formula::state("a").shift(alpha, beta);
+        let shifted = Processor::new("shifted", "shifted", formula)
+            .evaluate(&system)
+            .expect("the formula reads the one member of the system")
+            .as_time_interval()
+            .expect("a formula derives a timeline")
+            .clone();
+
+        // A bound at a limit of the range means "without end", so it stays;
+        // the oracle computes the transform exactly and the range clamps it.
+        let expected = window.saturated(
+            &window
+                .without_end(&offsets)
+                .transform(small_alpha, small_beta)
+                .to_spans(),
+            shift,
+        );
+        assert_eq!(
+            bounds(&shifted),
+            expected,
+            "{window:?}, alpha {alpha}, beta {beta}"
+        );
+        assert_eq!(shifted.observed(), &Extent::everything());
     });
 }

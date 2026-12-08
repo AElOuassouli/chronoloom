@@ -13,7 +13,7 @@ use core::fmt;
 /// [`Sequence::dtype`] that of a sequence, each point variant of
 /// [`Sequence`] is named after one,
 /// [`Input::Points`] declares the dtype a processor expects, and
-/// [`RecordError::ValueTypeMismatch`] names the dtype a stream holds and the
+/// [`SequenceError::DTypeMismatch`] names the dtype a sequence holds and the
 /// one it was brought.
 ///
 /// Saved, a dtype is its variant name in snake case: `"bool"`, `"integer"`,
@@ -42,7 +42,7 @@ use core::fmt;
 /// [`PointValue::DTYPE`]: crate::PointValue::DTYPE
 /// [`Value`]: crate::primitives::Value
 /// [`Value::dtype`]: crate::primitives::Value::dtype
-/// [`RecordError::ValueTypeMismatch`]: crate::RecordError::ValueTypeMismatch
+/// [`SequenceError::DTypeMismatch`]: crate::SequenceError::DTypeMismatch
 /// [`Input::Points`]: crate::processing::Input::Points
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

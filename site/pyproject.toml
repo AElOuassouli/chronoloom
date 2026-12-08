@@ -5,3 +5,25 @@ requires-python = ">=3.12"
 dependencies = [
     "zensical>=0.1.5",
 ]
+
+# The ruff settings of chronoloompy, found by every ruff run on site/: the
+# pre-commit hook and `make lint-site`.
+[tool.ruff]
+extend = "../chronoloompy/pyproject.toml"
+
+# The test exemptions of chronoloompy, for site/tests: the patterns of the
+# extended file are read relative to chronoloompy/.
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["D", "S101", "ANN", "PLR2004", "ARG"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+# The tests import build.py as the module `build`, from site/. Run them from
+# the repository root with `make test-site`.
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["error"]

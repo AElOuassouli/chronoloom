@@ -397,13 +397,21 @@ fn when_any_stream_refuses_its_batch_the_whole_system_is_unchanged() {
             });
         }
 
-        let outcome = system.record_batch(batch);
+        let outcome = system.record_batch(batch.clone());
 
         match first_refusal {
             None => {
                 accepted += 1;
                 assert_eq!(outcome, Ok(()));
                 assert_eq!(system, expected);
+                // The same as recording it stream by stream through the system.
+                let mut stream_by_stream = before.clone();
+                for (label, events) in batch {
+                    stream_by_stream
+                        .record_batch(BTreeMap::from([(label, events)]))
+                        .expect("each stream accepts its events alone");
+                }
+                assert_eq!(system, stream_by_stream);
             }
             Some(error) => {
                 refused += 1;

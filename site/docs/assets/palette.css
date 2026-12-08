@@ -12,6 +12,19 @@
   --md-typeset-a-color: #e0a85a;
 }
 
+/* The colours the figures share, on the home page (home.css) and the Concepts
+   pages (concepts.css): the muted grey of an axis and its notes, and the
+   colour of an interval. */
+[data-md-color-scheme="default"] {
+  --chronoloom-muted: #55575f;
+  --chronoloom-interval: #3c4a63;
+}
+
+[data-md-color-scheme="slate"] {
+  --chronoloom-muted: #b0aa9f;
+  --chronoloom-interval: #8fa3c7;
+}
+
 /* The logo, in the header and on the home page, is black; the dark theme turns
    it white. */
 [data-md-color-scheme="slate"] .md-logo img,

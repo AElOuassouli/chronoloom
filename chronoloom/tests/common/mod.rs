@@ -14,6 +14,7 @@ use chronoloom::{TimeIntervalEvent, TimePointEvent};
 mod between;
 mod knowledge;
 mod random;
+mod range_ends;
 mod time_order;
 
 pub use between::between_states;
@@ -21,6 +22,7 @@ pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END
 pub use random::{
     bounds, extent, for_each_seed, property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
 };
+pub use range_ends::Window;
 pub use time_order::spans_in_time_order;
 
 /// Up to `count` random point events inside the domain, in no particular

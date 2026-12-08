@@ -175,7 +175,7 @@ def write_pages() -> None:
     try:
         # Every argument is fixed here or found by shutil.which: none comes
         # from input, which is what S603 guards against.
-        subprocess.run(
+        subprocess.run(  # noqa: S603
             [zensical, "build", "--config-file", str(GENERATED_CONFIGURATION)],
             check=True,
             # Where the snippet paths of zensical.toml start.

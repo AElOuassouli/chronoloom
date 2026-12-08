@@ -1,14 +1,22 @@
 """Draw the pixel logo, a stopwatch then L, infinity and m, into docs/assets.
 
-Each glyph is a grid of text: `#` is a pixel, `.` is empty. Edit a grid and run
-`python3 logo.py` from this folder to redraw every variant.
+Each glyph is a grid of text: `#` is a pixel, `.` is empty. Edit a grid, then
+redraw every variant (the `chronoloom-pixel-*.svg` files) from the repository
+root, in the uv project of site/, or with `make logo`:
+
+    uv run --locked --project site python site/logo.py
 """
 
 from pathlib import Path
 
+type Grid = list[list[int]]  # a color per pixel, 0 where it is empty
+type Colors = dict[int | str, str | None]  # a color per pixel value, and the extras
+
 ASSETS = Path(__file__).parent / "docs" / "assets"
 HEIGHT = 21  # rows of the canvas
-DIAL_CENTER = 11  # row of the stopwatch's center; the other glyphs, all of odd height, are centered on it
+# Row of the stopwatch's center; the other glyphs, all of odd height, are
+# centered on it.
+DIAL_CENTER = 11
 HANDS_LOWER = 1  # rows the hands sit below the stopwatch's center
 GAP = 3  # empty columns between the letters
 STOPWATCH_GAP = 6  # empty columns between the stopwatch and the L
@@ -19,7 +27,8 @@ INK = 1
 ACCENT = 2  # the hands and the infinity, for a variant that colours them apart
 
 
-def glyph(rows, color=INK):
+def glyph(rows: list[str], color: int = INK) -> Grid:
+    """Turn rows of text into a grid, `color` where a row has `#`."""
     return [[color if cell == "#" else 0 for cell in row] for row in rows]
 
 
@@ -42,7 +51,8 @@ RING = (  # odd size, so the center is a pixel
 # fmt: on
 
 
-def stopwatch():
+def stopwatch() -> Grid:
+    """Draw the stopwatch, its crown above the ring and its hands in the accent."""
     crown = [".......#####.......", ".........#........."]
     # the ring takes rows 2 to 20, its center is row 11, column 9
     grid = glyph(crown + RING)
@@ -91,7 +101,8 @@ ICON_MARGIN = 1
 STOPWATCH_COLORS = {INK: "#000000", ACCENT: "#000000", "background": None}
 
 
-def centered(grid):
+def centered(grid: Grid) -> Grid:
+    """Pad the grid with empty rows to the canvas height, centered on the dial."""
     width = len(grid[0])
     above = DIAL_CENTER - len(grid) // 2
     below = HEIGHT - len(grid) - above
@@ -100,27 +111,31 @@ def centered(grid):
     )
 
 
-def draw(glyphs, gaps, colors, margin=MARGIN):
+def draw(
+    glyphs: list[Grid], gaps: list[int], colors: Colors, margin: int = MARGIN
+) -> str:
     """Draw the glyphs left to right, `gaps[i]` empty columns after glyph `i`."""
     columns = sum(len(grid[0]) for grid in glyphs) + sum(gaps)
     width = (columns + 2 * margin) * PIXEL
     height = (HEIGHT + 2 * margin) * PIXEL
     lines = [
         (
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'<svg xmlns="http://www.w3.org/2000/svg" '
+            f'width="{width}" height="{height}" '
             f'viewBox="0 0 {width} {height}" shape-rendering="crispEdges">'
         )
     ]
     if "dark" in colors:
         lines.append(
-            f"<style>@media (prefers-color-scheme: dark) {{ rect {{ fill: {colors['dark']}; }} }}</style>"
+            "<style>@media (prefers-color-scheme: dark) "
+            f"{{ rect {{ fill: {colors['dark']}; }} }}</style>"
         )
     if colors["background"]:
         lines.append(
             f'<rect width="{width}" height="{height}" fill="{colors["background"]}"/>'
         )
     left = margin
-    for grid, gap in zip(glyphs, gaps + [0]):
+    for grid, gap in zip(glyphs, [*gaps, 0], strict=True):
         for y, row in enumerate(grid):
             for x, color in enumerate(row):
                 if color:
@@ -133,7 +148,8 @@ def draw(glyphs, gaps, colors, margin=MARGIN):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main() -> None:
+    """Write every variant of the logo into docs/assets."""
     glyphs = [stopwatch(), centered(LETTER_L), centered(INFINITY), centered(LETTER_M)]
     gaps = [STOPWATCH_GAP, GAP, GAP]
     for name, colors in VARIANTS.items():
@@ -141,7 +157,7 @@ def main():
         path.write_text(draw(glyphs, gaps, colors))
         print(f"wrote {path}")
     # 19 columns plus 2 make it as wide as it is tall
-    square = [[0] + row + [0] for row in stopwatch()]
+    square = [[0, *row, 0] for row in stopwatch()]
     path = ASSETS / "chronoloom-pixel-icon.svg"
     path.write_text(draw([square], [], ICON_COLORS, margin=ICON_MARGIN))
     print(f"wrote {path}")

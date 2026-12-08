@@ -5,11 +5,11 @@
 #   chronoloom-v0.4.0  ->  cd-chronoloom succeeds  ->  this workflow  ->  Pages
 #
 # The site always describes the newest chronoloom release: the pages, the
-# guide, the home example and the crate version are all taken from the
+# guide, the examples and the crate version are all taken from the
 # newest chronoloom-v* tag, never from main, so the site never documents an API
 # that crates.io does not have yet. A page fix that should not wait for a
 # release is published by running this workflow by hand with `ref`: site/ then
-# comes from that ref, while the guide and the example stay at the tag. The
+# comes from that ref, while the guide and the examples stay at the tag. The
 # build runs site/build.py through uv, in the uv project of site/, so it does
 # not depend on the tag's makefile.
 name: pages
@@ -77,7 +77,7 @@ jobs:
             git checkout "$commit" -- site
           fi
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Build the site
         run: uv run --locked --project site python site/build.py

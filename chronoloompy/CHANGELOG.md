@@ -6,6 +6,11 @@
   package's homepage on PyPI, and the README links to it for the model's
   definitions.
 
+## Fixed
+
+- The README's links to the `chronoloom` crate, the `rust/` binding and the
+  license are absolute, so they work on PyPI.
+
 # 0.2.0 - 2026-10-22
 
 ## Added

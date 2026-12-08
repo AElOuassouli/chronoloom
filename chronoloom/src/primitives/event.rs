@@ -28,6 +28,9 @@ use super::Timestamp;
 ///
 /// With the `serde` feature, an event is saved as its variant in snake case,
 /// holding the point or the bounds: `{"interval": {"start": 3, "end": null}}`.
+/// A point's value is saved as a [`Value`] is, so with `serde_json` a point
+/// holding a float that is not finite is written with `null`, which does not
+/// load back.
 ///
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 #[derive(Debug, Clone, PartialEq)]

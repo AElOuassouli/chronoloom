@@ -58,7 +58,7 @@ struct SystemBodyRef<'a> {
 
 impl Serialize for StreamSystem {
     /// Saves the mode and the streams in label order, each point stream
-    /// tagged with its [`DType`] (`bool`, `integer`, `float` or `text`).
+    /// tagged with its [`DType`](crate::primitives::DType) (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
     ///

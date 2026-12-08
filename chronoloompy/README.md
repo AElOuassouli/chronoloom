@@ -1,7 +1,7 @@
 # chronoloompy
 
 Temporal data processing primitives for Python, backed by the
-[`chronoloom`](../chronoloom) Rust crate.
+[`chronoloom`](https://crates.io/crates/chronoloom) Rust crate.
 
 ```sh
 pip install chronoloompy
@@ -59,7 +59,7 @@ the values given or chosen with `dtype=`.
 `chronoloom` is a standalone Rust crate published to
 [crates.io](https://crates.io/crates/chronoloom) and usable from any Rust
 project. `chronoloompy` exposes it through a thin pyo3 binding
-([`rust/`](rust)): the algebra is implemented once, in `chronoloom`, and the
+([`rust/`](https://github.com/AElOuassouli/chronoloom/tree/main/chronoloompy/rust)): the algebra is implemented once, in `chronoloom`, and the
 binding only converts values and guards the memory NumPy reads.
 
 The [project site](https://aelouassouli.github.io/chronoloom/) defines the
@@ -86,8 +86,6 @@ The extension rebuilds automatically when `rust/**/*.rs`, `rust/Cargo.toml`, or
 crate from crates.io, so a local core change only reaches Python once it is
 published and `rust/Cargo.toml` requires that version.
 
-Run `make setup` from the repository root once to install the git hooks.
-
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloompy/LICENSE).

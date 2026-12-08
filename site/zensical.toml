@@ -31,6 +31,7 @@ nav = [
       { "Primitives" = "guide/primitives.md" },
       { "Sequences" = "guide/sequences.md" },
       { "Stream systems" = "guide/stream-systems.md" },
+      { "Overview example" = "examples/overview.md" },
     ] },
     { "API reference" = ["api/index.md"] },
     { "Releases" = ["releases/index.md"] },

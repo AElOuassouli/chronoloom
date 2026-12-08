@@ -56,7 +56,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: chronoloom
-      # Default features, then all of them (the serde feature).
+      # Every test with all features, doc tests included, then the examples.
       - run: make test
         env:
           # The thorough depth of the seeded properties; locally they run fewer seeds.

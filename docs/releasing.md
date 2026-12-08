@@ -62,7 +62,9 @@ which publish them with each release. A fix to the pages alone does not need a
 release: run `pages` by hand with `ref` set to the branch or commit holding the
 fix; `site/` then comes from that ref, the guide and the examples from the
 newest `chronoloom-v*` tag, so the pages must not describe API newer than that
-tag.
+tag. Nor may the nav of that ref's `site/zensical.toml` list a guide chapter the
+tag does not have: `site/build.py` then stops on the missing chapter, so release
+the chapter first, or keep the ref's nav to the chapters the tag holds.
 
 The first deploy needs a `chronoloom` release whose tag holds `site/` (with its
 uv project and `site/build.py`) and `examples/home.rs`. Until then, the

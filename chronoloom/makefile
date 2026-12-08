@@ -24,11 +24,15 @@ lint: ## Lint with and without optional features, and assert the dependency tree
 		exit 1; \
 	fi
 
-test: ## Run all tests, doc tests included, with all features
+test: ## Run all tests, doc tests included, with all features, then run the examples
 	@# Once, with all features: the default build is already compiled by
 	@# `make lint` (clippy --all-targets), and a second run of every test
 	@# with default features doubled the check for little gain.
 	cargo test --all-features
+	@# `cargo test` only builds the examples. Run them: their assertions check
+	@# the values the site shows (home.rs feeds the home page's figure).
+	cargo run --quiet --all-features --example home
+	cargo run --quiet --all-features --example overview
 
 check: fmt lint test ## Format, lint and test
 

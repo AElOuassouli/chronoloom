@@ -2282,6 +2282,32 @@ fn the_expression_model_round_trips() {
 }
 
 #[test]
+fn an_expression_with_every_operator_round_trips_and_keeps_its_notation() {
+    use chronoloom::expression::Expression;
+
+    let leaf = Expression::leaf;
+    let expression = leaf("a")
+        .and(!leaf("door open"))
+        .and(leaf("c"))
+        .or(leaf("say \"hi\"").shift(-3))
+        .transform(i64::MIN, i64::MAX)
+        .shift(i64::MAX);
+    let read = json_round_trip(&expression);
+
+    assert_eq!(read, expression);
+    assert_eq!(read.to_string(), expression.to_string());
+    assert_eq!(
+        read.to_string(),
+        "shift(transform(a ∧ ¬\"door open\" ∧ c ∨ shift(\"say \\\"hi\\\"\", -3), \
+         -9223372036854775808, 9223372036854775807), 9223372036854775807)"
+    );
+    assert_eq!(
+        serde_json::to_value(leaf("a").shift(2)).expect("an expression writes"),
+        json!({"apply": {"operator": {"shift": {"alpha": 2}}, "arguments": [{"leaf": "a"}]}})
+    );
+}
+
+#[test]
 fn an_operator_is_saved_as_its_name_holding_its_parameters() {
     use chronoloom::expression::{Operator, Shape};
 

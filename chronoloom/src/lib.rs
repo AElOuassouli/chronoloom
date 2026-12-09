@@ -126,12 +126,12 @@
 //! [`Expression`](expression::Expression) is a tree of operators (`¬`, `∧`,
 //! `∨`, `shift`, `transform`) over named leaves, a pattern that can be kept,
 //! written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`) and checked
-//! against the [`Shape`](expression::Shape) of each name. It is evaluated
+//! against the [`Shape`](expression::Shape) of each name. One
+//! [`Expression::evaluate`](expression::Expression::evaluate) evaluates it
 //! over events, each name bound to a list of intervals or points
-//! ([`Expression::evaluate_events`](expression::Expression::evaluate_events)),
-//! or over sequences, each name the label of one
-//! ([`Expression::evaluate`](expression::Expression::evaluate), and
-//! [`StreamSystem::evaluate`] over a system's streams), with the same
+//! ([`EventBindings`](expression::EventBindings)), or over sequences, each
+//! name the label of one ([`SequenceBindings`](expression::SequenceBindings),
+//! and [`StreamSystem::evaluate`] over a system's streams), with the same
 //! intervals or points from both. Its operators are two-valued and ignore the
 //! observation time. A [`Graph`](expression::Graph) evaluates several
 //! expressions at once.

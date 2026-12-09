@@ -7,7 +7,8 @@
 //! [`Graph`] is one or several expressions compiled for a [`Layer`], and
 //! evaluated there; [`EventBindings`] is the layer over events,
 //! [`SequenceBindings`] the layer over sequences, and
-//! [`EvaluationError`] why a graph has no value.
+//! [`EvaluationError`] why a graph has no value, such as an
+//! [`OperatorError`] of an operator on sequences.
 
 mod engine;
 mod errors;
@@ -23,6 +24,7 @@ mod properties;
 mod shape;
 mod typing;
 
+pub use crate::sequences::OperatorError;
 pub use engine::{EventBindings, EventList, SequenceBindings};
 pub use errors::{EvaluationError, ShapeError};
 pub use expression::Expression;

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
-use crate::expression::{EvaluationError, Expression};
+use crate::expression::{EvaluationError, Expression, SequenceBindings};
 use crate::primitives::{Event, Timestamp};
 use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
@@ -451,10 +451,12 @@ impl StreamSystem {
     /// # Errors
     ///
     /// What [`Expression::evaluate`] reports, such as
-    /// [`EvaluationError::UnknownLabel`] for a leaf no stream is labelled
-    /// with.
+    /// [`EvaluationError::Shape`] listing a
+    /// [`ShapeError::UnknownStream`](crate::expression::ShapeError::UnknownStream)
+    /// for each leaf no stream is labelled with.
     pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
-        expression.evaluate(self.streams.values())
+        // The streams are keyed by their label, so no label is given twice.
+        expression.evaluate(&SequenceBindings::new(self.streams.values())?)
     }
 
     /// The streams, as the map processors read.

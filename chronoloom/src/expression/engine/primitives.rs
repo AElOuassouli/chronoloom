@@ -5,8 +5,6 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::super::errors::EvaluationError;
-use super::super::expression::Expression;
-use super::super::graph::Graph;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
 use super::super::shape::Shape;
@@ -88,7 +86,7 @@ impl EventList {
 /// result or it is not), and `¬` complements over the whole range,
 /// `[i64::MIN, i64::MAX)`.
 ///
-/// [`Expression::evaluate_events`] evaluates one expression; [`Graph`]
+/// [`Expression::evaluate`] evaluates one expression; [`Graph`]
 /// evaluates several at once, reading each leaf once.
 ///
 /// ```
@@ -99,12 +97,15 @@ impl EventList {
 ///     .intervals("door open", [TimeIntervalEvent::span(0, 10)?])
 ///     .points("temperature", [TimePointEvent::new(4, 21.5)]);
 ///
-/// let later = Expression::leaf("temperature").shift(3).evaluate_events(&bindings);
+/// let later = Expression::leaf("temperature").shift(3).evaluate(&bindings);
 /// let points = later.expect("the leaf is bound to points");
 /// assert_eq!(points.as_points().map(|points| points[0].timestamp()), Some(7));
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///
+/// [`Expression`]: crate::expression::Expression
+/// [`Expression::evaluate`]: crate::expression::Expression::evaluate
+/// [`Graph`]: crate::expression::Graph
 /// [`primitives::interval::operators`]: crate::primitives::interval::operators
 /// [`primitives::time_point::operators`]: crate::primitives::time_point::operators
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -213,7 +214,7 @@ impl Layer for EventBindings {
         self.bound
             .get(name)
             .map(Cow::Borrowed)
-            .ok_or_else(|| EvaluationError::UnboundLeaf {
+            .ok_or_else(|| EvaluationError::UnknownStream {
                 name: name.to_owned(),
             })
     }
@@ -260,24 +261,5 @@ impl Layer for EventBindings {
             )),
             _ => Err(not_implemented()),
         }
-    }
-}
-
-impl Expression {
-    /// The value of the expression over the events of `bindings`: compiled to
-    /// a [`Graph`] of one output, then evaluated.
-    ///
-    /// # Errors
-    ///
-    /// [`EvaluationError::Shape`] with every error of compiling, such as a
-    /// leaf `bindings` does not bind.
-    pub fn evaluate_events(&self, bindings: &EventBindings) -> Result<EventList, EvaluationError> {
-        let graph = Graph::compile([(String::new(), self.clone())], bindings)
-            .map_err(EvaluationError::Shape)?;
-        let (_, value) = graph
-            .evaluate(bindings)?
-            .pop()
-            .expect("a graph of one output gives one value");
-        Ok(value)
     }
 }

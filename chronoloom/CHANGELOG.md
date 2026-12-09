@@ -312,24 +312,26 @@
   operator counts a negative lookahead as zero), and `Display` writes it in a
   stable notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`,
   names that are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
-  `Shift { alpha }`, `Transform { alpha, beta }`, saved with `serde`) declares
+  `Shift { alpha }`, `Transform { alpha, beta }`) declares
   its `signature` over `Shape`s (`Points(dtype)` or `Intervals`), its
   `Category` (`Logic`, `Time`) and its `Causality` (`PastOnly`,
   `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
-  derived operators, returns `None` for every operator today.
+  derived operators, returns `None` for every operator today. `Expression`,
+  `Operator`, `Shape`, `Category` and `Causality` are saved with `serde`, an
+  expression read back writing the same notation.
   `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
-  (`UnknownLeaf`, `Arity`, `WrongShape`, naming the node), an argument's
-  error not repeated by its parent.
-- Evaluating expressions, by two engines over the same tree.
-  `Expression::evaluate_events(&bindings)` evaluates over `EventBindings`,
-  names bound to intervals (`intervals`, kept normalized) or to points of one
-  dtype (`points` typed, or `point_values`, refusing a value of another dtype
-  with `ValueTypeError`), and gives an `EventList` (`Intervals` or
-  `Points { dtype, points }`). `Expression::evaluate(sequences)` evaluates
-  over a collection of `Sequence`s, each leaf the label of one, and labels its
-  result with the expression written out; `StreamSystem::evaluate(&expression)`
-  does the same over the system's streams, leaving them unchanged. Both go
-  through a `Graph`: `Graph::compile(outputs, layer)` compiles named
+  (`UnknownStream` for a leaf with no known shape, `Arity`, `WrongShape`,
+  naming the node), an argument's error not repeated by its parent.
+- Evaluating expressions, by two engines over the same tree, through one
+  `Expression::evaluate(&bindings)`, generic over the `Layer` it is given.
+  Over `EventBindings`, names bound to intervals (`intervals`, kept
+  normalized) or to points of one dtype (`points` typed, or `point_values`,
+  refusing a value of another dtype with `ValueTypeError`), it gives an
+  `EventList` (`Intervals` or `Points { dtype, points }`). Over
+  `SequenceBindings::new(sequences)`, a collection of `Sequence`s, each leaf
+  the label of one, it gives a sequence labelled with the expression written
+  out; `StreamSystem::evaluate(&expression)` does the same over the system's
+  streams, leaving them unchanged. Both go through a `Graph`: `Graph::compile(outputs, layer)` compiles named
   expressions for a `Layer` (`EventBindings`, or `SequenceBindings::new` over
   sequences) into nodes in topological order (`Node::Leaf` or `Node::Apply`
   over earlier `NodeId`s), each leaf name one node read once, listing every
@@ -337,11 +339,13 @@
   implement) and `DuplicateOutput`. `Graph::evaluate(layer)` evaluates each
   node once and returns the outputs by name, over sequences labelled with
   that name (`Layer::output`); `Graph::to_dot()` writes the graph in Graphviz
-  DOT text. Errors are `EvaluationError`: `UnboundLeaf`, `LeafShape`,
-  `NotImplemented`, `Shape`, and over sequences `DuplicateLabel`,
-  `UnknownLabel` (from `Expression::evaluate` only; a graph reports
-  `ShapeError::UnknownLeaf`) and `Operator(OperatorError)` for a timeline
-  with an open span.
+  DOT text. Errors are `EvaluationError`: `Shape` (from
+  `Expression::evaluate`, so a stream the bindings do not know is
+  `ShapeError::UnknownStream`, every one listed, on either engine),
+  `UnknownStream` (a graph evaluated at a layer that binds less than the one
+  it was compiled for), `LeafShape`, `NotImplemented`, and over sequences
+  `DuplicateLabel` and `Operator(OperatorError)` for a timeline with an open
+  span, `OperatorError` also re-exported from `expression`.
 
 ## Changed
 

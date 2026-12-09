@@ -287,7 +287,7 @@ impl<L: Layer + ?Sized> Builder<'_, L> {
             return Some(*node);
         }
         let Some(shape) = self.layer.leaf_shape(name) else {
-            self.errors.push(ShapeError::UnknownLeaf {
+            self.errors.push(ShapeError::UnknownStream {
                 name: name.to_owned(),
             });
             return None;

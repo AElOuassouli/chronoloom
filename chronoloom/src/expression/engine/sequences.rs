@@ -5,8 +5,6 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::super::errors::EvaluationError;
-use super::super::expression::Expression;
-use super::super::graph::Graph;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
 use super::super::shape::Shape;
@@ -64,6 +62,9 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///
+/// [`Expression`]: crate::expression::Expression
+/// [`Expression::evaluate`]: crate::expression::Expression::evaluate
+/// [`Graph::evaluate`]: crate::expression::Graph::evaluate
 /// [`sequences::interval::operators`]: crate::sequences::interval::operators
 /// [`sequences::time_point::operators`]: crate::sequences::time_point::operators
 #[derive(Debug, Clone, PartialEq)]
@@ -129,7 +130,7 @@ impl Layer for SequenceBindings<'_> {
         self.bound
             .get(name)
             .map(|sequence| Cow::Borrowed(*sequence))
-            .ok_or_else(|| EvaluationError::UnboundLeaf {
+            .ok_or_else(|| EvaluationError::UnknownStream {
                 name: name.to_owned(),
             })
     }
@@ -192,60 +193,5 @@ impl Layer for SequenceBindings<'_> {
     fn output(&self, mut value: Sequence, name: &str) -> Sequence {
         value.set_label(name);
         value
-    }
-}
-
-impl Expression {
-    /// The value of the expression over `sequences`, each leaf the label of
-    /// one: compiled to a [`Graph`] of one output, evaluated, and labelled
-    /// with the expression written out.
-    ///
-    /// The sequences are only read. [`SequenceBindings`] says what each
-    /// operator does; [`StreamSystem::evaluate`] evaluates over the streams
-    /// of a system.
-    ///
-    /// ```
-    /// use chronoloom::expression::Expression;
-    /// use chronoloom::primitives::TimePointEvent;
-    /// use chronoloom::sequences::TimePointSequence;
-    /// use chronoloom::Sequence;
-    ///
-    /// let p = Sequence::from(TimePointSequence::from_events("p", vec![TimePointEvent::new(5, 1.5)]));
-    /// let earlier = Expression::leaf("p").shift(-3).evaluate([&p]).expect("p is a sequence");
-    ///
-    /// assert_eq!(earlier.label(), "shift(p, -3)");
-    /// assert_eq!(earlier.as_time_point::<f64>().map(|points| points[0].timestamp()), Some(2));
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// In this order: [`EvaluationError::DuplicateLabel`] when two sequences
-    /// share a label, [`EvaluationError::UnknownLabel`] for the first leaf no
-    /// sequence is labelled with, [`EvaluationError::Shape`] with every error
-    /// of compiling, and [`EvaluationError::Operator`] when an operator
-    /// refuses its input, such as a timeline with an open interval.
-    ///
-    /// [`StreamSystem::evaluate`]: crate::StreamSystem::evaluate
-    pub fn evaluate<'a>(
-        &self,
-        sequences: impl IntoIterator<Item = &'a Sequence>,
-    ) -> Result<Sequence, EvaluationError> {
-        let bindings = SequenceBindings::new(sequences)?;
-        if let Some(label) = self
-            .leaves()
-            .into_iter()
-            .find(|label| bindings.get(label).is_none())
-        {
-            return Err(EvaluationError::UnknownLabel {
-                label: label.to_owned(),
-            });
-        }
-        let graph = Graph::compile([(self.to_string(), self.clone())], &bindings)
-            .map_err(EvaluationError::Shape)?;
-        let (_, value) = graph
-            .evaluate(&bindings)?
-            .pop()
-            .expect("a graph of one output gives one value");
-        Ok(value)
     }
 }

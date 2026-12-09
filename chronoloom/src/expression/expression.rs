@@ -40,17 +40,18 @@ use crate::primitives::Timestamp;
 /// # Evaluation
 ///
 /// An expression runs at a [`Layer`](super::Layer), which binds its names,
-/// by one of two engines. The engine over events binds each name to the
-/// events it stands for ([`EventBindings`](super::EventBindings),
-/// [`Expression::evaluate_events`]); the engine over sequences reads each
-/// name as the label of a sequence ([`SequenceBindings`](super::SequenceBindings),
-/// [`Expression::evaluate`], and [`StreamSystem::evaluate`] over the streams
-/// of a system). Evaluating always goes through a [`Graph`](super::Graph),
-/// which checks the tree against the layer and lists every error first; both
-/// methods do both for one expression, and give the same intervals or points:
+/// by one of two engines, through one method, [`Expression::evaluate`],
+/// given the bindings of either. The engine over events binds each name to
+/// the events it stands for ([`EventBindings`](super::EventBindings)); the
+/// engine over sequences reads each name as the label of a sequence
+/// ([`SequenceBindings`](super::SequenceBindings), and
+/// [`StreamSystem::evaluate`] over the streams of a system). Evaluating always
+/// goes through a [`Graph`](super::Graph), which checks the tree against the
+/// layer and lists every error first, every stream the layer does not know
+/// included; both engines give the same intervals or points:
 ///
 /// ```
-/// use chronoloom::expression::{EventBindings, Expression};
+/// use chronoloom::expression::{EventBindings, Expression, SequenceBindings};
 /// use chronoloom::primitives::TimeIntervalEvent;
 /// use chronoloom::sequences::TimeIntervalSequence;
 /// use chronoloom::Sequence;
@@ -62,13 +63,14 @@ use crate::primitives::Timestamp;
 /// let bindings = EventBindings::new()
 ///     .intervals("a", [TimeIntervalEvent::span(0, 10)?])
 ///     .intervals("b", [TimeIntervalEvent::span(4, 6)?]);
-/// let events = pattern.evaluate_events(&bindings).expect("a and b are bound");
+/// let events = pattern.evaluate(&bindings).expect("a and b are bound");
 /// assert_eq!(events.as_intervals(), Some(&expected[..]));
 ///
 /// // Over sequences: each name the label of a sequence.
 /// let a = Sequence::from(TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]));
 /// let b = Sequence::from(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6)?]));
-/// let sequence = pattern.evaluate([&a, &b]).expect("a and b are sequences");
+/// let sequences = SequenceBindings::new([&a, &b]).expect("the labels differ");
+/// let sequence = pattern.evaluate(&sequences).expect("a and b are sequences");
 /// let timeline = sequence.as_time_interval().expect("the result is a timeline");
 /// assert_eq!(timeline.as_slice(), expected);
 /// assert_eq!(timeline.label(), "shift(a ∧ ¬b, 1)");
@@ -104,8 +106,17 @@ use crate::primitives::Timestamp;
 /// `!a` is the complement. [`Expression::apply`] builds any node as it is
 /// given, checked only by [`Expression::shape`].
 ///
+/// # Saving
+///
+/// Behind the `serde` feature, an expression is saved as its tree, each leaf
+/// `{"leaf": name}` and each node `{"apply": {"operator": .., "arguments":
+/// [..]}}`, and reads back to the same tree, so it writes the same notation.
+///
 /// [`StreamSystem::evaluate`]: crate::StreamSystem::evaluate
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Expression {
     /// A name, bound to data when the expression is evaluated.

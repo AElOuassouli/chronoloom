@@ -24,9 +24,11 @@ use crate::sequences::OperatorError;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeError {
-    /// No shape is known for the leaf `name`.
-    UnknownLeaf {
-        /// The name of the leaf.
+    /// The layer binds nothing to the leaf `name`: no stream is known by
+    /// that name (no sequence is labelled with it, no events are bound to it).
+    /// Every unknown stream of a tree is listed, each where it is read.
+    UnknownStream {
+        /// The name of the leaf, the label of the stream.
         name: String,
     },
 
@@ -110,7 +112,7 @@ impl ShapeError {
                 layer,
                 found,
             },
-            other @ (Self::UnknownLeaf { .. } | Self::DuplicateOutput { .. }) => other,
+            other @ (Self::UnknownStream { .. } | Self::DuplicateOutput { .. }) => other,
         }
     }
 }
@@ -118,7 +120,7 @@ impl ShapeError {
 impl fmt::Display for ShapeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownLeaf { name } => write!(f, "no shape is known for the leaf `{name}`"),
+            Self::UnknownStream { name } => write!(f, "no stream is known as `{name}`"),
             Self::Arity {
                 node,
                 minimum,
@@ -173,11 +175,11 @@ impl core::error::Error for ShapeError {}
 /// [`Graph::evaluate`] stops at the first error. A graph compiled at one
 /// layer may be evaluated at another (the same events engine over other
 /// bindings), so a leaf may be missing, or of another shape, only then;
-/// [`Expression::evaluate_events`], which compiles and evaluates at once,
-/// reports the errors of compiling as `Shape`.
+/// [`Expression::evaluate`], which compiles and evaluates at once, reports
+/// the errors of compiling as `Shape`, so a stream it does not know is
+/// [`ShapeError::UnknownStream`], every one of them listed, at any layer.
 ///
-/// [`Expression::evaluate`], over sequences, also reports a label given to
-/// two sequences and a leaf no sequence is labelled with, before compiling.
+/// [`SequenceBindings::new`] reports a label given to two sequences.
 ///
 /// More kinds may be added, so a `match` on an `EvaluationError` outside the
 /// crate needs a wildcard arm.
@@ -185,13 +187,15 @@ impl core::error::Error for ShapeError {}
 /// [`Graph`]: super::Graph
 /// [`Graph::evaluate`]: super::Graph::evaluate
 /// [`Expression::evaluate`]: super::Expression::evaluate
-/// [`Expression::evaluate_events`]: super::Expression::evaluate_events
+/// [`SequenceBindings::new`]: super::SequenceBindings::new
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EvaluationError {
-    /// The layer binds nothing to the leaf `name`.
-    UnboundLeaf {
-        /// The name of the leaf.
+    /// The layer binds nothing to the leaf `name`, read by a graph compiled
+    /// at another layer that did: no stream is known by that name. Compiling
+    /// at the layer reports it as [`ShapeError::UnknownStream`] instead.
+    UnknownStream {
+        /// The name of the leaf, the label of the stream.
         name: String,
     },
 
@@ -230,27 +234,16 @@ pub enum EvaluationError {
         label: String,
     },
 
-    /// No sequence of the collection is labelled `label`, which the
-    /// expression reads. Only [`Expression::evaluate`] reports it: a graph
-    /// compiled for [`SequenceBindings`] reports an unknown label as
-    /// [`ShapeError::UnknownLeaf`], as it does for any layer.
-    ///
-    /// [`SequenceBindings`]: super::SequenceBindings
-    UnknownLabel {
-        /// The label of the leaf.
-        label: String,
-    },
-
-    /// An operator on sequences refused its input, such as
-    /// [`OperatorError::OpenInterval`] for a timeline with an open interval,
-    /// which operators do not support yet.
+    /// An operator on sequences refused its input: an [`OperatorError`],
+    /// such as [`OperatorError::OpenInterval`] for a timeline with an open
+    /// interval, which operators do not support yet.
     Operator(OperatorError),
 }
 
 impl fmt::Display for EvaluationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnboundLeaf { name } => write!(f, "nothing is bound to the leaf `{name}`"),
+            Self::UnknownStream { name } => write!(f, "no stream is known as `{name}`"),
             Self::LeafShape {
                 name,
                 expected,
@@ -279,7 +272,6 @@ impl fmt::Display for EvaluationError {
             Self::DuplicateLabel { label } => {
                 write!(f, "two sequences are labelled `{label}`")
             }
-            Self::UnknownLabel { label } => write!(f, "no sequence is labelled `{label}`"),
             Self::Operator(error) => write!(f, "{error}"),
         }
     }

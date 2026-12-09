@@ -6,6 +6,7 @@
 //! re-exports at the crate root.
 #![allow(unused_imports)]
 
+use chronoloom::expression::OperatorError as ExpressionOperatorError;
 use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
 use chronoloom::primitives::time_point::operators::shift as shift_points;
@@ -93,6 +94,10 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     let primitives: PrimitivesDType = root;
     assert_eq!(primitives, SequencesDType::Float);
 
+    same(
+        core::marker::PhantomData::<SequencesOperatorError>,
+        core::marker::PhantomData::<ExpressionOperatorError>,
+    );
     same(
         core::marker::PhantomData::<Value>,
         core::marker::PhantomData::<RootValue>,

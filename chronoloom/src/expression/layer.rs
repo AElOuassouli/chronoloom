@@ -58,7 +58,7 @@ pub trait Layer {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::UnboundLeaf`] when nothing is bound to `name`, or
+    /// [`EvaluationError::UnknownStream`] when nothing is bound to `name`, or
     /// what the layer reports.
     fn read(&self, name: &str) -> Result<Cow<'_, Self::Value>, EvaluationError>;
 

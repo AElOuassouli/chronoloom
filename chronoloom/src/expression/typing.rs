@@ -36,7 +36,7 @@ impl Expression {
             Self::Leaf(name) => {
                 let shape = leaf_shape(name);
                 if shape.is_none() {
-                    errors.push(ShapeError::UnknownLeaf { name: name.clone() });
+                    errors.push(ShapeError::UnknownStream { name: name.clone() });
                 }
                 shape
             }

@@ -439,7 +439,7 @@ fn an_unknown_leaf_is_reported() {
     let errors = leaf("i").or(leaf("missing")).shape(leaf_shape).unwrap_err();
     assert_eq!(
         errors,
-        [ShapeError::UnknownLeaf {
+        [ShapeError::UnknownStream {
             name: "missing".to_owned()
         }]
     );
@@ -461,7 +461,7 @@ fn every_error_is_listed_left_to_right_without_cascading() {
                 operator: Operator::Transform { alpha: 1, beta: 2 },
                 found: vec![POINTS],
             },
-            ShapeError::UnknownLeaf {
+            ShapeError::UnknownStream {
                 name: "missing".to_owned()
             },
             ShapeError::WrongShape {
@@ -529,17 +529,14 @@ fn output(name: &str, expression: Expression) -> (String, Expression) {
 #[test]
 fn a_shifted_difference_is_evaluated_over_events() {
     let pattern = leaf("a").and(!leaf("b")).shift(1);
-    let result = pattern.evaluate_events(&bindings()).unwrap();
+    let result = pattern.evaluate(&bindings()).unwrap();
     assert_eq!(intervals(&result), [span(1, 5), span(7, 11)]);
     assert_eq!(result.shape(), Shape::Intervals);
 }
 
 #[test]
 fn a_union_merges_overlapping_intervals() {
-    let result = leaf("c")
-        .or(leaf("d"))
-        .evaluate_events(&bindings())
-        .unwrap();
+    let result = leaf("c").or(leaf("d")).evaluate(&bindings()).unwrap();
     assert_eq!(intervals(&result), [span(0, 8)]);
 }
 
@@ -547,20 +544,17 @@ fn a_union_merges_overlapping_intervals() {
 fn an_and_or_an_or_of_three_reads_every_argument() {
     let bindings = bindings();
     let all = leaf("a").and(leaf("c")).and(leaf("d"));
-    assert_eq!(
-        intervals(&all.evaluate_events(&bindings).unwrap()),
-        [span(3, 5)]
-    );
+    assert_eq!(intervals(&all.evaluate(&bindings).unwrap()), [span(3, 5)]);
     let any = leaf("b").or(leaf("c")).or(leaf("d").shift(10));
     assert_eq!(
-        intervals(&any.evaluate_events(&bindings).unwrap()),
+        intervals(&any.evaluate(&bindings).unwrap()),
         [span(0, 6), span(13, 18)]
     );
 }
 
 #[test]
 fn shifting_points_back_keeps_their_values_sorted_by_time() {
-    let result = leaf("p").shift(-3).evaluate_events(&bindings()).unwrap();
+    let result = leaf("p").shift(-3).evaluate(&bindings()).unwrap();
     assert_eq!(result.shape(), Shape::Points(DType::Float));
     assert_eq!(
         result.as_points().unwrap(),
@@ -593,7 +587,7 @@ fn bound_intervals_are_kept_normalized_without_their_values() {
 #[test]
 fn points_bound_empty_keep_their_dtype() {
     let bindings = EventBindings::new().points("p", Vec::<TimePointEvent<i64>>::new());
-    let result = leaf("p").shift(4).evaluate_events(&bindings).unwrap();
+    let result = leaf("p").shift(4).evaluate(&bindings).unwrap();
     assert_eq!(
         result,
         EventList::Points {
@@ -632,7 +626,7 @@ fn point_values_of_mixed_dtypes_are_refused_when_bound() {
 #[test]
 fn the_complement_of_nothing_is_the_whole_range() {
     let bindings = EventBindings::new().intervals("e", Vec::<TimeIntervalEvent<()>>::new());
-    let result = (!leaf("e")).evaluate_events(&bindings).unwrap();
+    let result = (!leaf("e")).evaluate(&bindings).unwrap();
     assert_eq!(intervals(&result), [span(i64::MIN, i64::MAX)]);
 }
 
@@ -651,7 +645,7 @@ fn random_trees_over_events_agree_with_the_oracle() {
                 bindings.intervals(name.as_str(), spans.iter().copied())
             });
         let tree = interval_tree(random, DEPTH, &INTERVAL_NAMES);
-        let result = tree.evaluate_events(&bindings).unwrap();
+        let result = tree.evaluate(&bindings).unwrap();
         let expected = oracle.spans(&oracle.truth(&tree, &leaves));
         assert_eq!(intervals(&result), expected, "for {tree}");
     });
@@ -824,7 +818,7 @@ fn every_shape_error_is_listed_at_compile() {
                 operator: Operator::And,
                 found: vec![points, Shape::Intervals],
             },
-            ShapeError::UnknownLeaf {
+            ShapeError::UnknownStream {
                 name: "missing".to_owned()
             },
             ShapeError::WrongShape {
@@ -861,29 +855,26 @@ fn duplicate_output_names_are_an_error() {
 #[test]
 fn an_unbound_leaf_fails_at_compile_or_at_evaluation() {
     assert_eq!(
-        leaf("a").or(leaf("z")).evaluate_events(&bindings()),
-        Err(EvaluationError::Shape(vec![ShapeError::UnknownLeaf {
+        leaf("a").or(leaf("z")).evaluate(&bindings()),
+        Err(EvaluationError::Shape(vec![ShapeError::UnknownStream {
             name: "z".to_owned()
         }]))
     );
-    let error = leaf("y")
-        .or(leaf("z"))
-        .evaluate_events(&bindings())
-        .unwrap_err();
+    let error = leaf("y").or(leaf("z")).evaluate(&bindings()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the expressions do not compile: no shape is known for the leaf `y`; \
-         no shape is known for the leaf `z`"
+        "the expressions do not compile: no stream is known as `y`; \
+         no stream is known as `z`"
     );
     let graph = Graph::compile([output("x", !leaf("a"))], &bindings()).unwrap();
     let error = graph.evaluate(&EventBindings::new()).unwrap_err();
     assert_eq!(
         error,
-        EvaluationError::UnboundLeaf {
+        EvaluationError::UnknownStream {
             name: "a".to_owned()
         }
     );
-    assert_eq!(error.to_string(), "nothing is bound to the leaf `a`");
+    assert_eq!(error.to_string(), "no stream is known as `a`");
 }
 
 #[test]
@@ -960,6 +951,11 @@ fn timeline(label: &str, spans: Vec<TimeIntervalEvent<()>>) -> Sequence {
     Sequence::from(TimeIntervalSequence::from_spans(label, spans))
 }
 
+/// The sequences layer over `sequences`, whose labels differ.
+fn over(sequences: &[Sequence]) -> SequenceBindings<'_> {
+    SequenceBindings::new(sequences).expect("the labels of the test sequences differ")
+}
+
 /// `a = [[0, 10)]`, `b = [[3, 9)]`, timelines, and `p` points of floats.
 fn sequences() -> Vec<Sequence> {
     vec![
@@ -987,7 +983,7 @@ fn spans_of(sequence: &Sequence) -> &[TimeIntervalEvent<()>] {
 fn a_transformed_difference_is_evaluated_over_sequences_and_labelled_with_itself() {
     let sequences = sequences();
     let pattern = leaf("a").and(!leaf("b")).transform(2, 5);
-    let result = pattern.evaluate(&sequences).unwrap();
+    let result = pattern.evaluate(&over(&sequences)).unwrap();
     // a ∧ ¬b is [0, 3) and [9, 10); their starts move by 2, their ends by 5.
     assert_eq!(spans_of(&result), [span(2, 8), span(11, 15)]);
     assert_eq!(result.label(), "transform(a ∧ ¬b, 2, 5)");
@@ -997,7 +993,7 @@ fn a_transformed_difference_is_evaluated_over_sequences_and_labelled_with_itself
 #[test]
 fn shifting_a_point_sequence_back_keeps_its_values_and_dtype() {
     let sequences = sequences();
-    let result = leaf("p").shift(-3).evaluate(&sequences).unwrap();
+    let result = leaf("p").shift(-3).evaluate(&over(&sequences)).unwrap();
     assert_eq!(result.label(), "shift(p, -3)");
     assert_eq!(result.dtype(), Some(DType::Float));
     assert_eq!(
@@ -1014,7 +1010,7 @@ fn shifting_a_point_sequence_back_keeps_its_values_and_dtype() {
 fn evaluating_over_sequences_leaves_them_unchanged() {
     let sequences = sequences();
     let before = sequences.clone();
-    (!leaf("a")).shift(4).evaluate(&sequences).unwrap();
+    (!leaf("a")).shift(4).evaluate(&over(&sequences)).unwrap();
     assert_eq!(sequences, before);
 }
 
@@ -1027,48 +1023,114 @@ fn two_sequences_with_the_same_label_are_an_error() {
     let duplicate = EvaluationError::DuplicateLabel {
         label: "a".to_owned(),
     };
-    let refused = Err(duplicate.clone());
-    assert_eq!(leaf("a").evaluate(&sequences), refused);
-    // Even when the expression does not read the label.
+    assert_eq!(
+        SequenceBindings::new(&sequences).map(|_| ()),
+        Err(duplicate.clone())
+    );
+    // Even when the expression would not read the label.
     let other = [
         sequences[0].clone(),
         sequences[1].clone(),
         timeline("b", vec![]),
     ];
-    assert_eq!(leaf("b").evaluate(&other), refused);
     assert_eq!(
-        SequenceBindings::new(&sequences).map(|_| ()),
+        SequenceBindings::new(&other).map(|_| ()),
         Err(duplicate.clone())
     );
     assert_eq!(duplicate.to_string(), "two sequences are labelled `a`");
 }
 
+/// The error of `a ∧ x ∧ y` when only `a` is known: `x` and `y`, both.
+fn unknown_x_and_y() -> Vec<ShapeError> {
+    vec![
+        ShapeError::UnknownStream {
+            name: "x".to_owned(),
+        },
+        ShapeError::UnknownStream {
+            name: "y".to_owned(),
+        },
+    ]
+}
+
 #[test]
-fn a_leaf_no_sequence_is_labelled_with_is_an_unknown_label() {
-    let sequences = sequences();
-    let error = leaf("a").and(!leaf("z")).evaluate(&sequences).unwrap_err();
+fn every_unknown_stream_is_listed_by_evaluate_and_compile_over_sequences() {
+    let sequences = [timeline("a", vec![span(0, 10)])];
+    let layer = over(&sequences);
+    let pattern = leaf("a").and(leaf("x")).and(leaf("y"));
+    let expected = EvaluationError::Shape(unknown_x_and_y());
+    assert_eq!(pattern.evaluate(&layer), Err(expected.clone()));
     assert_eq!(
-        error,
-        EvaluationError::UnknownLabel {
-            label: "z".to_owned()
-        }
-    );
-    assert_eq!(error.to_string(), "no sequence is labelled `z`");
-    // The first unknown leaf, before any error of shape.
-    assert_eq!(
-        (!leaf("p"))
-            .and(leaf("y"))
-            .and(leaf("z"))
-            .evaluate(&sequences),
-        Err(EvaluationError::UnknownLabel {
-            label: "y".to_owned()
-        })
+        Graph::compile([output("pattern", pattern)], &layer).map(|_| ()),
+        Err(unknown_x_and_y())
     );
     assert_eq!(
-        leaf("x").evaluate(Vec::<&Sequence>::new()),
-        Err(EvaluationError::UnknownLabel {
-            label: "x".to_owned()
-        })
+        expected.to_string(),
+        "the expressions do not compile: no stream is known as `x`; no stream is known as `y`"
+    );
+    // Listed with an error of shape elsewhere in the tree, and over no sequence.
+    let points = [Sequence::from(TimePointSequence::from_events(
+        "p",
+        vec![TimePointEvent::new(0, 1.0)],
+    ))];
+    assert_eq!(
+        (!leaf("y")).and(!leaf("p")).evaluate(&over(&points)),
+        Err(EvaluationError::Shape(vec![
+            ShapeError::UnknownStream {
+                name: "y".to_owned()
+            },
+            ShapeError::WrongShape {
+                node: "¬p".to_owned(),
+                operator: Operator::Not,
+                found: vec![Shape::Points(DType::Float)],
+            },
+        ]))
+    );
+    assert_eq!(
+        leaf("x").evaluate(&over(&[])),
+        Err(EvaluationError::Shape(vec![ShapeError::UnknownStream {
+            name: "x".to_owned()
+        }]))
+    );
+}
+
+#[test]
+fn a_repeated_unknown_stream_is_listed_once_per_occurrence_in_reading_order() {
+    let sequences = [timeline("a", vec![span(0, 10)])];
+    let layer = over(&sequences);
+    let unknown = |name: &str| ShapeError::UnknownStream {
+        name: name.to_owned(),
+    };
+    for (pattern, expected) in [
+        (leaf("x").and(leaf("x")), vec![unknown("x"), unknown("x")]),
+        (
+            leaf("x").and(leaf("y")).and(leaf("x")),
+            vec![unknown("x"), unknown("y"), unknown("x")],
+        ),
+    ] {
+        assert_eq!(
+            Graph::compile([output("pattern", pattern.clone())], &layer).map(|_| ()),
+            Err(expected.clone()),
+            "for {pattern}"
+        );
+        assert_eq!(
+            pattern.evaluate(&layer),
+            Err(EvaluationError::Shape(expected)),
+            "for {pattern}"
+        );
+    }
+}
+
+#[test]
+fn every_unknown_stream_is_listed_by_evaluate_and_compile_over_events() {
+    let layer = EventBindings::new().intervals("a", [span(0, 10)]);
+    let pattern = leaf("a").and(leaf("x")).and(leaf("y"));
+    assert_eq!(
+        pattern.evaluate(&layer),
+        Err(EvaluationError::Shape(unknown_x_and_y()))
+    );
+    assert_eq!(
+        Graph::compile([output("pattern", pattern)], &layer).map(|_| ()),
+        Err(unknown_x_and_y())
     );
 }
 
@@ -1076,7 +1138,7 @@ fn a_leaf_no_sequence_is_labelled_with_is_an_unknown_label() {
 fn a_tree_that_does_not_compile_over_sequences_lists_its_shape_errors() {
     let sequences = sequences();
     assert_eq!(
-        (!leaf("p")).evaluate(&sequences),
+        (!leaf("p")).evaluate(&over(&sequences)),
         Err(EvaluationError::Shape(vec![ShapeError::WrongShape {
             node: "¬p".to_owned(),
             operator: Operator::Not,
@@ -1094,23 +1156,29 @@ fn an_open_interval_gives_the_not_implemented_error_naming_its_sequence() {
         label: "door".to_owned(),
     });
     let refused = Err(open_interval.clone());
-    assert_eq!(leaf("a").and(leaf("door")).evaluate(&sequences), refused);
+    assert_eq!(
+        leaf("a").and(leaf("door")).evaluate(&over(&sequences)),
+        refused
+    );
     assert_eq!(
         leaf("a")
             .or(leaf("a"))
             .or(leaf("door"))
-            .evaluate(&sequences),
+            .evaluate(&over(&sequences)),
         refused
     );
-    assert_eq!((!leaf("door")).evaluate(&sequences), refused);
-    assert_eq!(leaf("door").shift(1).evaluate(&sequences), refused);
-    assert_eq!(leaf("door").transform(1, 2).evaluate(&sequences), refused);
+    assert_eq!((!leaf("door")).evaluate(&over(&sequences)), refused);
+    assert_eq!(leaf("door").shift(1).evaluate(&over(&sequences)), refused);
+    assert_eq!(
+        leaf("door").transform(1, 2).evaluate(&over(&sequences)),
+        refused
+    );
     assert_eq!(
         open_interval.to_string(),
         "the timeline `door` has an open interval, which operators do not support yet"
     );
     // A leaf on its own is read, not operated on.
-    let read = leaf("door").evaluate(&sequences).unwrap();
+    let read = leaf("door").evaluate(&over(&sequences)).unwrap();
     assert!(read.as_time_interval().unwrap().is_open());
     assert_eq!(read.label(), "door");
 }
@@ -1158,7 +1226,7 @@ fn the_sequences_layer_gives_the_shape_of_each_label() {
     assert_eq!(bindings.get("z"), None);
     assert_eq!(
         bindings.read("z").map(|_| ()),
-        Err(EvaluationError::UnboundLeaf {
+        Err(EvaluationError::UnknownStream {
             name: "z".to_owned()
         })
     );
@@ -1220,8 +1288,8 @@ fn both_engines_agree_on_random_trees() {
         sequences.push(Sequence::from(TimePointSequence::from_events("p", points)));
 
         let tree = interval_tree(random, 4, &INTERVAL_NAMES);
-        let over_events = tree.evaluate_events(&bindings).unwrap();
-        let over_sequences = tree.evaluate(&sequences).unwrap();
+        let over_events = tree.evaluate(&bindings).unwrap();
+        let over_sequences = tree.evaluate(&over(&sequences)).unwrap();
         assert_eq!(
             spans_of(&over_sequences),
             intervals(&over_events),
@@ -1230,8 +1298,8 @@ fn both_engines_agree_on_random_trees() {
         assert_eq!(over_sequences.label(), tree.to_string());
 
         let tree = point_tree(random, 3);
-        let over_events = tree.evaluate_events(&bindings).unwrap();
-        let over_sequences = tree.evaluate(&sequences).unwrap();
+        let over_events = tree.evaluate(&bindings).unwrap();
+        let over_sequences = tree.evaluate(&over(&sequences)).unwrap();
         let as_values: Vec<TimePointEvent<Value>> = over_sequences
             .as_time_point::<i64>()
             .expect("the result is points of integers")

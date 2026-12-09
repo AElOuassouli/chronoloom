@@ -3,8 +3,9 @@
 An `Expression` describes a timeline as data: a tree of operators over named
 leaves, such as `transform(a ∧ ¬b, 2, 5)`. Its leaves are names, bound to
 data only when it is evaluated, so an expression is a value of its own: a
-pattern over time that can be kept, compared, printed and evaluated over any
-data that binds its names. The `expression` module holds it, beside the
+pattern over time that can be kept (saved, with its operators, behind the
+`serde` feature), compared, printed and evaluated over any data that binds
+its names. The `expression` module holds it, beside the
 processors' `Formula`, which it does not replace yet.
 
 ## Writing an expression
@@ -94,19 +95,22 @@ assert_eq!(errors[1].to_string(), "`transform(p, 1, 2)`: the operator does not t
 ## Evaluating
 
 The same expression is evaluated by two engines, which differ only in what a
-leaf names. Asking and building are the same evaluation: the result is
-returned, and a yes or no question is whether it is empty.
+leaf names; one method, `Expression::evaluate`, runs it on either, given the
+bindings of that engine. Asking and building are the same evaluation: the
+result is returned, and a yes or no question is whether it is empty.
 
 - **Over events**, `EventBindings` binds each name to a list of intervals or
-  of points, and `Expression::evaluate_events` gives an `EventList`: the
-  maximal intervals, or points sorted by time.
-- **Over sequences**, each name is the label of a `Sequence` in a collection,
-  no system needed, and `Expression::evaluate` gives a sequence labelled with
-  the expression written out. `StreamSystem::evaluate` does the same over the
-  system's streams, which it only reads.
+  of points, and `evaluate` gives an `EventList`: the maximal intervals, or
+  points sorted by time.
+- **Over sequences**, `SequenceBindings` reads each name as the label of a
+  `Sequence` in a collection, no system needed, and `evaluate` gives a
+  sequence labelled with the expression written out. `StreamSystem::evaluate`
+  does the same over the system's streams, which it only reads.
 
 ```rust
-use chronoloom::expression::{EvaluationError, EventBindings, Expression};
+use chronoloom::expression::{
+    EvaluationError, EventBindings, Expression, SequenceBindings, ShapeError,
+};
 use chronoloom::{Sequence, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
 
 let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
@@ -116,33 +120,38 @@ let expected = [TimeIntervalEvent::span(1, 5).unwrap(), TimeIntervalEvent::span(
 let bindings = EventBindings::new()
     .intervals("a", [TimeIntervalEvent::span(0, 10).unwrap()])
     .intervals("b", [TimeIntervalEvent::span(4, 6).unwrap()]);
-let events = pattern.evaluate_events(&bindings).unwrap();
+let events = pattern.evaluate(&bindings).unwrap();
 assert_eq!(events.as_intervals(), Some(&expected[..]));
 
 // Over sequences: the same intervals, under the expression written out.
 let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10).unwrap()]);
 let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6).unwrap()]);
 let (a, b) = (Sequence::from(a), Sequence::from(b));
-let result = pattern.evaluate([&a, &b]).unwrap();
+let sequences = SequenceBindings::new([&a, &b]).unwrap();
+let result = pattern.evaluate(&sequences).unwrap();
 assert_eq!(result.label(), "shift(a ∧ ¬b, 1)");
 assert_eq!(result.as_time_interval().unwrap().as_slice(), expected);
 
 // Over the streams of a system: the same result.
 let mut room = StreamSystem::batch();
 room.insert_stream(a.clone()).unwrap();
-room.insert_stream(b).unwrap();
+room.insert_stream(b.clone()).unwrap();
 assert_eq!(room.evaluate(&pattern), Ok(result));
 
-// A leaf no sequence is labelled with.
+// Streams no sequence is labelled with: every one is listed.
+let unknown = |name: &str| ShapeError::UnknownStream { name: name.to_owned() };
 assert_eq!(
-    Expression::leaf("c").evaluate([&a]),
-    Err(EvaluationError::UnknownLabel { label: "c".to_owned() }),
+    Expression::leaf("a").and(Expression::leaf("c")).and(Expression::leaf("d")).evaluate(&sequences),
+    Err(EvaluationError::Shape(vec![unknown("c"), unknown("d")])),
 );
 ```
 
-Over sequences, two sequences with the same label are refused
-(`EvaluationError::DuplicateLabel`), and so is an operator given a timeline
-with an open span (`EvaluationError::Operator`, holding
+A stream the bindings do not know is `ShapeError::UnknownStream`, on either
+engine, and `evaluate` lists every one of them, inside
+`EvaluationError::Shape`, before evaluating anything. Over sequences, two
+sequences with the same label are refused (`EvaluationError::DuplicateLabel`,
+from `SequenceBindings::new`), and so is an operator given a timeline with an
+open span (`EvaluationError::Operator`, holding
 `OperatorError::OpenInterval` with its label).
 
 ## Rules of this first version

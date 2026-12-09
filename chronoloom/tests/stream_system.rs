@@ -11,7 +11,7 @@ mod time_order;
 use std::collections::{BTreeMap, HashSet};
 use std::error::Error as _;
 
-use chronoloom::expression::{EvaluationError, Expression};
+use chronoloom::expression::{EvaluationError, Expression, SequenceBindings, ShapeError};
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
 use chronoloom::{
     DType, Event, IntervalError, ObservationTime, Sequence, SequenceError, TimeIntervalSequence,
@@ -952,6 +952,7 @@ fn evaluating_an_expression_reads_the_streams_as_the_sequences_engine_does() {
     let difference = Expression::leaf("a")
         .and(!Expression::leaf("b"))
         .transform(2, 5);
+    let streams = SequenceBindings::new(&streams).unwrap();
     let result = system.evaluate(&difference).unwrap();
     assert_eq!(Ok(&result), difference.evaluate(&streams).as_ref());
     assert_eq!(result.label(), "transform(a ∧ ¬b, 2, 5)");
@@ -960,9 +961,9 @@ fn evaluating_an_expression_reads_the_streams_as_the_sequences_engine_does() {
     assert_eq!(system.evaluate(&earlier), earlier.evaluate(&streams));
     assert_eq!(
         system.evaluate(&Expression::leaf("z")),
-        Err(EvaluationError::UnknownLabel {
-            label: "z".to_owned()
-        })
+        Err(EvaluationError::Shape(vec![ShapeError::UnknownStream {
+            name: "z".to_owned()
+        }]))
     );
     assert_eq!(system, before);
 }

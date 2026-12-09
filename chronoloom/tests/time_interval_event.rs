@@ -1,4 +1,9 @@
+#[path = "common/random.rs"]
+mod common;
+
+use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
+use common::{for_each_seed, property_cases, spans_within, Random};
 use std::collections::BTreeSet;
 
 #[test]
@@ -331,4 +336,277 @@ fn after_open_span_error_displays_both_starts() {
         error.to_string(),
         "the span starting at (20) cannot follow the open span opened at (10)"
     );
+}
+
+// The operators on lists of intervals.
+
+/// The window the operator properties draw their intervals from.
+const WINDOW_START: i64 = -64;
+const WINDOW_END: i64 = 64;
+
+/// How far the properties shift, so every instant the oracle checks stays
+/// well inside the range of a timestamp.
+const LARGEST_SHIFT: i64 = 8;
+
+/// The instants the oracle checks: the window, and every instant a shift or a
+/// transform can move a span to.
+fn checked_instants() -> std::ops::Range<i64> {
+    (WINDOW_START - 2 * LARGEST_SHIFT)..(WINDOW_END + 2 * LARGEST_SHIFT)
+}
+
+/// Random intervals inside the window, in any order, overlapping and touching.
+fn window_intervals(random: &mut Random) -> Vec<TimeIntervalEvent<()>> {
+    spans_within(random, 8, WINDOW_START, WINDOW_END)
+}
+
+/// A shift for the properties, in `[-LARGEST_SHIFT, LARGEST_SHIFT]`.
+fn random_shift(random: &mut Random) -> i64 {
+    random.between(-LARGEST_SHIFT, LARGEST_SHIFT + 1)
+}
+
+/// The oracle's truth function of a list of intervals: whether one covers
+/// `instant`.
+fn covers<T>(intervals: &[TimeIntervalEvent<T>], instant: i64) -> bool {
+    intervals
+        .iter()
+        .any(|interval| interval.start() <= instant && instant < interval.end())
+}
+
+/// The maximal runs of instants inside the checked instants that `holds`,
+/// found instant by instant: the normalized form of what it describes.
+fn runs(holds: impl Fn(i64) -> bool) -> Vec<TimeIntervalEvent<()>> {
+    let mut found = Vec::new();
+    let mut run_start = None;
+    for instant in checked_instants() {
+        match (holds(instant), run_start) {
+            (true, None) => run_start = Some(instant),
+            (false, Some(start)) => {
+                found.push(span(start, instant));
+                run_start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = run_start {
+        found.push(span(start, checked_instants().end));
+    }
+    found
+}
+
+/// Sorted, disjoint, and no two spans touching.
+fn assert_normalized(spans: &[TimeIntervalEvent<()>]) {
+    for pair in spans.windows(2) {
+        assert!(
+            pair[0].end() < pair[1].start(),
+            "{:?} and {:?} are out of order, overlap or touch",
+            pair[0],
+            pair[1],
+        );
+    }
+}
+
+/// Every checked instant is in `result` exactly when `holds` says so.
+fn assert_instants(result: &[TimeIntervalEvent<()>], holds: impl Fn(i64) -> bool) {
+    assert_normalized(result);
+    for instant in checked_instants() {
+        assert_eq!(
+            covers(result, instant),
+            holds(instant),
+            "at instant {instant}"
+        );
+    }
+}
+
+#[test]
+fn and_holds_exactly_where_both_do() {
+    for_each_seed(property_cases(), |random, _| {
+        let first = window_intervals(random);
+        let second = window_intervals(random);
+        assert_instants(&and(&first, &second), |t| {
+            covers(&first, t) && covers(&second, t)
+        });
+    });
+}
+
+#[test]
+fn or_holds_exactly_where_either_does() {
+    for_each_seed(property_cases(), |random, _| {
+        let first = window_intervals(random);
+        let second = window_intervals(random);
+        assert_instants(&or(&first, &second), |t| {
+            covers(&first, t) || covers(&second, t)
+        });
+    });
+}
+
+#[test]
+fn not_holds_exactly_where_the_input_does_not_up_to_both_ends_of_the_range() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let complement = not(&intervals);
+        assert_instants(&complement, |t| !covers(&intervals, t));
+
+        // Every input is inside the window, so the complement reaches both
+        // ends of the range.
+        assert_eq!(
+            complement.first().map(TimeIntervalEvent::start),
+            Some(i64::MIN)
+        );
+        assert_eq!(
+            complement.last().map(TimeIntervalEvent::end),
+            Some(i64::MAX)
+        );
+        assert!(covers(&complement, i64::MIN));
+        assert!(covers(&complement, i64::MAX - 1));
+    });
+}
+
+#[test]
+fn shift_holds_exactly_where_the_input_did_before_the_shift() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let alpha = random_shift(random);
+        assert_instants(&shift(&intervals, alpha), |t| covers(&intervals, t - alpha));
+    });
+}
+
+#[test]
+fn transform_moves_both_ends_of_every_maximal_run() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let alpha = random_shift(random);
+        let beta = random_shift(random);
+        // The transform reads its input as the instants it covers: each
+        // maximal run `[s, e)` of them covers `[s + alpha, e + beta)`.
+        let moved = runs(|t| covers(&intervals, t));
+        assert_instants(&transform(&intervals, alpha, beta), |t| {
+            moved
+                .iter()
+                .any(|run| run.start() + alpha <= t && t < run.end() + beta)
+        });
+    });
+}
+
+#[test]
+fn and_and_or_commute() {
+    for_each_seed(property_cases(), |random, _| {
+        let first = window_intervals(random);
+        let second = window_intervals(random);
+        assert_eq!(and(&first, &second), and(&second, &first));
+        assert_eq!(or(&first, &second), or(&second, &first));
+    });
+}
+
+#[test]
+fn not_twice_normalizes() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        assert_eq!(not(&not(&intervals)), runs(|t| covers(&intervals, t)));
+    });
+}
+
+#[test]
+fn shifting_back_normalizes() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let alpha = random_shift(random);
+        assert_eq!(
+            shift(&shift(&intervals, alpha), -alpha),
+            runs(|t| covers(&intervals, t)),
+        );
+    });
+}
+
+#[test]
+fn a_transform_by_the_same_offset_is_a_shift() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let alpha = random_shift(random);
+        assert_eq!(
+            transform(&intervals, alpha, alpha),
+            shift(&intervals, alpha)
+        );
+    });
+}
+
+#[test]
+fn operators_on_empty_inputs() {
+    let empty: [TimeIntervalEvent<()>; 0] = [];
+
+    assert_eq!(and(&empty, &empty), []);
+    assert_eq!(and(&[span(0, 5)], &empty), []);
+    assert_eq!(or(&empty, &empty), []);
+    assert_eq!(or(&empty, &[span(0, 5)]), [span(0, 5)]);
+    assert_eq!(not(&empty), [span(i64::MIN, i64::MAX)]);
+    assert_eq!(shift(&empty, 3), []);
+    assert_eq!(transform(&empty, 3, -3), []);
+}
+
+#[test]
+fn touching_intervals_merge_under_or_and_do_not_intersect_under_and() {
+    let first = [span(0, 5)];
+    let second = [span(5, 9)];
+
+    assert_eq!(or(&first, &second), [span(0, 9)]);
+    assert_eq!(and(&first, &second), []);
+}
+
+#[test]
+fn touching_intervals_in_one_input_come_out_merged() {
+    let touching = [span(5, 9), span(0, 5)];
+
+    assert_eq!(shift(&touching, 1), [span(1, 10)]);
+    assert_eq!(not(&touching), [span(i64::MIN, 0), span(9, i64::MAX)]);
+}
+
+#[test]
+fn transform_reads_its_input_normalized() {
+    // Cut into two touching pieces or not, the input covers `[0, 10)`.
+    assert_eq!(transform(&[span(0, 5), span(5, 10)], 2, 0), [span(2, 10)]);
+}
+
+#[test]
+fn operators_drop_values_of_different_types() {
+    let measured = [TimeIntervalEvent::new(0, 5, 21.5_f64).expect("0 < 5")];
+    let labelled = [TimeIntervalEvent::new(3, 9, "warm-up").expect("3 < 9")];
+
+    assert_eq!(and(&measured, &labelled), [span(3, 5)]);
+    assert_eq!(or(&measured, &labelled), [span(0, 9)]);
+}
+
+#[test]
+fn bounds_at_the_ends_of_the_range_stay_put() {
+    assert_eq!(shift(&[span(i64::MIN, 0)], 5), [span(i64::MIN, 5)]);
+    assert_eq!(shift(&[span(0, i64::MAX)], -5), [span(-5, i64::MAX)]);
+    assert_eq!(
+        transform(&[span(i64::MIN, i64::MAX)], 7, -7),
+        [span(i64::MIN, i64::MAX)],
+    );
+}
+
+#[test]
+fn other_bounds_saturate_and_a_span_squeezed_to_nothing_is_dropped() {
+    assert_eq!(shift(&[span(i64::MAX - 3, i64::MAX - 1)], 10), []);
+    assert_eq!(shift(&[span(i64::MIN + 1, i64::MIN + 3)], -10), []);
+    assert_eq!(
+        shift(&[span(i64::MAX - 10, i64::MAX - 1)], 5),
+        [span(i64::MAX - 5, i64::MAX)],
+    );
+}
+
+#[test]
+fn not_at_the_ends_of_the_range() {
+    assert_eq!(not(&[span(i64::MIN, i64::MAX)]), []);
+    assert_eq!(not(&[span(i64::MIN, 0)]), [span(0, i64::MAX)]);
+    assert_eq!(not(&[span(0, i64::MAX)]), [span(i64::MIN, 0)]);
+}
+
+#[test]
+fn a_transform_that_empties_every_interval() {
+    assert_eq!(transform(&[span(0, 2), span(5, 6), span(9, 12)], 2, -2), []);
+}
+
+#[test]
+fn a_transform_that_widens_intervals_merges_them() {
+    assert_eq!(transform(&[span(0, 2), span(4, 6)], 0, 3), [span(0, 9)]);
 }

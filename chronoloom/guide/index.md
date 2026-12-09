@@ -17,8 +17,10 @@ beneath it:
 - **Stream systems**: a `StreamSystem` holds sequences under their labels as
   one dataset, and records events into them by label.
 
-Over a stream system, a `Processor` is a formula that turns points into
-timelines and timelines into new ones. Behind features, systems and processors
+Over any of the first two layers, an `Expression` is a tree of operators
+over named leaves (`transform(a ∧ ¬b, 2, 5)`), evaluated over events or over
+sequences, a stream system's included. Over a stream system, a `Processor` is
+a formula that turns points into timelines and timelines into new ones. Behind features, systems and processors
 save and load, and a processor has a JSON Schema.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
@@ -30,7 +32,7 @@ The guide follows the layers: [primitives](primitives.md);
 [what was observed](what-was-observed.md) (and the datasets a stream system
 describes), [open spans](open-spans.md) and
 [recording events](recording-events.md); [stream systems](stream-systems.md);
-then the [processors](processors.md) evaluated over a system,
+then [expressions](expressions.md), the [processors](processors.md) evaluated over a system,
 [cleaning a stream](cleaning-a-stream.md), and
 [saving and loading](saving-and-loading.md). What the library does not do yet
 is in [not here yet](not-here-yet.md), with the modes of a stream system.

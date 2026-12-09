@@ -14,11 +14,11 @@ use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use super::labels;
-use super::normalization::absorb;
 use super::ongoing::{
     difference_since, intersection_since, symmetric_difference_since, union_since,
 };
 use super::TimeIntervalSequence;
+use crate::primitives::interval::spans::{intersection_spans, union_spans};
 
 impl TimeIntervalSequence {
     /// The instants covered by **either** timeline.
@@ -227,72 +227,6 @@ impl TimeIntervalSequence {
             None
         }
     }
-}
-
-/// The union of two normalized span lists, normalized, in one pass.
-pub(crate) fn union_spans(
-    first: &[TimeIntervalEvent<()>],
-    second: &[TimeIntervalEvent<()>],
-) -> Vec<TimeIntervalEvent<()>> {
-    // At most every span from both sides survives, so this capacity is an
-    // exact upper bound.
-    let mut spans = Vec::with_capacity(first.len() + second.len());
-    let (mut i, mut j) = (0, 0);
-
-    loop {
-        // Take whichever side starts earlier. A tie can go either way,
-        // since the two will merge regardless.
-        let next = match (first.get(i), second.get(j)) {
-            (Some(mine), Some(theirs)) => {
-                if mine.start() <= theirs.start() {
-                    i += 1;
-                    *mine
-                } else {
-                    j += 1;
-                    *theirs
-                }
-            }
-            (Some(mine), None) => {
-                i += 1;
-                *mine
-            }
-            (None, Some(theirs)) => {
-                j += 1;
-                *theirs
-            }
-            (None, None) => break,
-        };
-
-        absorb(&mut spans, next);
-    }
-
-    spans
-}
-
-/// The intersection of two normalized span lists, normalized, in one pass.
-pub(crate) fn intersection_spans(
-    first: &[TimeIntervalEvent<()>],
-    second: &[TimeIntervalEvent<()>],
-) -> Vec<TimeIntervalEvent<()>> {
-    let mut spans = Vec::new();
-    let (mut i, mut j) = (0, 0);
-
-    while let (Some(mine), Some(theirs)) = (first.get(i), second.get(j)) {
-        // What the pair shares is the primitive's business, not this loop's.
-        if let Some(overlap) = mine.intersection(theirs) {
-            spans.push(overlap);
-        }
-
-        // Whichever ends first cannot reach anything still to come, so it is
-        // safe to drop. That is the entire trick.
-        if mine.end() < theirs.end() {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-
-    spans
 }
 
 /// The part of `first` not covered by `second`, normalized, in one pass.

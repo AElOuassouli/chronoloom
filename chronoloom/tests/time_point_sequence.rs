@@ -1,4 +1,9 @@
+#[path = "common/random.rs"]
+mod common;
+
+use chronoloom::primitives::time_point::operators as event_operators;
 use chronoloom::primitives::TimePointEvent;
+use chronoloom::sequences::time_point::operators::shift;
 use chronoloom::sequences::{ObservationTime, TimePointSequence, Unit};
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -574,4 +579,112 @@ fn equality_includes_the_unit() {
     assert_ne!(seconds, milliseconds);
     assert_ne!(seconds, none);
     assert_eq!(seconds, seconds.clone());
+}
+
+// The operators on point sequences.
+
+/// A random point sequence of `label`, sometimes observed over more or less
+/// than its events, which the operators must ignore.
+fn random_points(random: &mut common::Random, label: &str) -> TimePointSequence<u64> {
+    let drawn = random.below(9);
+    let events = (0..drawn)
+        .map(|order| {
+            TimePointEvent::new(
+                random.between(common::DOMAIN_START, common::DOMAIN_END),
+                order,
+            )
+        })
+        .collect();
+    let sequence = TimePointSequence::from_events(label, events);
+    match common::observation_time(random) {
+        Some(observation_time) if random.chance(1, 2) => {
+            sequence.with_observation_time(observation_time)
+        }
+        _ => sequence,
+    }
+}
+
+#[test]
+fn shift_gives_the_points_of_the_event_shift_under_the_label_given() {
+    common::for_each_seed(common::property_cases(), |random, _| {
+        let points = random_points(random, "p");
+        let alpha = random.between(-10, 10);
+
+        let shifted = shift(&points, alpha, "p shifted");
+
+        assert_eq!(
+            shifted.as_slice(),
+            event_operators::shift(points.as_slice(), alpha).as_slice()
+        );
+        assert_eq!(shifted.label(), "p shifted");
+        assert_eq!(shifted.unit(), None);
+        assert_eq!(
+            shifted.observation_time(),
+            Some(ObservationTime::everything())
+        );
+    });
+}
+
+#[test]
+fn a_shifted_sequence_is_observed_over_everything() {
+    let mut points = TimePointSequence::from_events(
+        "p",
+        vec![TimePointEvent::new(10, 'a'), TimePointEvent::new(20, 'b')],
+    )
+    .with_observation_time(ObservationTime::new(0, 100).unwrap());
+    points.set_unit(Some(Unit::Seconds));
+
+    let shifted = shift(&points, 5, "later");
+
+    assert_eq!(
+        shifted
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect::<Vec<_>>(),
+        [15, 25]
+    );
+    assert_eq!(
+        shifted.observation_time(),
+        Some(ObservationTime::everything())
+    );
+    assert_eq!(shifted.unit(), None);
+}
+
+#[test]
+fn shifting_an_empty_sequence_gives_an_empty_one() {
+    let empty = TimePointSequence::<f64>::new("empty");
+
+    let shifted = shift(&empty, 5, "shifted");
+
+    assert!(shifted.is_empty());
+    assert_eq!(shifted.label(), "shifted");
+    assert_eq!(
+        shifted.observation_time(),
+        Some(ObservationTime::everything())
+    );
+}
+
+#[test]
+fn a_point_shifted_onto_the_last_instant_is_kept() {
+    let points = TimePointSequence::from_events(
+        "p",
+        vec![
+            TimePointEvent::new(0, 'a'),
+            TimePointEvent::new(i64::MAX - 1, 'b'),
+        ],
+    );
+
+    let shifted = shift(&points, 5, "later");
+
+    assert_eq!(
+        shifted
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect::<Vec<_>>(),
+        [5, i64::MAX]
+    );
+    assert_eq!(
+        shifted.observation_time(),
+        Some(ObservationTime::everything())
+    );
 }

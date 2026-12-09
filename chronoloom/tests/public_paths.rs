@@ -6,15 +6,24 @@
 //! re-exports at the crate root.
 #![allow(unused_imports)]
 
+use chronoloom::expression::OperatorError as ExpressionOperatorError;
+use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
+use chronoloom::primitives::time_point::operators::shift as shift_points;
 use chronoloom::primitives::time_point::TimePointEvent;
 use chronoloom::primitives::{
     DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,
     Value, ValueTypeError,
 };
 use chronoloom::processing::{Condition, DType, Events, Formula, Pattern, ProcessError, Recipe};
+use chronoloom::sequences::interval::operators::{
+    and as and_timelines, not as not_timeline, or as or_timelines, shift as shift_timeline,
+    transform as transform_timeline,
+};
 use chronoloom::sequences::interval::TimeIntervalSequence;
+use chronoloom::sequences::time_point::operators::shift as shift_point_sequence;
 use chronoloom::sequences::time_point::TimePointSequence;
+use chronoloom::sequences::OperatorError as SequencesOperatorError;
 use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
     SequenceError as SequencesSequenceError, Unit as SequencesUnit,
@@ -85,6 +94,10 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     let primitives: PrimitivesDType = root;
     assert_eq!(primitives, SequencesDType::Float);
 
+    same(
+        core::marker::PhantomData::<SequencesOperatorError>,
+        core::marker::PhantomData::<ExpressionOperatorError>,
+    );
     same(
         core::marker::PhantomData::<Value>,
         core::marker::PhantomData::<RootValue>,

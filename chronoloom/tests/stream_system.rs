@@ -1,5 +1,5 @@
 //! A stream system: its mode and its sequences by label, recording by
-//! delegating to them.
+//! delegating to them, and evaluating expressions over them.
 
 #[path = "common/random.rs"]
 mod common;
@@ -11,6 +11,7 @@ mod time_order;
 use std::collections::{BTreeMap, HashSet};
 use std::error::Error as _;
 
+use chronoloom::expression::{EvaluationError, Expression, SequenceBindings, ShapeError};
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
 use chronoloom::{
     DType, Event, IntervalError, ObservationTime, Sequence, SequenceError, TimeIntervalSequence,
@@ -925,4 +926,89 @@ fn a_span_inside_a_span_closed_in_the_same_batch_is_accepted_as_in_a_later_one()
 
     assert_eq!(bounds(whole.intervals("up").unwrap()), [(0, 15)]);
     assert_eq!(whole, cut);
+}
+
+#[test]
+fn evaluating_an_expression_reads_the_streams_as_the_sequences_engine_does() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("a", vec![span(0, 10)]))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("b", vec![span(3, 9)]))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "p",
+            vec![TimePointEvent::new(5, 1.5_f64)],
+        ))
+        .unwrap();
+    let before = system.clone();
+    let streams: Vec<Sequence> = system
+        .labels()
+        .map(|label| system.get(label).unwrap().clone())
+        .collect();
+
+    let difference = Expression::leaf("a")
+        .and(!Expression::leaf("b"))
+        .transform(2, 5);
+    let streams = SequenceBindings::new(&streams).unwrap();
+    let result = system.evaluate(&difference).unwrap();
+    assert_eq!(Ok(&result), difference.evaluate(&streams).as_ref());
+    assert_eq!(result.label(), "transform(a ∧ ¬b, 2, 5)");
+
+    let earlier = Expression::leaf("p").shift(-3);
+    assert_eq!(system.evaluate(&earlier), earlier.evaluate(&streams));
+    assert_eq!(
+        system.evaluate(&Expression::leaf("z")),
+        Err(EvaluationError::Shape(vec![ShapeError::UnknownStream {
+            name: "z".to_owned()
+        }]))
+    );
+    assert_eq!(system, before);
+}
+
+#[test]
+fn inserting_a_result_widens_the_system_unless_it_is_narrowed_first() {
+    let window = observed(0, 100);
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::new("b"))
+        .unwrap();
+    system
+        .record_batch(batch([
+            ("a", vec![interval(0, Some(10))]),
+            ("b", vec![interval(5, Some(30))]),
+        ]))
+        .unwrap();
+    system.set_observation_time(window).unwrap();
+    let result = system
+        .evaluate(&Expression::leaf("a").and(Expression::leaf("b")))
+        .unwrap();
+    assert_eq!(
+        result.observation_time(),
+        Some(ObservationTime::everything())
+    );
+
+    // As it is: every stream is observed over the whole range, and reads
+    // known inactive where nothing was recording.
+    let mut widened = system.clone();
+    widened.insert_stream(result.clone()).unwrap();
+    assert_observed_over(&widened, Some(ObservationTime::everything()));
+    let a = widened.intervals("a").unwrap();
+    assert!(a.is_observed(500) && !a.contains(500));
+
+    // Narrowed to the system's window first: the system keeps its own.
+    let Sequence::Interval(timeline) = result else {
+        panic!("a ∧ b is a timeline");
+    };
+    system
+        .insert_stream(timeline.with_observation_time(window))
+        .unwrap();
+    assert_observed_over(&system, Some(window));
+    assert_eq!(system.intervals("a ∧ b").unwrap()[0].bounds(), (5, 10));
+    assert!(!system.intervals("a").unwrap().is_observed(500));
 }

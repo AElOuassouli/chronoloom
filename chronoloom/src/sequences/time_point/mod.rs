@@ -7,6 +7,7 @@ use crate::sequences::Unit;
 mod accessors;
 mod changes;
 mod mutation;
+pub mod operators;
 mod queries;
 mod slice;
 mod traits;
@@ -76,6 +77,9 @@ mod traits;
 /// A sequence may say what [`Unit`] its values are in, with [`set_unit`]; a
 /// new one has none. Every operation that derives a sequence from this one
 /// keeps it, and equality includes it.
+///
+/// The functions of [`operators`] apply the operators an expression is built
+/// from, reading the events only and ignoring the observation time.
 ///
 /// [`label`]: TimePointSequence::label
 /// [`set_label`]: TimePointSequence::set_label

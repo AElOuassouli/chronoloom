@@ -1,0 +1,339 @@
+//! An expression: operators applied to named leaves.
+
+use core::fmt;
+
+use super::operator::Operator;
+use super::properties::Causality;
+use crate::primitives::Timestamp;
+
+/// A tree of [`Operator`]s over named leaves: a pattern over time, evaluated
+/// over any data that binds its names.
+///
+/// A leaf is a **name** ([`Expression::leaf`]); an inner node is an operator
+/// applied to argument expressions. Everything is an operator: logic (`¬`,
+/// `∧`, `∨`) and time (`shift`, `transform`) today, more later, each with a
+/// signature, a category and a causality (see [`Operator`]).
+///
+/// ```
+/// use chronoloom::expression::{Causality, Expression, Shape};
+///
+/// let a = Expression::leaf("a");
+/// let b = Expression::leaf("b");
+/// let pattern = a.and(!b).transform(2, 5);
+///
+/// assert_eq!(pattern.to_string(), "transform(a ∧ ¬b, 2, 5)");
+/// assert_eq!(pattern.leaves(), ["a", "b"]);
+/// assert_eq!(pattern.causality(), Causality::PastOnly);
+/// assert_eq!(pattern.shape(|_| Some(Shape::Intervals)), Ok(Shape::Intervals));
+/// ```
+///
+/// # Patterns
+///
+/// Leaves are names, bound to data only when the expression is evaluated, so
+/// an expression is a value of its own, independent of any data: a pattern
+/// that can be kept, shown, compared and evaluated over any set of events or
+/// sequences to see when it occurs. Asking and building are the same
+/// expression evaluated the same way; they differ only in what is done with
+/// the result, returned to read or kept under an output name. A yes or no
+/// question is whether the result is empty.
+///
+/// # Evaluation
+///
+/// An expression runs at a [`Layer`](super::Layer), which binds its names,
+/// by one of two engines, through one method, [`Expression::evaluate`],
+/// given the bindings of either. The engine over events binds each name to
+/// the events it stands for ([`EventBindings`](super::EventBindings)); the
+/// engine over sequences reads each name as the label of a sequence
+/// ([`SequenceBindings`](super::SequenceBindings), and
+/// [`StreamSystem::evaluate`] over the streams of a system). Evaluating always
+/// goes through a [`Graph`](super::Graph), which checks the tree against the
+/// layer and lists every error first, every stream the layer does not know
+/// included; both engines give the same intervals or points:
+///
+/// ```
+/// use chronoloom::expression::{EventBindings, Expression, SequenceBindings};
+/// use chronoloom::primitives::TimeIntervalEvent;
+/// use chronoloom::sequences::TimeIntervalSequence;
+/// use chronoloom::Sequence;
+///
+/// let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
+/// let expected = [TimeIntervalEvent::span(1, 5)?, TimeIntervalEvent::span(7, 11)?];
+///
+/// // Over events: each name bound to a list of intervals.
+/// let bindings = EventBindings::new()
+///     .intervals("a", [TimeIntervalEvent::span(0, 10)?])
+///     .intervals("b", [TimeIntervalEvent::span(4, 6)?]);
+/// let events = pattern.evaluate(&bindings).expect("a and b are bound");
+/// assert_eq!(events.as_intervals(), Some(&expected[..]));
+///
+/// // Over sequences: each name the label of a sequence.
+/// let a = Sequence::from(TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]));
+/// let b = Sequence::from(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6)?]));
+/// let sequences = SequenceBindings::new([&a, &b]).expect("the labels differ");
+/// let sequence = pattern.evaluate(&sequences).expect("a and b are sequences");
+/// let timeline = sequence.as_time_interval().expect("the result is a timeline");
+/// assert_eq!(timeline.as_slice(), expected);
+/// assert_eq!(timeline.label(), "shift(a ∧ ¬b, 1)");
+/// # Ok::<(), chronoloom::primitives::IntervalError>(())
+/// ```
+///
+/// [`Expression::shape`] checks a tree against the [`Shape`](super::Shape)
+/// of each leaf alone, with no layer, and lists every error.
+///
+/// # Notation
+///
+/// An expression prints in a written notation, stable, that a parser can
+/// read back:
+///
+/// - `¬a`, `a ∧ b`, `a ∨ b`; `¬` binds tighter than `∧`, which binds tighter
+///   than `∨`, and parentheses are written only where they are needed:
+///   `(a ∨ b) ∧ c`, `¬(a ∧ b)`, `a ∨ b ∧ c`. An `∧` (or `∨`) of three or more
+///   arguments is written `a ∧ b ∧ c`; an `∧` argument of an `∧` keeps its
+///   parentheses, `(a ∧ b) ∧ c`, so the tree reads back as it was.
+/// - `shift(e, alpha)` and `transform(e, alpha, beta)`, the offsets as
+///   decimal integers: `shift(a ∨ b, -3)`.
+/// - A name that is a plain identifier (`[A-Za-z_][A-Za-z0-9_]*`) is written
+///   as it is; any other name is written in double quotes, with `"` and `\`
+///   escaped by a `\`: `"door open" ∧ "say \"hi\""`.
+///
+/// A node given a number of arguments its operator does not take (built with
+/// [`Expression::apply`]) still prints, but does not read back.
+///
+/// # Building
+///
+/// [`Expression::and`] and [`Expression::or`] chained on an `∧` (or an `∨`)
+/// add an argument to it, so `a.and(b).and(c)` is the one node `a ∧ b ∧ c`;
+/// `!a` is the complement. [`Expression::apply`] builds any node as it is
+/// given, checked only by [`Expression::shape`].
+///
+/// # Saving
+///
+/// Behind the `serde` feature, an expression is saved as its tree, each leaf
+/// `{"leaf": name}` and each node `{"apply": {"operator": .., "arguments":
+/// [..]}}`, and reads back to the same tree, so it writes the same notation.
+///
+/// [`StreamSystem::evaluate`]: crate::StreamSystem::evaluate
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Expression {
+    /// A name, bound to data when the expression is evaluated.
+    Leaf(String),
+    /// An operator applied to its arguments, in order.
+    Apply {
+        /// The operator of the node.
+        operator: Operator,
+        /// Its arguments, in order.
+        arguments: Vec<Expression>,
+    },
+}
+
+impl Expression {
+    /// A leaf named `name`.
+    pub fn leaf(name: impl Into<String>) -> Self {
+        Self::Leaf(name.into())
+    }
+
+    /// `operator` applied to `arguments`, as they are given.
+    pub fn apply(operator: Operator, arguments: Vec<Expression>) -> Self {
+        Self::Apply {
+            operator,
+            arguments,
+        }
+    }
+
+    /// The intersection of `self` and `other`, added to `self` when it is
+    /// already an intersection.
+    pub fn and(self, other: Expression) -> Self {
+        self.chain(Operator::And, other)
+    }
+
+    /// The union of `self` and `other`, added to `self` when it is already a
+    /// union.
+    pub fn or(self, other: Expression) -> Self {
+        self.chain(Operator::Or, other)
+    }
+
+    /// `self` moved by `alpha`.
+    pub fn shift(self, alpha: Timestamp) -> Self {
+        Self::apply(Operator::Shift { alpha }, vec![self])
+    }
+
+    /// `self`'s intervals, their starts moved by `alpha` and their ends by
+    /// `beta`.
+    pub fn transform(self, alpha: Timestamp, beta: Timestamp) -> Self {
+        Self::apply(Operator::Transform { alpha, beta }, vec![self])
+    }
+
+    /// The names the expression reads, in the order they first appear, each
+    /// once.
+    pub fn leaves(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        self.collect_leaves(&mut names);
+        names
+    }
+
+    /// How far ahead of an instant the expression reads to decide it: the
+    /// lookaheads add along each path from the root to a leaf, and the
+    /// largest path wins. An upper bound: each operator counts a negative
+    /// lookahead as zero (see [`Causality`]).
+    pub fn causality(&self) -> Causality {
+        match self {
+            Self::Leaf(_) => Causality::PastOnly,
+            Self::Apply {
+                operator,
+                arguments,
+            } => {
+                let below = arguments
+                    .iter()
+                    .map(Self::causality)
+                    .fold(Causality::PastOnly, Causality::furthest);
+                operator.causality().then(below)
+            }
+        }
+    }
+
+    fn chain(self, operator: Operator, other: Expression) -> Self {
+        match self {
+            Self::Apply {
+                operator: existing,
+                mut arguments,
+            } if existing == operator => {
+                arguments.push(other);
+                Self::apply(existing, arguments)
+            }
+            first => Self::apply(operator, vec![first, other]),
+        }
+    }
+
+    fn collect_leaves<'a>(&'a self, names: &mut Vec<&'a str>) {
+        match self {
+            Self::Leaf(name) => {
+                if !names.contains(&name.as_str()) {
+                    names.push(name);
+                }
+            }
+            Self::Apply { arguments, .. } => {
+                for argument in arguments {
+                    argument.collect_leaves(names);
+                }
+            }
+        }
+    }
+
+    /// How tightly the node binds in the notation: the higher, the tighter.
+    fn precedence(&self) -> u8 {
+        match self {
+            Self::Leaf(_) => ATOM,
+            Self::Apply { operator, .. } => match operator {
+                Operator::Or => OR,
+                Operator::And => AND,
+                Operator::Not => NOT,
+                Operator::Shift { .. } | Operator::Transform { .. } => ATOM,
+            },
+        }
+    }
+
+    /// Writes `self` as an argument that needs more than `floor` to stand
+    /// without parentheses.
+    fn write_above(&self, f: &mut fmt::Formatter<'_>, floor: u8) -> fmt::Result {
+        if self.precedence() > floor {
+            write!(f, "{self}")
+        } else {
+            write!(f, "({self})")
+        }
+    }
+}
+
+const OR: u8 = 1;
+const AND: u8 = 2;
+const NOT: u8 = 3;
+const ATOM: u8 = 4;
+
+impl core::ops::Not for Expression {
+    type Output = Expression;
+
+    /// The complement of `self`.
+    fn not(self) -> Expression {
+        Expression::apply(Operator::Not, vec![self])
+    }
+}
+
+impl fmt::Display for Expression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Leaf(name) => write_name(f, name),
+            Self::Apply {
+                operator,
+                arguments,
+            } => match operator {
+                Operator::Not if arguments.len() == 1 => {
+                    f.write_str("¬")?;
+                    write_arguments(f, arguments, NOT - 1, "")
+                }
+                Operator::Not => {
+                    f.write_str("¬(")?;
+                    write_arguments(f, arguments, 0, ", ")?;
+                    f.write_str(")")
+                }
+                Operator::And if arguments.len() > 1 => write_arguments(f, arguments, AND, " ∧ "),
+                Operator::Or if arguments.len() > 1 => write_arguments(f, arguments, OR, " ∨ "),
+                Operator::And | Operator::Or => {
+                    f.write_str(if *operator == Operator::And {
+                        "∧("
+                    } else {
+                        "∨("
+                    })?;
+                    write_arguments(f, arguments, 0, ", ")?;
+                    f.write_str(")")
+                }
+                Operator::Shift { alpha } => {
+                    f.write_str("shift(")?;
+                    write_arguments(f, arguments, 0, ", ")?;
+                    write!(f, ", {alpha})")
+                }
+                Operator::Transform { alpha, beta } => {
+                    f.write_str("transform(")?;
+                    write_arguments(f, arguments, 0, ", ")?;
+                    write!(f, ", {alpha}, {beta})")
+                }
+            },
+        }
+    }
+}
+
+fn write_arguments(
+    f: &mut fmt::Formatter<'_>,
+    arguments: &[Expression],
+    floor: u8,
+    separator: &str,
+) -> fmt::Result {
+    for (index, argument) in arguments.iter().enumerate() {
+        if index > 0 {
+            f.write_str(separator)?;
+        }
+        argument.write_above(f, floor)?;
+    }
+    Ok(())
+}
+
+fn write_name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
+    let mut characters = name.chars();
+    let plain = characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_');
+    if plain {
+        return f.write_str(name);
+    }
+    f.write_str("\"")?;
+    for character in name.chars() {
+        if character == '"' || character == '\\' {
+            f.write_str("\\")?;
+        }
+        write!(f, "{character}")?;
+    }
+    f.write_str("\"")
+}

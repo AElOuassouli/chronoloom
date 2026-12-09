@@ -3,8 +3,8 @@
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::primitives::interval::spans::normalize;
 use crate::primitives::{TimeIntervalEvent, TimePointEvent, Timestamp};
-use crate::sequences::interval::normalization::normalize;
 use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence, Unit};
 
 use super::point_values::{

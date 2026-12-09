@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
+use crate::expression::{EvaluationError, Expression, SequenceBindings};
 use crate::primitives::{Event, Timestamp};
 use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
@@ -121,6 +122,15 @@ use super::{DatasetMode, RecordError};
 /// assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 /// # Ok::<(), RecordError>(())
 /// ```
+///
+/// # Expressions
+///
+/// [`evaluate`](StreamSystem::evaluate) evaluates an [`Expression`] over the
+/// streams, each leaf the label of a stream: it calls
+/// [`Expression::evaluate`] with the system's streams and adds nothing, so
+/// the result is the same as over the sequences on their own. The system is
+/// not changed; the result, labelled with the expression written out, can be
+/// inserted as a new stream.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// How the system takes its data.
@@ -291,6 +301,14 @@ impl StreamSystem {
     /// system's observation time to cover the sequence's, and give it to
     /// every stream, the new one included.
     ///
+    /// The result of an operator, from [`evaluate`](Self::evaluate) among
+    /// others, is observed over [`ObservationTime::everything`]: inserted as
+    /// it is, it widens every stream to the whole range, so instants nobody
+    /// recorded read known inactive and an open span is stored up to the end
+    /// of time. Narrow it to your own window first, with
+    /// [`TimeIntervalSequence::with_observation_time`] or
+    /// [`TimePointSequence::with_observation_time`].
+    ///
     /// # Errors
     ///
     /// [`RecordError::Duplicate`] if the system already holds a stream with
@@ -432,6 +450,27 @@ impl StreamSystem {
             ),
             streams: streams::slice(&self.streams, bounds),
         }
+    }
+
+    /// The value of `expression` over the system's streams, each leaf the
+    /// label of a stream, as [`Expression::evaluate`] gives it; the streams
+    /// are only read.
+    ///
+    /// A result built by an operator is observed over
+    /// [`ObservationTime::everything`], whatever the system's observation
+    /// time: narrow it to your own window before giving it to
+    /// [`insert_stream`](Self::insert_stream), which would otherwise widen
+    /// every stream to the whole range.
+    ///
+    /// # Errors
+    ///
+    /// What [`Expression::evaluate`] reports, such as
+    /// [`EvaluationError::Shape`] listing a
+    /// [`ShapeError::UnknownStream`](crate::expression::ShapeError::UnknownStream)
+    /// for each name no stream is labelled with, listed once.
+    pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
+        // The streams are keyed by their label, so no label is given twice.
+        expression.evaluate(&SequenceBindings::new(self.streams.values())?)
     }
 
     /// The streams, as the map processors read.

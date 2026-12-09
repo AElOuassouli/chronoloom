@@ -120,6 +120,22 @@
 //! holds. [`Processor::with_input`] declares what a processor expects of its
 //! inputs, and [`Processor::validate`] lists every problem without a system.
 //!
+//! # Expressions
+//!
+//! The [`expression`] module describes timelines as data: an
+//! [`Expression`](expression::Expression) is a tree of operators (`¬`, `∧`,
+//! `∨`, `shift`, `transform`) over named leaves, a pattern that can be kept,
+//! written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`) and checked
+//! against the [`Shape`](expression::Shape) of each name. One
+//! [`Expression::evaluate`](expression::Expression::evaluate) evaluates it
+//! over events, each name bound to a list of intervals or points
+//! ([`EventBindings`](expression::EventBindings)), or over sequences, each
+//! name the label of one ([`SequenceBindings`](expression::SequenceBindings),
+//! and [`StreamSystem::evaluate`] over a system's streams), with the same
+//! intervals or points from both. Its operators are two-valued and ignore the
+//! observation time. A [`Graph`](expression::Graph) evaluates several
+//! expressions at once.
+//!
 //! # Saving and loading
 //!
 //! With the `serde` feature, sequences, systems and processors are saved and
@@ -220,6 +236,11 @@ struct GuideRecordingEvents;
 #[doc = include_str!("../guide/stream-systems.md")]
 struct GuideStreamSystems;
 
+/// Runs the examples of the guide's chapter on expressions.
+#[cfg(doctest)]
+#[doc = include_str!("../guide/expressions.md")]
+struct GuideExpressions;
+
 /// Runs the examples of the guide's chapter on processors.
 #[cfg(doctest)]
 #[doc = include_str!("../guide/processors.md")]
@@ -242,6 +263,7 @@ struct GuideSavingAndLoading;
 #[doc = include_str!("../guide/not-here-yet.md")]
 struct GuideNotHereYet;
 
+pub mod expression;
 mod operator;
 pub mod primitives;
 pub mod processing;

@@ -2,6 +2,7 @@
 
 use core::ops::{Bound, RangeBounds};
 
+use crate::primitives::interval::spans::shift_bound;
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 /// The observation time of a sequence, `T_obs = [t_start, t_end)`: the
@@ -252,15 +253,5 @@ impl ObservationTime {
     /// so they stay put, and any other bound saturates rather than overflows.
     pub(crate) fn shifted(&self, lower: Timestamp, upper: Timestamp) -> Option<Self> {
         Self::between(shift_bound(self.start, lower), shift_bound(self.end, upper))
-    }
-}
-
-/// Move `bound` by `shift`, clamped to the timestamp range, except that the
-/// limits of the range stay where they are.
-pub(crate) fn shift_bound(bound: Timestamp, shift: Timestamp) -> Timestamp {
-    if bound == Timestamp::MIN || bound == Timestamp::MAX {
-        bound
-    } else {
-        bound.saturating_add(shift)
     }
 }

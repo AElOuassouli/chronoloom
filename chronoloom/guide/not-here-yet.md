@@ -4,6 +4,15 @@ What is open:
 
 - Two intervals intersect and unite, and nothing more: there are no Allen
   relations (before, meets, overlaps and so on) between them.
+- An expression has five operators, `¬`, `∧`, `∨`, `shift` and `transform`:
+  nothing turns points into intervals or intervals into points, nothing
+  selects points by their value, and no operator is derived. Processors do not
+  use expressions, and nothing reads the written notation back into an
+  expression.
+- The operators of an expression are two-valued: they ignore the observation
+  time, so nothing in their result is unknown (it is observed over the whole
+  range), and they refuse a timeline with an open span. A subexpression
+  written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
 - A `StreamSystem` runs no processors: each is evaluated once over the data

@@ -1,0 +1,261 @@
+# Expressions
+
+An `Expression` describes a timeline as data: a tree of operators over named
+leaves, such as `transform(a ∧ ¬b, 2, 5)`. Its leaves are names, bound to
+data only when it is evaluated, so an expression is a value of its own: a
+pattern over time that can be kept (saved, with its operators, behind the
+`serde` feature), compared, printed and evaluated over any data that binds
+its names. The `expression` module holds it, beside the
+processors' `Formula`, which it does not replace yet.
+
+## Writing an expression
+
+`Expression::leaf(name)` is a leaf; `and`, `or`, `!`, `shift(alpha)` and
+`transform(alpha, beta)` build on it. An expression prints in a stable
+notation, the one used throughout this chapter: `¬` binds tighter than `∧`,
+which binds tighter than `∨`, parentheses are written only where needed, and a
+name that is not a plain identifier is written in double quotes.
+
+```rust
+use chronoloom::expression::{Causality, Expression, Shape};
+
+let a = Expression::leaf("a");
+let b = Expression::leaf("b");
+let pattern = a.clone().and(!b.clone()).transform(2, 5);
+
+assert_eq!(pattern.to_string(), "transform(a ∧ ¬b, 2, 5)");
+assert_eq!(pattern.leaves(), ["a", "b"]);
+assert_eq!(a.clone().or(b.clone()).and(Expression::leaf("door open")).to_string(), "(a ∨ b) ∧ \"door open\"");
+
+// Chaining `and` on an `∧` adds an argument to it: one node, three arguments.
+assert_eq!(a.clone().and(b).and(Expression::leaf("c")).to_string(), "a ∧ b ∧ c");
+
+// Checked against the shape of each leaf, with no data.
+assert_eq!(pattern.shape(|_| Some(Shape::Intervals)), Ok(Shape::Intervals));
+assert_eq!(pattern.causality(), Causality::PastOnly);
+assert_eq!(a.shift(-3).causality(), Causality::BoundedFuture(3));
+```
+
+## Operators
+
+Everything in an expression is an `Operator`, a closed set of values that
+users do not extend. Each declares its signature (the shapes of its arguments
+to the shape of its result), its category and its causality:
+
+| Operator | Notation | Signature | Category |
+|---|---|---|---|
+| `Not` | `¬a` | intervals → intervals | logic |
+| `And` | `a ∧ b ∧ …` | intervals, … → intervals | logic |
+| `Or` | `a ∨ b ∨ …` | intervals, … → intervals | logic |
+| `Shift { alpha }` | `shift(a, alpha)` | points → points, intervals → intervals | time |
+| `Transform { alpha, beta }` | `transform(a, alpha, beta)` | intervals → intervals | time |
+
+A **shape** is what a node gives: `Points(dtype)`, instants each with a value
+of a dtype, or `Intervals`, the maximal spans over which something is true
+(overlapping and touching intervals merge, and carry no value).
+`shift(alpha)` moves everything by `alpha`; `transform(alpha, beta)` moves the
+start of each interval by `alpha` and its end by `beta`, and drops an interval
+whose bounds cross. A point has a single instant, so `transform` takes
+intervals only.
+
+**Causality** says how far past an instant an operator reads to decide it:
+the logic operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
+and `transform(alpha, beta)` reads `-min(alpha, beta)` ahead when that is
+positive. Over an expression the lookaheads add along each path to a leaf,
+each operator counting a negative lookahead as zero, so the result is an upper
+bound: `shift(shift(a, -3), 5)` reads only the past, and reports 3 ticks
+ahead. Nothing reads causality yet; it is declared for a live mode.
+
+Some later operators will be **derived** (the Allen relations, holding for a
+minimum duration): they will keep their name in an expression and expand into
+other operators before evaluation, through `Operator::expand`. None exists
+yet, so `expand` gives `None` for every operator.
+
+A tree whose shapes do not fit is refused before anything is evaluated, with
+every error listed, each naming its node:
+
+```rust
+use chronoloom::expression::{Expression, Shape, ShapeError};
+use chronoloom::DType;
+
+let shape_of = |name: &str| match name {
+    "p" => Some(Shape::Points(DType::Float)),
+    "a" => Some(Shape::Intervals),
+    _ => None,
+};
+let wrong = Expression::leaf("p").and(Expression::leaf("a"))
+    .or(Expression::leaf("p").transform(1, 2));
+
+let errors = wrong.shape(shape_of).unwrap_err();
+assert_eq!(errors.len(), 2);
+assert!(matches!(&errors[0], ShapeError::WrongShape { node, .. } if node == "p ∧ a"));
+assert_eq!(errors[1].to_string(), "`transform(p, 1, 2)`: the operator does not take points of float");
+```
+
+## Evaluating
+
+The same expression is evaluated by two engines, which differ only in what a
+leaf names; one method, `Expression::evaluate`, runs it on either, given the
+bindings of that engine. Asking and building are the same evaluation: the
+result is returned, and a yes or no question is whether it is empty.
+
+- **Over events**, `EventBindings` binds each name to a list of intervals or
+  of points, and `evaluate` gives an `EventList`: the maximal intervals, or
+  points sorted by time.
+- **Over sequences**, `SequenceBindings` reads each name as the label of a
+  `Sequence` in a collection, no system needed, and `evaluate` gives a
+  sequence labelled with the expression written out. `StreamSystem::evaluate`
+  does the same over the system's streams, which it only reads.
+
+```rust
+use chronoloom::expression::{
+    EvaluationError, EventBindings, Expression, SequenceBindings, ShapeError,
+};
+use chronoloom::{Sequence, StreamSystem, TimeIntervalEvent, TimeIntervalSequence};
+
+let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
+let expected = [TimeIntervalEvent::span(1, 5).unwrap(), TimeIntervalEvent::span(7, 11).unwrap()];
+
+// Over events.
+let bindings = EventBindings::new()
+    .intervals("a", [TimeIntervalEvent::span(0, 10).unwrap()])
+    .intervals("b", [TimeIntervalEvent::span(4, 6).unwrap()]);
+let events = pattern.evaluate(&bindings).unwrap();
+assert_eq!(events.as_intervals(), Some(&expected[..]));
+
+// Over sequences: the same intervals, under the expression written out.
+let a = TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10).unwrap()]);
+let b = TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6).unwrap()]);
+let (a, b) = (Sequence::from(a), Sequence::from(b));
+let sequences = SequenceBindings::new([&a, &b]).unwrap();
+let result = pattern.evaluate(&sequences).unwrap();
+assert_eq!(result.label(), "shift(a ∧ ¬b, 1)");
+assert_eq!(result.as_time_interval().unwrap().as_slice(), expected);
+
+// Over the streams of a system: the same result.
+let mut room = StreamSystem::batch();
+room.insert_stream(a.clone()).unwrap();
+room.insert_stream(b.clone()).unwrap();
+assert_eq!(room.evaluate(&pattern), Ok(result));
+
+// Streams no sequence is labelled with: every one is listed.
+let unknown = |name: &str| ShapeError::UnknownStream { name: name.to_owned() };
+assert_eq!(
+    Expression::leaf("a").and(Expression::leaf("c")).and(Expression::leaf("d")).evaluate(&sequences),
+    Err(EvaluationError::Shape(vec![unknown("c"), unknown("d")])),
+);
+```
+
+A stream the bindings do not know is `ShapeError::UnknownStream`, on either
+engine, and `evaluate` lists every one of them, inside
+`EvaluationError::Shape`, before evaluating anything: each name once, in
+order of first appearance, so `(x ∧ y) ∨ x` lists `x`, then `y`. Over
+sequences, two sequences with the same label are refused
+(`EvaluationError::DuplicateLabel`, from `SequenceBindings::new`), and so is
+an operator given a timeline with an open span (`EvaluationError::Operator`,
+holding `OperatorError::OpenInterval` with its label).
+
+## Rules of this first version
+
+- **Two-valued**: an instant is in the result or it is not. The operators
+  read the spans only and ignore the observation time, so `¬a` covers every
+  instant outside `a`'s spans, observed or not, over the whole range
+  `[i64::MIN, i64::MAX)`. A result sequence, empty or not, is observed over
+  that whole range, `ObservationTime::everything()`, since nothing in it is
+  unknown, and has no unit; a leaf returned on its own keeps its own
+  observation time. The sequence methods `union`, `intersection`,
+  `complement` and `transform`, three-valued over the observation time, are
+  unchanged beside them, and so agree with the operators on two results: the
+  `complement()` of `a ∧ b` has the spans of `¬(a ∧ b)`. A result combined
+  with a leaf can differ where the leaf has unknown instants: the methods
+  keep them unknown, the operators read them inactive. The `duration()` of a
+  result's observation time saturates at `i64::MAX`, so a ratio over a
+  result needs a window of your own.
+- **Normalized input**: an operator reads its intervals as the instants they
+  cover, so `transform` moves the ends of the maximal intervals: `[0, 5)` and
+  `[5, 10)` are the one interval `[0, 10)`.
+- **Bounds**: a bound at `i64::MIN` or `i64::MAX` stays where it is, read as
+  "without end", and any other saturates, so no operator fails on a bound.
+
+Since a result is observed everywhere, `StreamSystem::insert_stream` given
+it as it is widens every stream of the system to the whole range: instants
+nobody recorded then read known inactive, and an open span is stored up to
+`i64::MAX`. Narrow the result to your own window first, with
+`with_observation_time` on the timeline or point sequence inside it:
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::expression::Expression;
+use chronoloom::{Event, ObservationTime, Sequence, StreamSystem, TimeIntervalSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimeIntervalSequence::new("a")).unwrap();
+room.insert_stream(TimeIntervalSequence::new("b")).unwrap();
+room.record_batch(BTreeMap::from([
+    ("a".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+    ("b".to_owned(), vec![Event::Interval { start: 5, end: Some(30) }]),
+])).unwrap();
+let window = ObservationTime::new(0, 100).unwrap();
+room.set_observation_time(window).unwrap();
+
+let both = room.evaluate(&Expression::leaf("a").and(Expression::leaf("b"))).unwrap();
+assert_eq!(both.observation_time(), Some(ObservationTime::everything()));
+
+// Inserted as it is, it would widen the room to the whole range.
+let mut widened = room.clone();
+widened.insert_stream(both.clone()).unwrap();
+assert_eq!(widened.observation_time(), Some(ObservationTime::everything()));
+
+// Narrowed to the room's window first, the room keeps its own.
+let Sequence::Interval(both) = both else { unreachable!("a ∧ b is a timeline") };
+room.insert_stream(both.with_observation_time(window)).unwrap();
+assert_eq!(room.observation_time(), Some(window));
+```
+
+The operators of each engine are also public on their own:
+`primitives::interval::operators` and `primitives::time_point::operators` over
+lists of events, `sequences::interval::operators` and
+`sequences::time_point::operators` over sequences, each taking the label of
+its result.
+
+## Several expressions at once
+
+An expression is always evaluated through a `Graph`. `Graph::compile` takes
+named expressions and a layer (`EventBindings`, or `SequenceBindings` over a
+collection of sequences), checks every tree against it and lists every error,
+then gives nodes in topological order, each leaf name one node read once.
+`Graph::evaluate` evaluates each node once and returns the outputs by name;
+over sequences, each output is labelled with its name. A graph may be
+evaluated at another layer than the one it was compiled for, such as other
+bindings of the same names; it then stops at the first leaf that layer does
+not bind (`EvaluationError::UnknownStream`) or binds to another shape
+(`EvaluationError::LeafShape`). `Graph::to_dot` writes the graph in
+Graphviz's DOT text, to view with any DOT viewer (`dot -Tsvg graph.dot`).
+
+```rust
+use chronoloom::expression::{EventBindings, Expression, Graph};
+use chronoloom::TimeIntervalEvent;
+
+let bindings = EventBindings::new()
+    .intervals("a", [TimeIntervalEvent::span(0, 10).unwrap()])
+    .intervals("b", [TimeIntervalEvent::span(4, 6).unwrap()]);
+let outside = Expression::leaf("a").and(!Expression::leaf("b"));
+
+let graph = Graph::compile(
+    [
+        ("pieces".to_owned(), outside.clone()),
+        ("later".to_owned(), outside.transform(1, 3)),
+    ],
+    &bindings,
+).unwrap();
+let outputs = graph.evaluate(&bindings).unwrap();
+
+assert_eq!(outputs[0].0, "pieces");
+assert_eq!(outputs[0].1.as_intervals().unwrap().len(), 2);
+assert_eq!(outputs[1].1.as_intervals(), Some(&[TimeIntervalEvent::span(1, 13).unwrap()][..]));
+assert!(graph.to_dot().starts_with("digraph {"));
+```
+
+A subexpression written twice is still two nodes, evaluated twice; sharing it
+is a change to compiling alone, not to the engines.

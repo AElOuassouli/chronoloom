@@ -8,7 +8,8 @@ use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
 use super::labels;
-use super::operations::{difference_spans, intersection_spans};
+use super::operations::difference_spans;
+use crate::primitives::interval::spans::intersection_spans;
 
 use super::TimeIntervalSequence;
 

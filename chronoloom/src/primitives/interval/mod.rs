@@ -3,7 +3,8 @@
 use crate::primitives::Timestamp;
 
 mod errors;
-mod operations;
+pub mod operators;
+pub(crate) mod spans;
 
 pub use self::errors::IntervalError;
 
@@ -22,6 +23,9 @@ pub use self::errors::IntervalError;
 /// The payload is generic and unconstrained, so an interval can carry a label,
 /// a measurement, a collection, or nothing at all — see [`span`] for the
 /// valueless case.
+///
+/// The operators on lists of intervals (`and`, `or`, `not`, `shift`,
+/// `transform`) are in [`operators`].
 ///
 /// ```
 /// use chronoloom::primitives::TimeIntervalEvent;
@@ -60,6 +64,7 @@ pub use self::errors::IntervalError;
 ///
 /// [`new`]: TimeIntervalEvent::new
 /// [`span`]: TimeIntervalEvent::span
+/// [`operators`]: crate::primitives::interval::operators
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)]
@@ -190,7 +195,7 @@ impl TimeIntervalEvent<()> {
     /// Crate-internal and unvalidated: the caller must have proven
     /// `start < end`, otherwise the non-empty invariant is broken. Every use
     /// derives its bounds from intervals that already uphold it — the interval
-    /// operations here, and the merging in [`sequences`]. Validating again
+    /// operators, and the merging in [`sequences`]. Validating again
     /// would be dead code, and an `expect` would add a panic path that can
     /// never fire.
     ///

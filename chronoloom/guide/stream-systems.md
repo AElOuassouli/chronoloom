@@ -76,6 +76,13 @@ is known inactive there, and an open span is stored up to the shared end.
 (`RecordError::NotCovering`). `observe` and `slice` narrow it, cutting the
 data outside. A refused change leaves it as it was.
 
+A result built by an operator, such as `evaluate` returns for an expression
+over the system's streams, is observed over
+the whole range, `ObservationTime::everything()`. Inserted as it is, it
+widens every stream to that range, where instants nobody recorded read known
+inactive. Narrow such a result to your own window first, with the
+`with_observation_time` of the timeline or point sequence it holds.
+
 ```rust
 use std::collections::BTreeMap;
 

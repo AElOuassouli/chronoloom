@@ -17,6 +17,10 @@ beneath it:
 - **Stream systems**: a `StreamSystem` holds sequences under their labels as
   one dataset, and records events into them by label.
 
+Over those layers, an **expression** is a tree of operators over named leaves,
+such as `transform(a ∧ ¬b, 2, 5)`: a value of its own, written out in a stable
+notation and evaluated over events, over sequences or over a stream system.
+
 Intervals are **half-open**: `start` is included and `end` excluded, so
 `[0, 5)` and `[5, 9)` touch and share no instant.
 

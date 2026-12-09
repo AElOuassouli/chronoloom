@@ -2,6 +2,8 @@
 
 use super::Timestamp;
 
+pub mod operators;
+
 /// A value observed at a single instant, with no duration.
 ///
 /// The payload is generic and unconstrained, so an event can carry a
@@ -9,6 +11,8 @@ use super::Timestamp;
 ///
 /// Ordering is deliberately not derived: comparing events would otherwise fold
 /// the payload into the comparison. Sort on [`timestamp`] instead.
+///
+/// The operators on lists of points (`shift`) are in [`operators`].
 ///
 /// ```
 /// use chronoloom::primitives::TimePointEvent;
@@ -32,6 +36,7 @@ use super::Timestamp;
 /// over a sequence's memory in the Python bindings.
 ///
 /// [`timestamp`]: TimePointEvent::timestamp
+/// [`operators`]: crate::primitives::time_point::operators
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]
@@ -71,6 +76,16 @@ impl<T> TimePointEvent<T> {
     #[must_use]
     pub fn into_parts(self) -> (Timestamp, T) {
         (self.timestamp, self.value)
+    }
+
+    /// The same event moved by `alpha`, saturating at the ends of the
+    /// timestamp range.
+    #[must_use]
+    pub fn shifted(self, alpha: Timestamp) -> Self {
+        Self {
+            timestamp: self.timestamp.saturating_add(alpha),
+            value: self.value,
+        }
     }
 
     /// Transform the payload, keeping the same instant.

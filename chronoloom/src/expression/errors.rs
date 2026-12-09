@@ -231,7 +231,11 @@ pub enum EvaluationError {
     },
 
     /// No sequence of the collection is labelled `label`, which the
-    /// expression reads.
+    /// expression reads. Only [`Expression::evaluate`] reports it: a graph
+    /// compiled for [`SequenceBindings`] reports an unknown label as
+    /// [`ShapeError::UnknownLeaf`], as it does for any layer.
+    ///
+    /// [`SequenceBindings`]: super::SequenceBindings
     UnknownLabel {
         /// The label of the leaf.
         label: String,

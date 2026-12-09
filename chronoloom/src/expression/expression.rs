@@ -166,7 +166,8 @@ impl Expression {
 
     /// How far ahead of an instant the expression reads to decide it: the
     /// lookaheads add along each path from the root to a leaf, and the
-    /// largest path wins.
+    /// largest path wins. An upper bound: each operator counts a negative
+    /// lookahead as zero (see [`Causality`]).
     pub fn causality(&self) -> Causality {
         match self {
             Self::Leaf(_) => Causality::PastOnly,

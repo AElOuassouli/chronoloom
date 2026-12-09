@@ -285,63 +285,63 @@
   `guide/`, one chapter per topic, set algebra, processors and saving
   included, and its examples run as doctests. Its logo is a pixel stopwatch,
   with the full wordmark across the top of the home page.
-- Operators on lists of events, in `primitives::interval::operators`: `and`,
-  `or`, `not` (the complement over `[i64::MIN, i64::MAX)`), `shift(alpha)` and
-  `transform(alpha, beta)`. They take intervals in any order, overlapping or
-  touching, drop the values, and return normalized spans; a bound at
-  `i64::MIN` or `i64::MAX` stays put and any other saturates, so none fails.
-  In `primitives::time_point::operators`, `shift(alpha)` moves points, sorted
-  by time with ties in input order, and `TimePointEvent::shifted(alpha)` moves
-  one. `TimeIntervalEvent::intersection`, `union` and `merged` are unchanged.
-- Operators on sequences, built on the operators on events, each taking the
-  label of its result: in `sequences::interval::operators`, `and`, `or`,
-  `not`, `shift(alpha)` and `transform(alpha, beta)` on
-  `TimeIntervalSequence`, and in `sequences::time_point::operators`,
-  `shift(alpha)` on `TimePointSequence`. They read the spans (points) only,
-  ignoring the observation time, and return a new sequence observed over the
-  hull of its data, with no unit. An open timeline is not supported yet: the
-  interval operators return `OperatorError::OpenInterval` (new, in
-  `sequences`) naming its label. The methods `union`, `intersection`,
-  `complement` and `transform` are unchanged.
-- Module `expression`: `Expression`, a tree of operators over named leaves
-  (`Expression::leaf`, `and`, `or`, `!`, `shift`, `transform`,
-  `Expression::apply`), with `leaves()` and `causality()`, written out by
-  `Display` in a stable notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧`
-  before `∨`, names that are not identifiers quoted). `Operator` (`Not`, `And`,
-  `Or`, `Shift { alpha }`, `Transform { alpha, beta }`, saved with `serde`)
-  declares its `signature` over `Shape`s (`Points(dtype)` or `Intervals`), its
+- Two-valued operators, one function per operator. Over lists of events, in
+  `primitives::interval::operators`: `and`, `or`, `not` (the complement over
+  `[i64::MIN, i64::MAX)`), `shift(alpha)` and `transform(alpha, beta)`
+  (`[s, e)` to `[s + alpha, e + beta)`, an interval whose bounds cross
+  dropped). They take intervals in any order, overlapping or touching, read
+  them as the maximal intervals they cover (so `transform` moves the ends of
+  `[0, 10)` for `[0, 5)` and `[5, 10)`), drop the values and return
+  normalized spans; a bound at `i64::MIN` or `i64::MAX` stays put and any
+  other saturates, so none fails. In `primitives::time_point::operators`,
+  `shift(alpha)` moves points, sorted by time with ties in input order, and
+  `TimePointEvent::shifted(alpha)` moves one. Over sequences, built on them
+  and each taking the label of its result: `and`, `or`, `not`, `shift` and
+  `transform` on `TimeIntervalSequence` in `sequences::interval::operators`,
+  and `shift` on `TimePointSequence` in `sequences::time_point::operators`.
+  They read the spans (points) only, ignoring the observation time, and
+  return a sequence observed over the hull of its data, with no unit. A
+  timeline with an open span is refused with `OperatorError::OpenInterval`
+  (new, in `sequences`) naming its label. The three-valued methods `union`,
+  `intersection`, `complement` and `transform`, and
+  `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
+- Module `expression`: `Expression`, a tree of operators over named leaves,
+  a value independent of any data. Built with `Expression::leaf`, `and`,
+  `or`, `!`, `shift`, `transform` and `Expression::apply`; `leaves()` lists
+  its names, `causality()` how far ahead it reads (an upper bound: each
+  operator counts a negative lookahead as zero), and `Display` writes it in a
+  stable notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`,
+  names that are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
+  `Shift { alpha }`, `Transform { alpha, beta }`, saved with `serde`) declares
+  its `signature` over `Shape`s (`Points(dtype)` or `Intervals`), its
   `Category` (`Logic`, `Time`) and its `Causality` (`PastOnly`,
-  `BoundedFuture(lookahead)`, `UnboundedFuture`), and `expand` returns `None`
-  for every operator today. `Expression::shape(leaf_shape)` checks a tree and
-  lists every `ShapeError` (`UnknownLeaf`, `Arity`, `WrongShape`, naming the
-  node), an argument's error not repeated by its parent.
-- Evaluating expressions, in module `expression`. `Graph::compile(outputs,
-  layer)` compiles named expressions for a `Layer` into one `Graph` (nodes in
-  topological order, `Node::Leaf` or `Node::Apply` over earlier `NodeId`s,
-  and the named outputs), each leaf name one node read once, and lists every
+  `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
+  derived operators, returns `None` for every operator today.
+  `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
+  (`UnknownLeaf`, `Arity`, `WrongShape`, naming the node), an argument's
+  error not repeated by its parent.
+- Evaluating expressions, by two engines over the same tree.
+  `Expression::evaluate_events(&bindings)` evaluates over `EventBindings`,
+  names bound to intervals (`intervals`, kept normalized) or to points of one
+  dtype (`points` typed, or `point_values`, refusing a value of another dtype
+  with `ValueTypeError`), and gives an `EventList` (`Intervals` or
+  `Points { dtype, points }`). `Expression::evaluate(sequences)` evaluates
+  over a collection of `Sequence`s, each leaf the label of one, and labels its
+  result with the expression written out; `StreamSystem::evaluate(&expression)`
+  does the same over the system's streams, leaving them unchanged. Both go
+  through a `Graph`: `Graph::compile(outputs, layer)` compiles named
+  expressions for a `Layer` (`EventBindings`, or `SequenceBindings::new` over
+  sequences) into nodes in topological order (`Node::Leaf` or `Node::Apply`
+  over earlier `NodeId`s), each leaf name one node read once, listing every
   `ShapeError`, now also `NotImplemented` (an operator the layer does not
-  implement, naming the layer) and `DuplicateOutput`. `Graph::evaluate(layer)`
-  evaluates each node once and returns the outputs by name, or an
-  `EvaluationError` (`UnboundLeaf`, `LeafShape`, `NotImplemented`, `Shape`).
-  `Graph::to_dot()` writes the graph in Graphviz DOT text. `EventBindings` is
-  the layer over events: names bound to intervals (`intervals`, kept
-  normalized) or to points of one dtype (`points` typed, or `point_values`,
-  refusing a value of another dtype with `ValueTypeError`), each operator
-  evaluated by the operators on events; a value is an `EventList`
-  (`Intervals` or `Points { dtype, points }`).
-  `Expression::evaluate_events(&bindings)` compiles and evaluates one
-  expression.
-- Evaluating expressions over sequences. `SequenceBindings::new(sequences)`
-  is the layer over a collection of `Sequence`s, each leaf the label of one
-  (`Intervals` for a timeline, `Points(dtype)` for a point sequence), each
-  operator evaluated by the operators on sequences.
-  `Expression::evaluate(sequences)` compiles and evaluates one expression and
-  labels its result with the expression written out; `Graph::evaluate` labels
-  each output with its output name, through the new `Layer::output` (by
-  default the value as it is). `StreamSystem::evaluate(&expression)` does the
-  same over the system's streams, leaving them unchanged. `EvaluationError`
-  gains `DuplicateLabel`, `UnknownLabel` and `Operator(OperatorError)`, the
-  last for a timeline with an open interval.
+  implement) and `DuplicateOutput`. `Graph::evaluate(layer)` evaluates each
+  node once and returns the outputs by name, over sequences labelled with
+  that name (`Layer::output`); `Graph::to_dot()` writes the graph in Graphviz
+  DOT text. Errors are `EvaluationError`: `UnboundLeaf`, `LeafShape`,
+  `NotImplemented`, `Shape`, and over sequences `DuplicateLabel`,
+  `UnknownLabel` (from `Expression::evaluate` only; a graph reports
+  `ShapeError::UnknownLeaf`) and `Operator(OperatorError)` for a timeline
+  with an open span.
 
 ## Changed
 

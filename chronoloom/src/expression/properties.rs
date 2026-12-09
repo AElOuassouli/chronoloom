@@ -41,7 +41,10 @@ pub enum Category {
 /// when `alpha` is negative, since the result at `t` is the argument at
 /// `t - alpha`; `Transform { alpha, beta }` looks `-min(alpha, beta)` ahead
 /// when that is positive. Over an [`Expression`], lookaheads add along each
-/// path from the root to a leaf, and the largest path wins.
+/// path from the root to a leaf, and the largest path wins. Each operator
+/// counts a negative lookahead as zero, so an expression's causality is an
+/// upper bound: `shift(shift(a, -3), 5)` reads only the past, and reports
+/// `BoundedFuture(3)`.
 ///
 /// Nothing reads it yet: a live mode, deciding results as data arrives, will
 /// need it, so it is declared now. More kinds may come, so `Causality` is

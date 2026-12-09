@@ -2233,3 +2233,68 @@ fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
     assert!(!documented.is_empty());
     assert_eq!(documented, tested);
 }
+
+/// `value` written to JSON and read back.
+fn json_round_trip<T>(value: &T) -> T
+where
+    T: serde::Serialize + serde::de::DeserializeOwned,
+{
+    let written = serde_json::to_string(value).expect("a value of the expression model writes");
+    serde_json::from_str(&written).expect("what was written reads back")
+}
+
+#[test]
+fn the_expression_model_round_trips() {
+    use chronoloom::expression::{Category, Causality, Operator, Shape};
+
+    let operators = [
+        Operator::Not,
+        Operator::And,
+        Operator::Or,
+        Operator::Shift { alpha: -3 },
+        Operator::Transform {
+            alpha: i64::MIN,
+            beta: i64::MAX,
+        },
+    ];
+    for operator in operators {
+        assert_eq!(json_round_trip(&operator), operator);
+    }
+    for shape in [
+        Shape::Points(DType::Bool),
+        Shape::Points(DType::Integer),
+        Shape::Points(DType::Float),
+        Shape::Points(DType::Text),
+        Shape::Intervals,
+    ] {
+        assert_eq!(json_round_trip(&shape), shape);
+    }
+    for causality in [
+        Causality::PastOnly,
+        Causality::BoundedFuture(3),
+        Causality::UnboundedFuture,
+    ] {
+        assert_eq!(json_round_trip(&causality), causality);
+    }
+    for category in [Category::Logic, Category::Time] {
+        assert_eq!(json_round_trip(&category), category);
+    }
+}
+
+#[test]
+fn an_operator_is_saved_as_its_name_holding_its_parameters() {
+    use chronoloom::expression::{Operator, Shape};
+
+    assert_eq!(
+        serde_json::to_value(Operator::Shift { alpha: -3 }).expect("an operator writes"),
+        json!({"shift": {"alpha": -3}})
+    );
+    assert_eq!(
+        serde_json::to_value(Operator::And).expect("an operator writes"),
+        json!("and")
+    );
+    assert_eq!(
+        serde_json::to_value(Shape::Points(DType::Float)).expect("a shape writes"),
+        json!({"points": "float"})
+    );
+}

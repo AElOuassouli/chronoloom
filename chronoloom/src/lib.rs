@@ -120,6 +120,14 @@
 //! holds. [`Processor::with_input`] declares what a processor expects of its
 //! inputs, and [`Processor::validate`] lists every problem without a system.
 //!
+//! # Expressions
+//!
+//! The [`expression`] module describes timelines as data: an
+//! [`Expression`](expression::Expression) is a tree of operators (`¬`, `∧`,
+//! `∨`, `shift`, `transform`) over named leaves, a pattern that can be kept,
+//! written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`) and checked
+//! against the [`Shape`](expression::Shape) of each name.
+//!
 //! # Saving and loading
 //!
 //! With the `serde` feature, sequences, systems and processors are saved and
@@ -242,6 +250,7 @@ struct GuideSavingAndLoading;
 #[doc = include_str!("../guide/not-here-yet.md")]
 struct GuideNotHereYet;
 
+pub mod expression;
 mod operator;
 pub mod primitives;
 pub mod processing;

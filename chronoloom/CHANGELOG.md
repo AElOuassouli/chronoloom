@@ -303,6 +303,19 @@
   interval operators return `OperatorError::OpenInterval` (new, in
   `sequences`) naming its label. The methods `union`, `intersection`,
   `complement` and `transform` are unchanged.
+- Module `expression`: `Expression`, a tree of operators over named leaves
+  (`Expression::leaf`, `and`, `or`, `!`, `shift`, `transform`,
+  `Expression::apply`), with `leaves()` and `causality()`, written out by
+  `Display` in a stable notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧`
+  before `∨`, names that are not identifiers quoted). `Operator` (`Not`, `And`,
+  `Or`, `Shift { alpha }`, `Transform { alpha, beta }`, saved with `serde`)
+  declares its `signature` over `Shape`s (`Points(dtype)` or `Intervals`), its
+  `Category` (`Logic`, `Time`) and its `Causality` (`PastOnly`,
+  `BoundedFuture(lookahead)`, `UnboundedFuture`), and `expand` returns `None`
+  for every operator today. `Expression::shape(leaf_shape)` checks a tree and
+  lists every `ShapeError` (`UnknownLeaf`, `Arity`, `WrongShape`, naming the
+  node), an argument's error not repeated by its parent. Nothing evaluates an
+  expression yet.
 
 ## Changed
 

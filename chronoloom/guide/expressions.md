@@ -151,10 +151,9 @@ engine, and `evaluate` lists every one of them, inside
 `EvaluationError::Shape`, before evaluating anything: each name once, in
 order of first appearance, so `(x ∧ y) ∨ x` lists `x`, then `y`. Over
 sequences, two sequences with the same label are refused
-(`EvaluationError::DuplicateLabel`,
-from `SequenceBindings::new`), and so is an operator given a timeline with an
-open span (`EvaluationError::Operator`, holding
-`OperatorError::OpenInterval` with its label).
+(`EvaluationError::DuplicateLabel`, from `SequenceBindings::new`), and so is
+an operator given a timeline with an open span (`EvaluationError::Operator`,
+holding `OperatorError::OpenInterval` with its label).
 
 ## Rules of this first version
 
@@ -193,9 +192,8 @@ over sequences, each output is labelled with its name. A graph may be
 evaluated at another layer than the one it was compiled for, such as other
 bindings of the same names; it then stops at the first leaf that layer does
 not bind (`EvaluationError::UnknownStream`) or binds to another shape
-(`EvaluationError::LeafShape`). `Graph::to_dot` writes
-the graph in Graphviz's DOT text, to view with any DOT viewer
-(`dot -Tsvg graph.dot`).
+(`EvaluationError::LeafShape`). `Graph::to_dot` writes the graph in
+Graphviz's DOT text, to view with any DOT viewer (`dot -Tsvg graph.dot`).
 
 ```rust
 use chronoloom::expression::{EventBindings, Expression, Graph};

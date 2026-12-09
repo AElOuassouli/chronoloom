@@ -291,39 +291,37 @@
   (`[s, e)` to `[s + alpha, e + beta)`, an interval whose bounds cross
   dropped). They take intervals in any order, overlapping or touching, read
   them as the maximal intervals they cover (so `transform` moves the ends of
-  `[0, 10)` for `[0, 5)` and `[5, 10)`), drop the values and return
-  normalized spans; a bound at `i64::MIN` or `i64::MAX` stays put and any
-  other saturates, so none fails. In `primitives::time_point::operators`,
+  `[0, 10)` for `[0, 5)` and `[5, 10)`), drop the values and return normalized
+  spans; a bound at `i64::MIN` or `i64::MAX` stays put and any other
+  saturates, so none fails. In `primitives::time_point::operators`,
   `shift(alpha)` moves points, sorted by time with ties in input order, and
   `TimePointEvent::shifted(alpha)` moves one. Over sequences, built on them
   and each taking the label of its result: `and`, `or`, `not`, `shift` and
   `transform` on `TimeIntervalSequence` in `sequences::interval::operators`,
   and `shift` on `TimePointSequence` in `sequences::time_point::operators`.
-  They read the spans (points) only, ignoring the observation time, and
-  return a sequence observed over `ObservationTime::everything()`, empty or
-  not, since nothing in it is unknown, with no unit: the three-valued methods
-  agree with the operators on such a result, and the `duration()` of its
-  observation time saturates at `i64::MAX`, so a ratio over it needs a window
-  of the caller's own. A
-  timeline with an open span is refused with `OperatorError::OpenInterval`
-  (new, in `sequences`) naming its label. The three-valued methods `union`,
-  `intersection`, `complement` and `transform`, and
-  `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
-- Module `expression`: `Expression`, a tree of operators over named leaves,
-  a value independent of any data. Built with `Expression::leaf`, `and`,
-  `or`, `!`, `shift`, `transform` and `Expression::apply`; `leaves()` lists
-  its names, `causality()` how far ahead it reads (an upper bound: each
-  operator counts a negative lookahead as zero), and `Display` writes it in a
-  stable notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`,
-  names that are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
-  `Shift { alpha }`, `Transform { alpha, beta }`) declares
-  its `signature` over `Shape`s (`Points(dtype)` or `Intervals`), its
-  `Category` (`Logic`, `Time`) and its `Causality` (`PastOnly`,
-  `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
-  derived operators, returns `None` for every operator today. `Expression`,
-  `Operator`, `Shape`, `Category` and `Causality` are saved with `serde` (and
-  described with `json-schema`), an expression read back writing the same
-  notation.
+  They read the spans (points) only, ignoring the observation time, and return
+  a sequence observed over `ObservationTime::everything()`, empty or not,
+  since nothing in it is unknown, with no unit: the three-valued methods agree
+  with the operators on such a result, and the `duration()` of its observation
+  time saturates at `i64::MAX`, so a ratio over it needs a window of the
+  caller's own. A timeline with an open span is refused with
+  `OperatorError::OpenInterval` (new, in `sequences`) naming its label. The
+  three-valued methods `union`, `intersection`, `complement` and `transform`,
+  and `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
+- Module `expression`: `Expression`, a tree of operators over named leaves, a
+  value independent of any data. Built with `Expression::leaf`, `and`, `or`,
+  `!`, `shift`, `transform` and `Expression::apply`; `leaves()` lists its
+  names, `causality()` how far ahead it reads (an upper bound: each operator
+  counts a negative lookahead as zero), and `Display` writes it in a stable
+  notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`, names that
+  are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
+  `Shift { alpha }`, `Transform { alpha, beta }`) declares its `signature`
+  over `Shape`s (`Points(dtype)` or `Intervals`), its `Category` (`Logic`,
+  `Time`) and its `Causality` (`PastOnly`, `BoundedFuture(lookahead)`,
+  `UnboundedFuture`); `expand`, the hook for derived operators, returns `None`
+  for every operator today. `Expression`, `Operator`, `Shape`, `Category` and
+  `Causality` are saved with `serde` (and described with `json-schema`), an
+  expression read back writing the same notation.
   `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
   (`UnknownStream` for a leaf with no known shape, `Arity`, `WrongShape`,
   naming the node), an argument's error not repeated by its parent.
@@ -349,9 +347,9 @@
 - `EvaluationError`, why an expression or a graph has no value: `Shape`, the
   errors of compiling (so a stream the bindings do not know is
   `ShapeError::UnknownStream`, each name listed once, in order of first
-  appearance, on either engine); `UnknownStream` and `LeafShape`, for a
-  graph evaluated at another layer than it was compiled for; `NotImplemented`; and over
-  sequences `DuplicateLabel` (from `SequenceBindings::new`) and
+  appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph
+  evaluated at another layer than it was compiled for; `NotImplemented`; and
+  over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
   also re-exported from `expression`.
 

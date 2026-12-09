@@ -33,11 +33,10 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 ///
 /// # Labels
 ///
-/// Labels are unique in the collection
-/// ([`EvaluationError::DuplicateLabel`] otherwise).
-/// [`Expression::evaluate`] labels its result with the expression written
-/// out; [`Graph::evaluate`] labels each output with its output name, a leaf
-/// given as an output included. The sequences inside a graph are labelled
+/// Labels are unique in the collection ([`EvaluationError::DuplicateLabel`]
+/// otherwise). [`Expression::evaluate`] labels its result with the expression
+/// written out; [`Graph::evaluate`] labels each output with its output name, a
+/// leaf given as an output included. The sequences inside a graph are labelled
 /// with their operator, such as `∧`.
 ///
 /// ```

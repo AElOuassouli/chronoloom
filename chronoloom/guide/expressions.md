@@ -149,8 +149,9 @@ assert_eq!(
 A stream the bindings do not know is `ShapeError::UnknownStream`, on either
 engine, and `evaluate` lists every one of them, inside
 `EvaluationError::Shape`, before evaluating anything: each name once, in
-order of first appearance, so `(x ∧ y) ∨ x` lists `x`, then `y`. Over sequences, two
-sequences with the same label are refused (`EvaluationError::DuplicateLabel`,
+order of first appearance, so `(x ∧ y) ∨ x` lists `x`, then `y`. Over
+sequences, two sequences with the same label are refused
+(`EvaluationError::DuplicateLabel`,
 from `SequenceBindings::new`), and so is an operator given a timeline with an
 open span (`EvaluationError::Operator`, holding
 `OperatorError::OpenInterval` with its label).

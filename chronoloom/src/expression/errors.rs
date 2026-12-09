@@ -178,7 +178,8 @@ impl core::error::Error for ShapeError {}
 /// bindings), so a leaf may be missing, or of another shape, only then;
 /// [`Expression::evaluate`], which compiles and evaluates at once, reports
 /// the errors of compiling as `Shape`, so a stream it does not know is
-/// [`ShapeError::UnknownStream`], every one of them listed, at any layer.
+/// [`ShapeError::UnknownStream`], every one of them listed once, at any
+/// layer.
 ///
 /// [`SequenceBindings::new`] reports a label given to two sequences.
 ///

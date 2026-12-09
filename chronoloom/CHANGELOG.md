@@ -345,8 +345,8 @@
 - `EvaluationError`, why an expression or a graph has no value: `Shape`, the
   errors of compiling (so a stream the bindings do not know is
   `ShapeError::UnknownStream`, each name listed once, in order of first
-  appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph evaluated at
-  another layer than it was compiled for; `NotImplemented`; and over
+  appearance, on either engine); `UnknownStream` and `LeafShape`, for a
+  graph evaluated at another layer than it was compiled for; `NotImplemented`; and over
   sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
   also re-exported from `expression`.

@@ -71,14 +71,17 @@ for a new system: when it was recording. Every stream shares it. Recording
 into any stream grows it to the hull of what every stream was observed over,
 and every stream gets it, so a stream that said nothing while another reported
 is known inactive there, and an open span is stored up to the shared end.
-`insert_stream` grows it to cover the inserted stream: a result built by an
-operator, as `evaluate` returns one, is observed over the whole range, `ObservationTime::everything()`,
-so inserted as it is, it widens every stream to the whole range, where
-instants nobody recorded read known inactive. Narrow such a result to your
-own window first, with its `with_observation_time`. `set_observation_time`
-widens the system's observation time, refusing one that does not cover it
+`insert_stream` grows it to cover the inserted stream, and
+`set_observation_time` widens it, refusing one that does not cover it
 (`RecordError::NotCovering`). `observe` and `slice` narrow it, cutting the
 data outside. A refused change leaves it as it was.
+
+A result built by an operator, such as `evaluate` returns for an expression
+over the system's streams, is observed over
+the whole range, `ObservationTime::everything()`. Inserted as it is, it
+widens every stream to that range, where instants nobody recorded read known
+inactive. Narrow such a result to your own window first, with the
+`with_observation_time` of the timeline or point sequence it holds.
 
 ```rust
 use std::collections::BTreeMap;

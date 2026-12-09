@@ -168,18 +168,20 @@ holding `OperatorError::OpenInterval` with its label).
   unchanged beside them, and so agree with the operators on two results: the
   `complement()` of `a ∧ b` has the spans of `¬(a ∧ b)`. A result combined
   with a leaf can differ where the leaf has unknown instants: the methods
-  keep them unknown, the operators read them inactive.
-  The `duration()` of a result's observation time saturates at `i64::MAX`, so
-  a ratio over a result needs a window of your own.
-- **Inserting a result**: a result is observed everywhere, so
-  `StreamSystem::insert_stream` widens every stream of the system to the
-  whole range, and instants nobody recorded read known inactive. Narrow the
-  result to your own window first, with `with_observation_time`, as below.
+  keep them unknown, the operators read them inactive. The `duration()` of a
+  result's observation time saturates at `i64::MAX`, so a ratio over a
+  result needs a window of your own.
 - **Normalized input**: an operator reads its intervals as the instants they
   cover, so `transform` moves the ends of the maximal intervals: `[0, 5)` and
   `[5, 10)` are the one interval `[0, 10)`.
 - **Bounds**: a bound at `i64::MIN` or `i64::MAX` stays where it is, read as
   "without end", and any other saturates, so no operator fails on a bound.
+
+Since a result is observed everywhere, `StreamSystem::insert_stream` given
+it as it is widens every stream of the system to the whole range: instants
+nobody recorded then read known inactive, and an open span is stored up to
+`i64::MAX`. Narrow the result to your own window first, with
+`with_observation_time` on the timeline or point sequence inside it:
 
 ```rust
 use std::collections::BTreeMap;

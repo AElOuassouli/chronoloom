@@ -301,6 +301,14 @@ impl StreamSystem {
     /// system's observation time to cover the sequence's, and give it to
     /// every stream, the new one included.
     ///
+    /// The result of an operator, from [`evaluate`](Self::evaluate) among
+    /// others, is observed over [`ObservationTime::everything`]: inserted as
+    /// it is, it widens every stream to the whole range, so instants nobody
+    /// recorded read known inactive and an open span is stored up to the end
+    /// of time. Narrow it to your own window first, with
+    /// [`TimeIntervalSequence::with_observation_time`] or
+    /// [`TimePointSequence::with_observation_time`].
+    ///
     /// # Errors
     ///
     /// [`RecordError::Duplicate`] if the system already holds a stream with
@@ -447,6 +455,12 @@ impl StreamSystem {
     /// The value of `expression` over the system's streams, each leaf the
     /// label of a stream, as [`Expression::evaluate`] gives it; the streams
     /// are only read.
+    ///
+    /// A result built by an operator is observed over
+    /// [`ObservationTime::everything`], whatever the system's observation
+    /// time: narrow it to your own window before giving it to
+    /// [`insert_stream`](Self::insert_stream), which would otherwise widen
+    /// every stream to the whole range.
     ///
     /// # Errors
     ///

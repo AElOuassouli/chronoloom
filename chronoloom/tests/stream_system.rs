@@ -967,3 +967,48 @@ fn evaluating_an_expression_reads_the_streams_as_the_sequences_engine_does() {
     );
     assert_eq!(system, before);
 }
+
+#[test]
+fn inserting_a_result_widens_the_system_unless_it_is_narrowed_first() {
+    let window = observed(0, 100);
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::new("b"))
+        .unwrap();
+    system
+        .record_batch(batch([
+            ("a", vec![interval(0, Some(10))]),
+            ("b", vec![interval(5, Some(30))]),
+        ]))
+        .unwrap();
+    system.set_observation_time(window).unwrap();
+    let result = system
+        .evaluate(&Expression::leaf("a").and(Expression::leaf("b")))
+        .unwrap();
+    assert_eq!(
+        result.observation_time(),
+        Some(ObservationTime::everything())
+    );
+
+    // As it is: every stream is observed over the whole range, and reads
+    // known inactive where nothing was recording.
+    let mut widened = system.clone();
+    widened.insert_stream(result.clone()).unwrap();
+    assert_observed_over(&widened, Some(ObservationTime::everything()));
+    let a = widened.intervals("a").unwrap();
+    assert!(a.is_observed(500) && !a.contains(500));
+
+    // Narrowed to the system's window first: the system keeps its own.
+    let Sequence::Interval(timeline) = result else {
+        panic!("a ∧ b is a timeline");
+    };
+    system
+        .insert_stream(timeline.with_observation_time(window))
+        .unwrap();
+    assert_observed_over(&system, Some(window));
+    assert_eq!(system.intervals("a ∧ b").unwrap()[0].bounds(), (5, 10));
+    assert!(!system.intervals("a").unwrap().is_observed(500));
+}

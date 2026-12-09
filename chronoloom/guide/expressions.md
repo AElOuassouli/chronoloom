@@ -165,15 +165,51 @@ holding `OperatorError::OpenInterval` with its label).
   unknown, and has no unit; a leaf returned on its own keeps its own
   observation time. The sequence methods `union`, `intersection`,
   `complement` and `transform`, three-valued over the observation time, are
-  unchanged beside them, and so agree with the operators on results: the
-  `complement()` of `a ∧ b` has the spans of `¬(a ∧ b)`. The `duration()` of
-  a result's observation time saturates at `i64::MAX`, so a ratio over a
-  result needs a window of your own.
+  unchanged beside them, and so agree with the operators on two results: the
+  `complement()` of `a ∧ b` has the spans of `¬(a ∧ b)`. A result combined
+  with a leaf can differ where the leaf has unknown instants: the methods
+  keep them unknown, the operators read them inactive.
+  The `duration()` of a result's observation time saturates at `i64::MAX`, so
+  a ratio over a result needs a window of your own.
+- **Inserting a result**: a result is observed everywhere, so
+  `StreamSystem::insert_stream` widens every stream of the system to the
+  whole range, and instants nobody recorded read known inactive. Narrow the
+  result to your own window first, with `with_observation_time`, as below.
 - **Normalized input**: an operator reads its intervals as the instants they
   cover, so `transform` moves the ends of the maximal intervals: `[0, 5)` and
   `[5, 10)` are the one interval `[0, 10)`.
 - **Bounds**: a bound at `i64::MIN` or `i64::MAX` stays where it is, read as
   "without end", and any other saturates, so no operator fails on a bound.
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::expression::Expression;
+use chronoloom::{Event, ObservationTime, Sequence, StreamSystem, TimeIntervalSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimeIntervalSequence::new("a")).unwrap();
+room.insert_stream(TimeIntervalSequence::new("b")).unwrap();
+room.record_batch(BTreeMap::from([
+    ("a".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+    ("b".to_owned(), vec![Event::Interval { start: 5, end: Some(30) }]),
+])).unwrap();
+let window = ObservationTime::new(0, 100).unwrap();
+room.set_observation_time(window).unwrap();
+
+let both = room.evaluate(&Expression::leaf("a").and(Expression::leaf("b"))).unwrap();
+assert_eq!(both.observation_time(), Some(ObservationTime::everything()));
+
+// Inserted as it is, it would widen the room to the whole range.
+let mut widened = room.clone();
+widened.insert_stream(both.clone()).unwrap();
+assert_eq!(widened.observation_time(), Some(ObservationTime::everything()));
+
+// Narrowed to the room's window first, the room keeps its own.
+let Sequence::Interval(both) = both else { unreachable!("a ∧ b is a timeline") };
+room.insert_stream(both.with_observation_time(window)).unwrap();
+assert_eq!(room.observation_time(), Some(window));
+```
 
 The operators of each engine are also public on their own:
 `primitives::interval::operators` and `primitives::time_point::operators` over

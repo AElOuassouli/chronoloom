@@ -302,9 +302,11 @@
   They read the spans (points) only, ignoring the observation time, and return
   a sequence observed over `ObservationTime::everything()`, empty or not,
   since nothing in it is unknown, with no unit: the three-valued methods agree
-  with the operators on such a result, and the `duration()` of its observation
+  with the operators on two such results, the `duration()` of its observation
   time saturates at `i64::MAX`, so a ratio over it needs a window of the
-  caller's own. A timeline with an open span is refused with
+  caller's own, and `StreamSystem::insert_stream` given it as it is widens
+  every stream to the whole range, so narrow it first with
+  `with_observation_time`. A timeline with an open span is refused with
   `OperatorError::OpenInterval` (new, in `sequences`) naming its label. The
   three-valued methods `union`, `intersection`, `complement` and `transform`,
   and `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.

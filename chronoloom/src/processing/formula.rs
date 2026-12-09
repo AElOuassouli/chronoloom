@@ -314,10 +314,11 @@ impl Formula {
     /// observation time as this formula; whether it is open may differ.
     ///
     /// A literal is a leaf (`State`, `Between`, `Occurs`) or a
-    /// `Shift`, plain or under one `Not`, or `⊤`, an empty `And`, in a clause
-    /// it would otherwise absorb. The result is always an `And`, of one
-    /// `Or` per clause, even for a single literal, so its shape can be relied
-    /// on; a clause or literal that repeats is kept once.
+    /// `Shift`, plain or under one `Not`, or `⊤`, an empty `And`, kept as a
+    /// literal of its clause rather than absorbing the clause. The result is
+    /// always an `And`, of one `Or` per clause, even for a single literal, so
+    /// its shape can be relied on; a clause or literal that repeats is kept
+    /// once.
     #[must_use]
     pub fn conjunctive_normal_form(&self) -> Self {
         let mut clauses: Vec<Vec<Self>> = Vec::new();

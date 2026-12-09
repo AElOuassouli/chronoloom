@@ -286,6 +286,10 @@
 
 ## Changed
 
+- The `ObservationTime` documentation and the "What was observed" chapter
+  explain why points at 2 and 7 are observed for 6 ticks, and say that "known
+  inactive" inside the observation time is provisional: an event recorded late
+  inside it turns the instant active.
 - The crates.io page: the README's narrative moved to the guide, so the README
   is now a short introduction with links to the site, and the crate's
   description, which agrees with it, no longer claims online processing.

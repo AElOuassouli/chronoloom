@@ -110,6 +110,26 @@ fn points_at_two_and_seven_are_observed_over_two_to_eight() {
 }
 
 #[test]
+fn a_late_event_inside_the_hull_revises_known_inactive_to_active() {
+    let mut readings = TimePointSequence::new("r");
+    readings.insert(TimePointEvent::new(2, 'a'));
+    readings.insert(TimePointEvent::new(7, 'b'));
+    assert!(readings.is_observed(5) && readings.get(5).is_empty());
+
+    readings.insert(TimePointEvent::new(5, 'c'));
+    assert_eq!(readings.observation_time(), Some(window(2, 8)));
+    assert!(readings.is_observed(5));
+    assert_eq!(readings.get(5), [TimePointEvent::new(5, 'c')]);
+
+    let mut up = timeline(&[(0, 2), (8, 10)]);
+    assert!(up.is_observed(5) && !up.contains(5));
+    up.insert(span(4, 6)).unwrap();
+    assert_eq!(up.observation_time(), Some(window(0, 10)));
+    assert!(up.contains(5));
+    assert_eq!(bounds(&up), [(0, 2), (4, 6), (8, 10)]);
+}
+
+#[test]
 fn recording_outside_the_observation_time_grows_it_to_the_hull() {
     let mut up = TimeIntervalSequence::new("up");
     up.insert(span(0, 5)).unwrap();

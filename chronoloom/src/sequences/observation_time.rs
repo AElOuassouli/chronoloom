@@ -6,7 +6,9 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 /// The observation time of a sequence, `T_obs = [t_start, t_end)`: the
 /// half-open span of instants over which the sequence was observed, with
-/// `t_start < t_end`. Its **duration** is `t_end − t_start`.
+/// `t_start < t_end`. Its **duration** is `t_end − t_start`: points at 2 and 7
+/// are observed over `[2, 8)`, a duration of 6, since a point covers one tick
+/// `[t, t + 1)` and the observation time ends after the last event, not at it.
 ///
 /// A timeline with no span after `t` reads as "inactive after `t`", whether the
 /// dataset stopped, the sensor was offline, or the data has not arrived yet.
@@ -52,6 +54,9 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 /// points dropped, while inserting an event outside it **grows** it to the
 /// hull of both, because an event is evidence that its instant was observed:
 /// the instants between the old `T_obs` and the event become known inactive.
+/// "Known inactive" is therefore provisional: inside `T_obs`, no data reads as
+/// inactive, and an event recorded late, out of order, revises it to active
+/// (points at 2 and 7, then a point at 5).
 /// A point at `t` adds `[t, t + 1)`, and a point at `i64::MAX` adds nothing; a
 /// closed span adds itself. The open span of a timeline is no exception: a
 /// start at `at` adds `[at, at + 1)`, and the open span is stored up to

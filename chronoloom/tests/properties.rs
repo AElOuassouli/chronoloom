@@ -3,6 +3,8 @@
 //! property with `for_each_seed` narrowed to that one seed.
 
 mod common;
+#[path = "common/open_spans.rs"]
+mod open_spans;
 #[path = "common/streams.rs"]
 mod streams;
 
@@ -15,11 +17,12 @@ use chronoloom::{
 };
 
 use common::{
-    assert_knows, assert_open_span_observed, between_states, bounds, for_each_seed, instants,
-    maybe_open_timeline, observation_time, observed_instants, point_events, property_cases, span,
-    spans, spans_in_time_order, InstantSet, Knowledge, ObservedOver, Random, Truth, Window,
-    CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
+    assert_knows, between_states, bounds, for_each_seed, instants, observation_time,
+    observed_instants, point_events, property_cases, span, spans, spans_in_time_order, InstantSet,
+    Knowledge, ObservedOver, Random, Truth, Window, CHECK_END, CHECK_START, DOMAIN_END,
+    DOMAIN_START,
 };
+use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
 /// Most spans an operand is built from.
 const SPAN_COUNT: u64 = 12;
@@ -569,6 +572,46 @@ fn events_sharing_an_instant_keep_their_arrival_order_however_they_are_recorded(
         }
         let through_system = system.points::<i64>("r").expect("a point stream");
         assert_ties_keep_arrival_order(through_system, &arrivals, "StreamSystem::record_batch");
+
+        // Every route is observed over the hull of the arrivals, a point at
+        // `t` adding `[t, t + 1)`, however the arrivals were cut.
+        let hull = arrivals
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .min()
+            .zip(arrivals.iter().map(TimePointEvent::timestamp).max())
+            .map(|(first, last)| ObservationTime::new(first, last + 1).unwrap());
+        for (route, observed) in [
+            ("from_events", built.observation_time()),
+            ("insert", inserted.observation_time()),
+            ("extend", extended.observation_time()),
+            ("Sequence::record_batch", recorded.observation_time()),
+            (
+                "StreamSystem::record_batch",
+                through_system.observation_time(),
+            ),
+            ("the system", system.observation_time()),
+        ] {
+            assert_eq!(observed, hull, "{route}: the observation time");
+        }
+
+        let mut cut_otherwise = StreamSystem::batch();
+        cut_otherwise
+            .insert_stream(TimePointSequence::<i64>::new("r"))
+            .unwrap();
+        for batch in cut_into_batches(random, &arrivals) {
+            cut_otherwise
+                .record_batch(BTreeMap::from([(
+                    "r".to_owned(),
+                    batch.iter().map(as_event).collect(),
+                )]))
+                .expect("integer points are accepted");
+        }
+        assert_eq!(
+            cut_otherwise.observation_time(),
+            system.observation_time(),
+            "another cut into batches: the system observation time"
+        );
     });
     assert!(
         tied * 2 > property_cases(),

@@ -18,6 +18,12 @@ narrowing drops it (the `ObservationTime` documentation says when).
 `ObservationTime::everything()` says "observed always", given with
 `with_observation_time`.
 
+Points at 2 and 7 are observed over `[2, 8)`, a duration of 6 and not 5: a
+point covers one tick, `[t, t + 1)`, so the observation time ends after the
+last event, not at it. Between them, "no data" reads as known inactive, and
+that reading is provisional: a point at 5 recorded late, out of order, turns
+the instant from inactive to active.
+
 ```rust
 use chronoloom::{ObservationTime, TimePointEvent, TimePointSequence};
 
@@ -32,6 +38,11 @@ assert_eq!(observed.duration(), 6);
 // No reading at 5, and known so; nothing is known at 9.
 assert!(readings.get(5).is_empty() && readings.is_observed(5));
 assert!(!readings.is_observed(9));
+
+// A reading at 5 arrives late: the instant is now active.
+readings.insert(TimePointEvent::new(5, 1.6));
+assert_eq!(readings.get(5).len(), 1);
+assert_eq!(readings.observation_time(), Some(observed));
 ```
 
 A set operation is observed where both operands are, and its spans are cut

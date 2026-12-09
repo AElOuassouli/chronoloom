@@ -142,7 +142,8 @@
 //!   `"milliseconds"` (the key is left out when it has none, and a document
 //!   without it loads with none), its `observation_time` (left out when the
 //!   sequence was observed over no instant; a document without it loads with
-//!   the observation time its data grows, as built in code), and its `events`
+//!   the observation time its data grows, as built in code, and a stream of a
+//!   system with the system's), and its `events`
 //!   or `spans`. A `null` observation time reads as a missing key, in both
 //!   kinds of document; it is never written. A timeline document whose open
 //!   span starts outside its observation time is refused, as a closed span
@@ -153,7 +154,10 @@
 //!   over no instant), and its `streams` in label order:
 //!   `{ "format": 3, "mode", "observation_time", "streams" }`. A stream
 //!   is a sequence tagged with its `type`, its `label` its key in the system;
-//!   a label that appears twice is refused, naming it. A document of another `mode`
+//!   a label that appears twice is refused, naming it. A stream is saved
+//!   without its `observation_time`, the system's: a stream that leaves the
+//!   key out loads with the system's, and one that gives it must give the
+//!   system's or is refused, naming it. A document of another `mode`
 //!   is refused. A processor is not part of a system: it is a document of its
 //!   own, its `id`, its `output` id, its `formula` and, when it declares any,
 //!   its `inputs`. A system is saved without processors, and a `processors`

@@ -100,3 +100,44 @@ house.set_observation_time(ObservationTime::new(0, 60).unwrap()).unwrap();
 assert_eq!(house.intervals("hall").unwrap()[0].bounds(), (20, 60));
 assert!(house.intervals("hall").unwrap().is_open());
 ```
+
+Narrowing the end of the observation time forgets what comes after it, and
+the system does not remember it was forgotten: a later record grows the shared
+observation time back, and every stream reads known inactive over the regrown
+stretch. A span cut there is not restored, and a stream whose open span
+started at or after the new end is closed, so it reads known inactive until
+its end arrives, though it is in fact ongoing; the end then lands as a closed
+span. Narrowing the start is safe while nothing is recorded before the new
+start; a record there grows the observation time back the same way. A live
+host that narrows the end should do it only when it means to stop recording
+there.
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::{Event, ObservationTime, StreamSystem, TimeIntervalSequence};
+
+let mut house = StreamSystem::live();
+house.insert_stream(TimeIntervalSequence::new("kitchen")).unwrap();
+house.insert_stream(TimeIntervalSequence::new("hall")).unwrap();
+house.record_batch(BTreeMap::from([
+    ("kitchen".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+    ("hall".to_owned(), vec![Event::Interval { start: 20, end: None }]),
+])).unwrap();
+
+// Narrowed to [0, 5): the kitchen's span is cut, the hall is closed.
+house.observe(&ObservationTime::new(0, 5).unwrap()).unwrap();
+assert!(!house.intervals("hall").unwrap().is_open());
+
+// Recording grows the observation time back to [0, 41): both streams read
+// known inactive where they were active or ongoing.
+house.record_stream_event("kitchen", Event::Interval { start: 30, end: Some(41) }).unwrap();
+let kitchen = house.intervals("kitchen").unwrap();
+assert!(kitchen.is_observed(7) && !kitchen.contains(7));
+let hall = house.intervals("hall").unwrap();
+assert!(hall.is_observed(25) && !hall.contains(25));
+
+// The hall's end lands as a closed span.
+house.record_stream_event("hall", Event::Interval { start: 20, end: Some(50) }).unwrap();
+assert_eq!(house.intervals("hall").unwrap()[0].bounds(), (20, 50));
+```

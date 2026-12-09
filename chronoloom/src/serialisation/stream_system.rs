@@ -1,6 +1,7 @@
 //! A [`StreamSystem`] as a document: its mode, its observation time and its
 //! streams in label order, each a sequence document whose `label` is its key
-//! in the system and whose observation time is the system's.
+//! in the system and whose observation time is the system's, left out of the
+//! stream when saved.
 
 use core::fmt;
 use std::collections::BTreeSet;
@@ -33,15 +34,15 @@ macro_rules! sequence_ref_with {
         }
 
         impl<'a> SequenceRef<'a> {
-            /// The sequence, tagged with the dtype of its points or as a
-            /// timeline.
+            /// The sequence as a stream of a system, tagged with the dtype of
+            /// its points or as a timeline, its observation time left out.
             pub(super) fn of(sequence: &'a Sequence) -> Self {
                 match sequence {
                     $(Sequence::$variant(points) => {
-                        Self::$variant(PointsBodyRef::in_document_form(points))
+                        Self::$variant(PointsBodyRef::in_system(points))
                     })*
                     Sequence::Interval(timeline) => {
-                        Self::Intervals(IntervalsBodyRef::new(timeline))
+                        Self::Intervals(IntervalsBodyRef::in_system(timeline))
                     }
                 }
             }
@@ -61,7 +62,8 @@ struct SystemBodyRef<'a> {
 
 impl Serialize for StreamSystem {
     /// Saves the mode, the observation time when there is one, and the
-    /// streams in label order, each point stream
+    /// streams in label order, without their observation time (the
+    /// system's), each point stream
     /// tagged with its [`DType`](crate::primitives::DType) (`bool`, `integer`, `float` or `text`).
     ///
     /// # Errors
@@ -103,11 +105,22 @@ macro_rules! sequence_body_with {
         }
 
         impl SequenceBody {
-            /// The sequence, through the checks of its shape.
-            pub(super) fn build(self) -> Result<Sequence, String> {
+            /// The sequence, through the checks of its shape, observed over
+            /// `observation_time` when it left its own out.
+            pub(super) fn build(
+                self,
+                observation_time: Option<ObservationTime>,
+            ) -> Result<Sequence, String> {
                 Ok(match self {
-                    $(Self::$variant(body) => body.into_values().build()?.into(),)*
-                    Self::Intervals(body) => body.build()?.into(),
+                    $(Self::$variant(body) => body
+                        .into_values()
+                        .observed_by_default(observation_time)
+                        .build()?
+                        .into(),)*
+                    Self::Intervals(body) => body
+                        .observed_by_default(observation_time)
+                        .build()?
+                        .into(),
                 })
             }
         }
@@ -238,8 +251,9 @@ struct SystemBody {
     streams: Vec<StreamBody>,
 }
 
-/// Build every stream of a document through the checks of its own, refusing
-/// a label that appears twice and a stream whose observation time is not the
+/// Build every stream of a document through the checks of its own, a stream
+/// that leaves its observation time out taking the system's, refusing a label
+/// that appears twice and a stream whose observation time is not the
 /// system's.
 fn build_streams<E: de::Error>(
     streams: Vec<StreamBody>,
@@ -255,7 +269,7 @@ fn build_streams<E: de::Error>(
         }
 
         let sequence = sequence
-            .build()
+            .build(observation_time)
             .map_err(|problem| E::custom(stream_error(&label, problem)))?;
         if sequence.observation_time() != observation_time {
             return Err(E::custom(stream_error(
@@ -273,7 +287,8 @@ fn build_streams<E: de::Error>(
 }
 
 impl<'de> Deserialize<'de> for StreamSystem {
-    /// Builds every stream through the checks of its own and inserts it.
+    /// Builds every stream through the checks of its own and inserts it; a
+    /// stream that leaves its `observation_time` out takes the system's.
     ///
     /// # Errors
     ///

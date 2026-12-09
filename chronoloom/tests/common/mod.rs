@@ -22,8 +22,8 @@ pub use between::between_states;
 pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END, CHECK_START};
 pub use observed_over::ObservedOver;
 pub use random::{
-    assert_open_span_observed, bounds, for_each_seed, maybe_open_timeline, observation_time,
-    property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,
+    DOMAIN_START,
 };
 pub use range_ends::Window;
 pub use time_order::spans_in_time_order;

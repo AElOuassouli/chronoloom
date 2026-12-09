@@ -69,7 +69,9 @@
     give the smallest span holding their data, and inserting an event outside
     it grows it to the span holding both, so the instants between are known
     inactive. A point at `t` adds `[t, t + 1)`, a span adds itself and a start
-    its own instant. A sequence is therefore unknown before its first event
+    its own instant, so points at 2 and 7 are observed over `[2, 8)`, for 6
+    ticks. "Known inactive" is provisional: an event recorded late inside the
+    observation time turns its instant active. A sequence is therefore unknown before its first event
     and after its last one, and two sequences built apart are observed
     together only where their data overlaps:
     `with_observation_time(ObservationTime::everything())` says "observed
@@ -173,7 +175,11 @@
     `set_observation_time(observation_time)` widens it, refusing one that does
     not cover it with `RecordError::NotCovering { current, requested }`.
     `observe(&observation_time)` and `slice(range)` narrow it and every stream
-    at once, to `None` when nothing is left. `ObservationTime` is `Hash`.
+    at once, to `None` when nothing is left. Narrowing the end forgets: a
+    later record grows it back and every stream reads known inactive over
+    the regrown stretch, and an open span started at or after the new end is
+    closed, read known inactive until its end lands as a closed span.
+    `ObservationTime` is `Hash`.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.
@@ -188,9 +194,9 @@
   `Shift` rather than a variant, and panics unless `ticks` is at least one.
   `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
   literals denoting the same spans and observation time, its openness aside,
-  keeping `⊤` in a clause it would otherwise absorb, since `⊤ ∨ x` is observed
-  only where `x` is. `Events` (`Matching`, `Changes`) are the formulas whose
-  result is points.
+  keeping `⊤` as a literal of its clause rather than letting it absorb the
+  clause, since `⊤ ∨ x` is observed only where `x` is. `Events` (`Matching`,
+  `Changes`) are the formulas whose result is points.
 - Step values, with no new sequence shape: a step is a point sequence of its
   changes. `Events::changes(stream)` is the
   points of a stream of any value type with each repeat dropped, keeping the
@@ -226,12 +232,14 @@
   - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
     mode `"batch"` or `"live"`, its observation time (left out when `None`),
     with its streams in label order, each a sequence document tagged with its
-    type and keyed by its `label`; a label that appears twice is refused,
-    naming it, and so is a stream whose observation time differs from the
-    system's, naming its label and both observation times. A system is saved
-    without processors, and a `processors` field in a system document is
-    ignored on load. A pattern and
-    a declared input name the stream they read under `stream`.
+    type and keyed by its `label`, saved without its observation time, which
+    is the system's. A stream that leaves `observation_time` out loads with
+    the system's. A label that appears twice is refused, naming it, and so is
+    a stream that gives an observation time other than the system's, naming
+    its label and both observation times. A system is saved without
+    processors, and a `processors` field in a system document is ignored on
+    load. A pattern and a declared input name the stream they read under
+    `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans are normalized, a span or an observation time

@@ -1,17 +1,29 @@
 //! Expressions: the signature, category and causality of each operator, the
-//! causality of trees, the written notation, and shape checking. The notation
-//! is also checked over random trees against a printer that writes every
-//! parenthesis and a parser of the notation.
+//! causality of trees, the written notation, shape checking, graphs and their
+//! evaluation over events. The notation is also checked over random trees
+//! against a printer that writes every parenthesis and a parser of the
+//! notation, and the evaluation over random trees against a brute-force
+//! oracle.
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/expressions.rs"]
+mod expressions;
 #[path = "common/notation.rs"]
 mod notation;
 
-use chronoloom::expression::{Category, Causality, Expression, Operator, Shape, ShapeError};
-use chronoloom::DType;
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
-use common::{for_each_seed, property_cases};
+use chronoloom::expression::{
+    Category, Causality, EvaluationError, EventBindings, EventList, Expression, Graph, Layer, Node,
+    Operator, Shape, ShapeError,
+};
+use chronoloom::{DType, TimeIntervalEvent, TimePointEvent, Value, ValueTypeError};
+
+use common::{for_each_seed, property_cases, span, spans};
+use expressions::{interval_tree, Oracle, INTERVAL_NAMES};
 use notation::{fully_parenthesised, parse, tokens, tree, Token};
 
 const POINTS: Shape = Shape::Points(DType::Float);
@@ -479,4 +491,460 @@ fn a_node_with_the_wrong_number_of_arguments_is_an_arity_error() {
         lone.shape(leaf_shape).unwrap_err()[0].to_string(),
         "`∧(i)`: the operator takes 2 or more arguments, not 1"
     );
+}
+
+// Graphs and the engine over events.
+
+fn intervals(result: &EventList) -> &[TimeIntervalEvent<()>] {
+    result.as_intervals().expect("the result is intervals")
+}
+
+/// `a = [[0, 10)]`, `b = [[4, 6)]`, `c = [[0, 5)]`, `d = [[3, 8)]`, and `p`
+/// points of floats.
+fn bindings() -> EventBindings {
+    EventBindings::new()
+        .intervals("a", [span(0, 10)])
+        .intervals("b", [span(4, 6)])
+        .intervals("c", [span(0, 5)])
+        .intervals("d", [span(3, 8)])
+        .points(
+            "p",
+            [
+                TimePointEvent::new(5, 1.0),
+                TimePointEvent::new(2, 2.0),
+                TimePointEvent::new(5, 3.0),
+            ],
+        )
+}
+
+fn output(name: &str, expression: Expression) -> (String, Expression) {
+    (name.to_owned(), expression)
+}
+
+#[test]
+fn a_shifted_difference_is_evaluated_over_events() {
+    let pattern = leaf("a").and(!leaf("b")).shift(1);
+    let result = pattern.evaluate_events(&bindings()).unwrap();
+    assert_eq!(intervals(&result), [span(1, 5), span(7, 11)]);
+    assert_eq!(result.shape(), Shape::Intervals);
+}
+
+#[test]
+fn a_union_merges_overlapping_intervals() {
+    let result = leaf("c")
+        .or(leaf("d"))
+        .evaluate_events(&bindings())
+        .unwrap();
+    assert_eq!(intervals(&result), [span(0, 8)]);
+}
+
+#[test]
+fn an_and_or_an_or_of_three_reads_every_argument() {
+    let bindings = bindings();
+    let all = leaf("a").and(leaf("c")).and(leaf("d"));
+    assert_eq!(
+        intervals(&all.evaluate_events(&bindings).unwrap()),
+        [span(3, 5)]
+    );
+    let any = leaf("b").or(leaf("c")).or(leaf("d").shift(10));
+    assert_eq!(
+        intervals(&any.evaluate_events(&bindings).unwrap()),
+        [span(0, 6), span(13, 18)]
+    );
+}
+
+#[test]
+fn shifting_points_back_keeps_their_values_sorted_by_time() {
+    let result = leaf("p").shift(-3).evaluate_events(&bindings()).unwrap();
+    assert_eq!(result.shape(), Shape::Points(DType::Float));
+    assert_eq!(
+        result.as_points().unwrap(),
+        [
+            TimePointEvent::new(-1, Value::from(2.0)),
+            TimePointEvent::new(2, Value::from(1.0)),
+            TimePointEvent::new(2, Value::from(3.0)),
+        ]
+    );
+    assert_eq!(result.as_intervals(), None);
+}
+
+#[test]
+fn bound_intervals_are_kept_normalized_without_their_values() {
+    let bindings = EventBindings::new().intervals(
+        "a",
+        [
+            TimeIntervalEvent::new(6, 9, 'x').unwrap(),
+            TimeIntervalEvent::new(0, 4, 'y').unwrap(),
+            TimeIntervalEvent::new(4, 5, 'z').unwrap(),
+        ],
+    );
+    assert_eq!(
+        bindings.get("a"),
+        Some(&EventList::Intervals(vec![span(0, 5), span(6, 9)]))
+    );
+    assert_eq!(bindings.get("b"), None);
+}
+
+#[test]
+fn points_bound_empty_keep_their_dtype() {
+    let bindings = EventBindings::new().points("p", Vec::<TimePointEvent<i64>>::new());
+    let result = leaf("p").shift(4).evaluate_events(&bindings).unwrap();
+    assert_eq!(
+        result,
+        EventList::Points {
+            dtype: DType::Integer,
+            points: vec![]
+        }
+    );
+}
+
+#[test]
+fn point_values_of_mixed_dtypes_are_refused_when_bound() {
+    let mixed = [
+        TimePointEvent::new(0, Value::from(1.5)),
+        TimePointEvent::new(1, Value::from("on")),
+    ];
+    assert_eq!(
+        EventBindings::new().point_values("p", DType::Float, mixed),
+        Err(ValueTypeError {
+            expected: DType::Float,
+            found: DType::Text
+        })
+    );
+    let bound = EventBindings::new()
+        .point_values(
+            "p",
+            DType::Text,
+            [TimePointEvent::new(3, Value::from("on"))],
+        )
+        .unwrap();
+    assert_eq!(
+        bound.get("p").map(EventList::shape),
+        Some(Shape::Points(DType::Text))
+    );
+}
+
+#[test]
+fn the_complement_of_nothing_is_the_whole_range() {
+    let bindings = EventBindings::new().intervals("e", Vec::<TimeIntervalEvent<()>>::new());
+    let result = (!leaf("e")).evaluate_events(&bindings).unwrap();
+    assert_eq!(intervals(&result), [span(i64::MIN, i64::MAX)]);
+}
+
+#[test]
+fn random_trees_over_events_agree_with_the_oracle() {
+    const DEPTH: u64 = 4;
+    let oracle = Oracle::for_depth(DEPTH);
+    for_each_seed(property_cases(), |random, _| {
+        let leaves: BTreeMap<String, Vec<TimeIntervalEvent<()>>> = INTERVAL_NAMES
+            .iter()
+            .map(|name| ((*name).to_owned(), spans(random, 5)))
+            .collect();
+        let bindings = leaves
+            .iter()
+            .fold(EventBindings::new(), |bindings, (name, spans)| {
+                bindings.intervals(name.as_str(), spans.iter().copied())
+            });
+        let tree = interval_tree(random, DEPTH, &INTERVAL_NAMES);
+        let result = tree.evaluate_events(&bindings).unwrap();
+        let expected = oracle.spans(&oracle.truth(&tree, &leaves));
+        assert_eq!(intervals(&result), expected, "for {tree}");
+    });
+}
+
+#[test]
+fn a_graph_of_two_expressions_sharing_a_subexpression_gives_both() {
+    let bindings = bindings();
+    let shared = leaf("a").and(!leaf("b"));
+    let graph = Graph::compile(
+        [
+            output("pieces", shared.clone()),
+            output("later", shared.transform(1, 3)),
+        ],
+        &bindings,
+    )
+    .unwrap();
+    let outputs = graph.evaluate(&bindings).unwrap();
+    assert_eq!(outputs.len(), 2);
+    assert_eq!(outputs[0].0, "pieces");
+    assert_eq!(intervals(&outputs[0].1), [span(0, 4), span(6, 10)]);
+    assert_eq!(outputs[1].0, "later");
+    assert_eq!(intervals(&outputs[1].1), [span(1, 13)]);
+    assert_eq!(
+        graph
+            .outputs()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["pieces", "later"]
+    );
+}
+
+#[test]
+fn two_outputs_of_the_same_node_both_get_its_value() {
+    let bindings = bindings();
+    let graph =
+        Graph::compile([output("x", leaf("a")), output("y", leaf("a"))], &bindings).unwrap();
+    assert_eq!(graph.nodes().len(), 1);
+    assert_eq!(graph.outputs()[0].1, graph.outputs()[1].1);
+    let outputs = graph.evaluate(&bindings).unwrap();
+    assert_eq!(intervals(&outputs[0].1), [span(0, 10)]);
+    assert_eq!(intervals(&outputs[1].1), [span(0, 10)]);
+}
+
+/// The events layer, counting how many times each leaf is read, and without
+/// `transform`.
+struct Counting {
+    bindings: EventBindings,
+    reads: RefCell<BTreeMap<String, usize>>,
+}
+
+impl Counting {
+    fn new(bindings: EventBindings) -> Self {
+        Self {
+            bindings,
+            reads: RefCell::new(BTreeMap::new()),
+        }
+    }
+}
+
+impl Layer for Counting {
+    type Value = EventList;
+
+    fn name(&self) -> &str {
+        "counting"
+    }
+
+    fn leaf_shape(&self, name: &str) -> Option<Shape> {
+        self.bindings.leaf_shape(name)
+    }
+
+    fn implements(&self, operator: &Operator, arguments: &[Shape]) -> bool {
+        !matches!(operator, Operator::Transform { .. })
+            && self.bindings.implements(operator, arguments)
+    }
+
+    fn read(&self, name: &str) -> Result<Cow<'_, EventList>, EvaluationError> {
+        *self.reads.borrow_mut().entry(name.to_owned()).or_default() += 1;
+        self.bindings.read(name)
+    }
+
+    fn apply(
+        &self,
+        operator: &Operator,
+        arguments: &[&EventList],
+    ) -> Result<EventList, EvaluationError> {
+        self.bindings.apply(operator, arguments)
+    }
+}
+
+#[test]
+fn each_leaf_is_one_node_read_once() {
+    let layer = Counting::new(bindings());
+    let graph = Graph::compile(
+        [
+            output("first", leaf("a").and(!leaf("b")).or(leaf("a").shift(2))),
+            output("second", leaf("b").or(leaf("a"))),
+        ],
+        &layer,
+    )
+    .unwrap();
+    let leaf_nodes: Vec<&str> = graph
+        .nodes()
+        .iter()
+        .filter_map(|node| match node {
+            Node::Leaf { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(leaf_nodes, ["a", "b"]);
+    graph.evaluate(&layer).unwrap();
+    assert_eq!(
+        *layer.reads.borrow(),
+        BTreeMap::from([("a".to_owned(), 1), ("b".to_owned(), 1)])
+    );
+}
+
+#[test]
+fn nodes_read_only_earlier_nodes() {
+    let graph = Graph::compile(
+        [output("x", leaf("a").and(!leaf("b")).shift(1))],
+        &bindings(),
+    )
+    .unwrap();
+    for (index, node) in graph.nodes().iter().enumerate() {
+        if let Node::Apply { inputs, .. } = node {
+            assert!(inputs.iter().all(|input| input.index() < index));
+        }
+    }
+    assert_eq!(graph.node(graph.outputs()[0].1).shape(), Shape::Intervals);
+}
+
+#[test]
+fn an_operator_the_layer_does_not_implement_is_a_shape_error_naming_it() {
+    let layer = Counting::new(bindings());
+    let errors = Graph::compile([output("x", leaf("a").transform(1, 2))], &layer).unwrap_err();
+    assert_eq!(
+        errors,
+        [ShapeError::NotImplemented {
+            node: "transform(a, 1, 2)".to_owned(),
+            operator: Operator::Transform { alpha: 1, beta: 2 },
+            layer: "counting".to_owned(),
+            found: vec![Shape::Intervals],
+        }]
+    );
+    assert_eq!(
+        errors[0].to_string(),
+        "`transform(a, 1, 2)`: the counting layer does not implement the operator over intervals"
+    );
+}
+
+#[test]
+fn every_shape_error_is_listed_at_compile() {
+    let errors = Graph::compile(
+        [
+            output("x", leaf("p").and(leaf("a"))),
+            output("y", leaf("missing").or(leaf("p").transform(1, 2))),
+            output("x", leaf("a")),
+        ],
+        &bindings(),
+    )
+    .unwrap_err();
+    let points = Shape::Points(DType::Float);
+    assert_eq!(
+        errors,
+        [
+            ShapeError::WrongShape {
+                node: "p ∧ a".to_owned(),
+                operator: Operator::And,
+                found: vec![points, Shape::Intervals],
+            },
+            ShapeError::UnknownLeaf {
+                name: "missing".to_owned()
+            },
+            ShapeError::WrongShape {
+                node: "transform(p, 1, 2)".to_owned(),
+                operator: Operator::Transform { alpha: 1, beta: 2 },
+                found: vec![points],
+            },
+            ShapeError::DuplicateOutput {
+                name: "x".to_owned()
+            },
+        ]
+    );
+    assert_eq!(
+        errors[3].to_string(),
+        "the output name `x` is given more than once"
+    );
+}
+
+#[test]
+fn duplicate_output_names_are_an_error() {
+    let errors = Graph::compile(
+        [output("x", leaf("a")), output("x", leaf("b"))],
+        &bindings(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        errors,
+        [ShapeError::DuplicateOutput {
+            name: "x".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn an_unbound_leaf_fails_at_compile_or_at_evaluation() {
+    assert_eq!(
+        leaf("a").or(leaf("z")).evaluate_events(&bindings()),
+        Err(EvaluationError::Shape(vec![ShapeError::UnknownLeaf {
+            name: "z".to_owned()
+        }]))
+    );
+    let error = leaf("y")
+        .or(leaf("z"))
+        .evaluate_events(&bindings())
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the expressions do not compile: no shape is known for the leaf `y`; \
+         no shape is known for the leaf `z`"
+    );
+    let graph = Graph::compile([output("x", !leaf("a"))], &bindings()).unwrap();
+    let error = graph.evaluate(&EventBindings::new()).unwrap_err();
+    assert_eq!(
+        error,
+        EvaluationError::UnboundLeaf {
+            name: "a".to_owned()
+        }
+    );
+    assert_eq!(error.to_string(), "nothing is bound to the leaf `a`");
+}
+
+#[test]
+fn a_leaf_bound_to_another_shape_fails_at_evaluation() {
+    let graph = Graph::compile([output("x", leaf("a").shift(1))], &bindings()).unwrap();
+    let other = EventBindings::new().points("a", [TimePointEvent::new(0, true)]);
+    assert_eq!(
+        graph.evaluate(&other),
+        Err(EvaluationError::LeafShape {
+            name: "a".to_owned(),
+            expected: Shape::Intervals,
+            found: Shape::Points(DType::Bool),
+        })
+    );
+    assert_eq!(
+        graph.evaluate(&other).unwrap_err().to_string(),
+        "the leaf `a` is bound to points of bool, and the graph was compiled for intervals"
+    );
+}
+
+#[test]
+fn the_events_layer_refuses_values_it_has_no_implementation_for() {
+    let bindings = bindings();
+    let points = bindings.get("p").unwrap();
+    assert_eq!(
+        bindings.apply(&Operator::Not, &[points]),
+        Err(EvaluationError::NotImplemented {
+            operator: Operator::Not,
+            layer: "events".to_owned(),
+            found: vec![Shape::Points(DType::Float)],
+        })
+    );
+    let error = bindings
+        .apply(&Operator::Shift { alpha: -2 }, &[points, points])
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the events layer does not implement `shift(-2)` over points of float, points of float"
+    );
+}
+
+#[test]
+fn a_graph_is_written_in_dot() {
+    let graph = Graph::compile(
+        [
+            output("x", leaf("a").and(!leaf("b"))),
+            output("say \"hi\"", leaf("a").shift(2)),
+        ],
+        &bindings(),
+    )
+    .unwrap();
+    let expected = r#"digraph {
+    n0 [shape=ellipse, label="a\nintervals"];
+    n1 [shape=ellipse, label="b\nintervals"];
+    n2 [shape=box, label="¬\nintervals"];
+    n1 -> n2;
+    n3 [shape=box, label="∧\nintervals"];
+    n0 -> n3;
+    n2 -> n3;
+    n4 [shape=box, label="shift(2)\nintervals"];
+    n0 -> n4;
+    o0 [shape=note, label="x"];
+    n3 -> o0;
+    o1 [shape=note, label="say \"hi\""];
+    n4 -> o1;
+}
+"#;
+    assert_eq!(graph.to_dot(), expected);
 }

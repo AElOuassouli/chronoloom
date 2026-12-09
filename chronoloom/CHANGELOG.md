@@ -314,8 +314,23 @@
   `BoundedFuture(lookahead)`, `UnboundedFuture`), and `expand` returns `None`
   for every operator today. `Expression::shape(leaf_shape)` checks a tree and
   lists every `ShapeError` (`UnknownLeaf`, `Arity`, `WrongShape`, naming the
-  node), an argument's error not repeated by its parent. Nothing evaluates an
-  expression yet.
+  node), an argument's error not repeated by its parent.
+- Evaluating expressions, in module `expression`. `Graph::compile(outputs,
+  layer)` compiles named expressions for a `Layer` into one `Graph` (nodes in
+  topological order, `Node::Leaf` or `Node::Apply` over earlier `NodeId`s,
+  and the named outputs), each leaf name one node read once, and lists every
+  `ShapeError`, now also `NotImplemented` (an operator the layer does not
+  implement, naming the layer) and `DuplicateOutput`. `Graph::evaluate(layer)`
+  evaluates each node once and returns the outputs by name, or an
+  `EvaluationError` (`UnboundLeaf`, `LeafShape`, `NotImplemented`, `Shape`).
+  `Graph::to_dot()` writes the graph in Graphviz DOT text. `EventBindings` is
+  the layer over events: names bound to intervals (`intervals`, kept
+  normalized) or to points of one dtype (`points` typed, or `point_values`,
+  refusing a value of another dtype with `ValueTypeError`), each operator
+  evaluated by the operators on events; a value is an `EventList`
+  (`Intervals` or `Points { dtype, points }`).
+  `Expression::evaluate_events(&bindings)` compiles and evaluates one
+  expression.
 
 ## Changed
 

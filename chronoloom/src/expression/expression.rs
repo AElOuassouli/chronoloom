@@ -39,11 +39,33 @@ use crate::primitives::Timestamp;
 ///
 /// # Evaluation
 ///
-/// The same expression is meant for two engines, which are not here yet: one
-/// over events, each name bound to the events it stands for, and one over
-/// sequences, each name the label of a sequence. [`Expression::shape`]
-/// already checks a tree against the [`Shape`](super::Shape) of each leaf
-/// and lists every error.
+/// An expression runs at a [`Layer`](super::Layer), which binds its names.
+/// The engine over events binds each name to the events it stands for
+/// ([`EventBindings`](super::EventBindings)); one over sequences, each name
+/// the label of a sequence, is not here yet. Evaluating always goes through
+/// a [`Graph`](super::Graph), which checks the tree against the layer and
+/// lists every error first; [`Expression::evaluate_events`] does both for
+/// one expression:
+///
+/// ```
+/// use chronoloom::expression::{EventBindings, Expression};
+/// use chronoloom::primitives::TimeIntervalEvent;
+///
+/// let bindings = EventBindings::new()
+///     .intervals("a", [TimeIntervalEvent::span(0, 10)?])
+///     .intervals("b", [TimeIntervalEvent::span(4, 6)?]);
+/// let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
+///
+/// let result = pattern.evaluate_events(&bindings).expect("a and b are bound");
+/// assert_eq!(
+///     result.as_intervals(),
+///     Some(&[TimeIntervalEvent::span(1, 5)?, TimeIntervalEvent::span(7, 11)?][..])
+/// );
+/// # Ok::<(), chronoloom::primitives::IntervalError>(())
+/// ```
+///
+/// [`Expression::shape`] checks a tree against the [`Shape`](super::Shape)
+/// of each leaf alone, with no layer, and lists every error.
 ///
 /// # Notation
 ///

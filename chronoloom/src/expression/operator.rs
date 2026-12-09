@@ -134,6 +134,19 @@ impl Operator {
         }
     }
 
+    /// The operator and its parameters in the notation of [`Expression`],
+    /// without its arguments: `¬`, `∧`, `∨`, `shift(alpha)`,
+    /// `transform(alpha, beta)`.
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Not => String::from("¬"),
+            Self::And => String::from("∧"),
+            Self::Or => String::from("∨"),
+            Self::Shift { alpha } => format!("shift({alpha})"),
+            Self::Transform { alpha, beta } => format!("transform({alpha}, {beta})"),
+        }
+    }
+
     /// The fewest and the most arguments this operator takes (`None`: no
     /// most).
     fn arity(&self) -> (usize, Option<usize>) {

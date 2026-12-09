@@ -7,6 +7,8 @@
 mod common;
 #[path = "common/observed_over.rs"]
 mod observed_over;
+#[path = "common/open_spans.rs"]
+mod open_spans;
 #[path = "common/time_order.rs"]
 mod time_order;
 #[cfg(feature = "json-schema")]
@@ -23,10 +25,11 @@ use chronoloom::{
 };
 
 use common::{
-    assert_open_span_observed, bounds, for_each_seed, maybe_open_timeline, observation_time,
-    property_cases, span, spans, Random, DOMAIN_END, DOMAIN_START,
+    bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,
+    DOMAIN_START,
 };
 use observed_over::ObservedOver;
+use open_spans::{assert_open_span_observed, maybe_open_timeline};
 use time_order::spans_in_time_order;
 
 fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) -> T {

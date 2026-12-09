@@ -173,7 +173,11 @@
     `set_observation_time(observation_time)` widens it, refusing one that does
     not cover it with `RecordError::NotCovering { current, requested }`.
     `observe(&observation_time)` and `slice(range)` narrow it and every stream
-    at once, to `None` when nothing is left. `ObservationTime` is `Hash`.
+    at once, to `None` when nothing is left. Narrowing the end forgets: a
+    later record grows it back and every stream reads known inactive over
+    the regrown stretch, and an open span started at or after the new end is
+    closed, read known inactive until its end lands as a closed span.
+    `ObservationTime` is `Hash`.
   - The system runs no processors, and a recorded stream stays as it was
     recorded: deriving or cleaning one is evaluating a processor
     (`Processor::evaluate`) and inserting its output as a new stream.

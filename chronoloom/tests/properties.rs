@@ -3,6 +3,8 @@
 //! property with `for_each_seed` narrowed to that one seed.
 
 mod common;
+#[path = "common/open_spans.rs"]
+mod open_spans;
 #[path = "common/streams.rs"]
 mod streams;
 
@@ -15,11 +17,12 @@ use chronoloom::{
 };
 
 use common::{
-    assert_knows, assert_open_span_observed, between_states, bounds, for_each_seed, instants,
-    maybe_open_timeline, observation_time, observed_instants, point_events, property_cases, span,
-    spans, spans_in_time_order, InstantSet, Knowledge, ObservedOver, Random, Truth, Window,
-    CHECK_END, CHECK_START, DOMAIN_END, DOMAIN_START,
+    assert_knows, between_states, bounds, for_each_seed, instants, observation_time,
+    observed_instants, point_events, property_cases, span, spans, spans_in_time_order, InstantSet,
+    Knowledge, ObservedOver, Random, Truth, Window, CHECK_END, CHECK_START, DOMAIN_END,
+    DOMAIN_START,
 };
+use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
 /// Most spans an operand is built from.
 const SPAN_COUNT: u64 = 12;

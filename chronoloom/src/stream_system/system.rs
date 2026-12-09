@@ -340,6 +340,14 @@ impl StreamSystem {
     /// overlap with `observation_time`, cutting the data outside it: `None`
     /// when they do not overlap.
     ///
+    /// Narrowing the end forgets what comes after it: a later record grows
+    /// the observation time back, and every stream reads known inactive over
+    /// the regrown stretch, a span cut there included. A stream whose open
+    /// span started at or after the new end is closed, so it reads known
+    /// inactive until its end arrives, though ongoing. Narrowing the start is
+    /// safe while nothing is recorded before the new start; a record there
+    /// grows the observation time back the same way.
+    ///
     /// # Errors
     ///
     /// None for now.
@@ -408,6 +416,11 @@ impl StreamSystem {
     /// The system cut to `range`: its observation time narrowed to the range,
     /// `None` when they do not overlap, every stream sliced, labels and mode
     /// kept.
+    ///
+    /// Cutting the end forgets as [`observe`](Self::observe) does: recording
+    /// into the slice later reads every stream known inactive over what was
+    /// cut, and a stream whose open span started at or after the cut is
+    /// closed.
     #[must_use]
     pub fn slice(&self, range: impl RangeBounds<Timestamp>) -> Self {
         let bounds = (range.start_bound().cloned(), range.end_bound().cloned());

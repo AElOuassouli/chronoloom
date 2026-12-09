@@ -6,7 +6,9 @@
 //! re-exports at the crate root.
 #![allow(unused_imports)]
 
+use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
+use chronoloom::primitives::time_point::operators::shift as shift_points;
 use chronoloom::primitives::time_point::TimePointEvent;
 use chronoloom::primitives::{
     DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,

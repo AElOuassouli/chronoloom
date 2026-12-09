@@ -3,9 +3,8 @@
 
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 
-use super::normalization::absorb;
-use super::operations::intersection_spans;
 use super::{OpenSpan, TimeIntervalSequence};
+use crate::primitives::interval::spans::{absorb, intersection_spans};
 
 /// What a timeline says of the instants after every observed one, and from
 /// which instant on it says it.

@@ -2,10 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::primitives::interval::spans::{intersection_spans, normalize};
 use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::processing::{Pattern, ProcessError};
-use crate::sequences::interval::normalization::normalize;
-use crate::sequences::interval::operations::intersection_spans;
 use crate::sequences::Sequence;
 use crate::sequences::{ObservationTime, TimeIntervalSequence};
 

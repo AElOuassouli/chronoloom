@@ -5,8 +5,8 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 use crate::sequences::observation_time::ObservationTime;
 
 use super::normalization::{span_ticks, OVERFLOW, UNDERFLOW};
-use super::operations::{intersection_spans, union_spans};
 use super::{OpenSpan, TimeIntervalSequence};
+use crate::primitives::interval::spans::{intersection_spans, union_spans};
 
 impl TimeIntervalSequence {
     /// Drop every span, leaving the sequence covering nothing, with no open

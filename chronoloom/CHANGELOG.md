@@ -285,6 +285,14 @@
   `guide/`, one chapter per topic, set algebra, processors and saving
   included, and its examples run as doctests. Its logo is a pixel stopwatch,
   with the full wordmark across the top of the home page.
+- Operators on lists of events, in `primitives::interval::operators`: `and`,
+  `or`, `not` (the complement over `[i64::MIN, i64::MAX)`), `shift(alpha)` and
+  `transform(alpha, beta)`. They take intervals in any order, overlapping or
+  touching, drop the values, and return normalized spans; a bound at
+  `i64::MIN` or `i64::MAX` stays put and any other saturates, so none fails.
+  In `primitives::time_point::operators`, `shift(alpha)` moves points, sorted
+  by time with ties in input order, and `TimePointEvent::shifted(alpha)` moves
+  one. `TimeIntervalEvent::intersection`, `union` and `merged` are unchanged.
 
 ## Changed
 

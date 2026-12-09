@@ -2,6 +2,8 @@
 //! spans and observation times, and the runner of properties over seeds. Test files that
 //! need nothing else include this file alone, so no oracle sits unused in them.
 
+#![allow(dead_code, reason = "each test file uses some of these")]
+
 use std::panic::{self, AssertUnwindSafe};
 
 use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
@@ -111,15 +113,26 @@ pub fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
 /// Up to `count` random spans inside the domain, in no particular order,
 /// overlapping and touching often.
 pub fn spans(random: &mut Random, count: u64) -> Vec<TimeIntervalEvent<()>> {
+    spans_within(random, count, DOMAIN_START, DOMAIN_END)
+}
+
+/// Up to `count` random spans inside `[low, high)`, in no particular order,
+/// overlapping and touching often.
+pub fn spans_within(
+    random: &mut Random,
+    count: u64,
+    low: i64,
+    high: i64,
+) -> Vec<TimeIntervalEvent<()>> {
     let drawn = random.below(count + 1);
     (0..drawn)
         .map(|_| {
-            let start = random.between(DOMAIN_START, DOMAIN_END - 1);
+            let start = random.between(low, high - 1);
             // Mostly short spans, so the timeline keeps gaps; sometimes long.
             let longest = if random.chance(1, 8) {
-                DOMAIN_END - start
+                high - start
             } else {
-                8.min(DOMAIN_END - start)
+                8.min(high - start)
             };
             let end = start + random.between(1, longest + 1);
             span(start, end)

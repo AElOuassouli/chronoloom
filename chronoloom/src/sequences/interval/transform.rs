@@ -4,12 +4,12 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
 use core::convert::Infallible;
 
-use crate::sequences::observation_time::{shift_bound, ObservationTime};
+use crate::primitives::interval::spans::shift_bound;
+use crate::sequences::observation_time::ObservationTime;
 
 use super::labels;
-use super::normalization::absorb;
-use super::operations::intersection_spans;
 use super::TimeIntervalSequence;
+use crate::primitives::interval::spans::{absorb, intersection_spans};
 
 impl TimeIntervalSequence {
     /// The timeline with every span's bounds moved: `alpha` shifts the lower

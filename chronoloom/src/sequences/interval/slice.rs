@@ -5,8 +5,8 @@ use std::ops::RangeBounds;
 use crate::primitives::Timestamp;
 use crate::sequences::observation_time::ObservationTime;
 
-use super::operations::intersection_spans;
 use super::TimeIntervalSequence;
+use crate::primitives::interval::spans::intersection_spans;
 
 impl TimeIntervalSequence {
     /// The part of the timeline inside `range`: its spans clipped to the range,

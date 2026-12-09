@@ -1,45 +1,9 @@
-//! Combining two intervals on the time dimension: where they overlap, and what
-//! they cover together.
-//!
-//! All three work on the time dimension only, so none of them restates it: the
-//! two intervals need not carry the same kind of value, neither value is
-//! consumed, and the resulting spans carry none at all. Reattach one with
-//! [`map`] where the result needs to mean something.
-//!
-//! [`map`]: TimeIntervalEvent::map
+//! `or`: the instants in either, for a pair of intervals and for lists of them.
 
-use super::TimeIntervalEvent;
+use crate::primitives::interval::spans::{normalized_spans, union_spans};
+use crate::primitives::TimeIntervalEvent;
 
 impl<T> TimeIntervalEvent<T> {
-    /// The span where both intervals are active, or `None` where they never
-    /// are.
-    ///
-    /// Because intervals are half-open, two that merely touch share no instant
-    /// and so do not intersect — `[0, 5)` ends just before `[5, 9)` begins.
-    ///
-    /// ```
-    /// use chronoloom::primitives::TimeIntervalEvent;
-    ///
-    /// let a = TimeIntervalEvent::new(0, 5, "a")?;
-    /// let b = TimeIntervalEvent::new(3, 9, "b")?;
-    ///
-    /// assert_eq!(a.intersection(&b), Some(TimeIntervalEvent::span(3, 5)?));
-    ///
-    /// let touching = TimeIntervalEvent::new(5, 9, "c")?;
-    /// assert_eq!(a.intersection(&touching), None);
-    ///
-    /// let apart = TimeIntervalEvent::new(20, 30, "d")?;
-    /// assert_eq!(a.intersection(&apart), None);
-    /// # Ok::<(), chronoloom::primitives::IntervalError>(())
-    /// ```
-    #[must_use]
-    pub fn intersection<U>(&self, other: &TimeIntervalEvent<U>) -> Option<TimeIntervalEvent<()>> {
-        let start = self.start.max(other.start);
-        let end = self.end.min(other.end);
-
-        (start < end).then(|| TimeIntervalEvent::raw(start, end))
-    }
-
     /// The single span covering both intervals, or `None` when a gap separates
     /// them.
     ///
@@ -124,4 +88,13 @@ impl<T> TimeIntervalEvent<T> {
             vec![theirs, mine]
         }
     }
+}
+
+/// The instants covered by `first` or `second`, normalized.
+#[must_use]
+pub fn or<T, U>(
+    first: &[TimeIntervalEvent<T>],
+    second: &[TimeIntervalEvent<U>],
+) -> Vec<TimeIntervalEvent<()>> {
+    union_spans(&normalized_spans(first), &normalized_spans(second))
 }

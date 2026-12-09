@@ -7,8 +7,8 @@ use std::{slice, vec};
 use crate::primitives::TimeIntervalEvent;
 use crate::sequences::observation_time::ObservationTime;
 
-use super::normalization::normalize;
 use super::TimeIntervalSequence;
+use crate::primitives::interval::spans::normalize;
 
 impl fmt::Display for TimeIntervalSequence {
     /// How the timeline describes itself: its label.

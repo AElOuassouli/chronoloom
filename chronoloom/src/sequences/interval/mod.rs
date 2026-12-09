@@ -4,7 +4,8 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
-use self::normalization::{normalize, span_ticks, OVERFLOW};
+use self::normalization::{span_ticks, OVERFLOW};
+use crate::primitives::interval::spans::normalize;
 
 mod accessors;
 mod input;

@@ -1,5 +1,5 @@
-//! Putting spans into canonical form, and the arithmetic the covered total
-//! is kept with. The invariant every other module relies on starts here.
+//! The arithmetic the covered total is kept with. Putting spans into canonical
+//! form is shared with the primitives, in `primitives::interval::spans`.
 
 use crate::primitives::TimeIntervalEvent;
 
@@ -10,23 +10,6 @@ use crate::primitives::TimeIntervalEvent;
 pub(super) const OVERFLOW: &str =
     "covered ticks always fit in u64: spans are disjoint and bounded by i64";
 pub(super) const UNDERFLOW: &str = "active_duration always accounts for every span present";
-
-/// Put spans into canonical form: sorted by start, with everything that
-/// combines combined.
-///
-/// The spans may arrive in any order and may overlap freely. Sorting first
-/// guarantees that every span able to merge with the one still open comes
-/// immediately next, so one fold through [`absorb`] finishes the job.
-pub(crate) fn normalize(mut spans: Vec<TimeIntervalEvent<()>>) -> Vec<TimeIntervalEvent<()>> {
-    spans.sort_by_key(TimeIntervalEvent::start);
-
-    let mut normalized: Vec<TimeIntervalEvent<()>> = Vec::with_capacity(spans.len());
-    for span in spans {
-        absorb(&mut normalized, span);
-    }
-
-    normalized
-}
 
 /// The ticks a span covers, exactly.
 ///
@@ -41,24 +24,4 @@ pub(super) fn span_ticks(span: &TimeIntervalEvent<()>) -> u64 {
     // Via `i128` because the difference can exceed `i64`; the subtraction
     // cannot be negative, since an interval always ends after it starts.
     u64::try_from(i128::from(end) - i128::from(start)).expect("a span always ends after it starts")
-}
-
-/// Fold `span` into an already-normalized `normalized`, merging when the two
-/// combine.
-///
-/// `span` must start at or after the last span in `normalized`, which every
-/// caller guarantees by walking its input in order. Whether two spans combine,
-/// and into what, is [`TimeIntervalEvent::merged`]'s decision — this exists so
-/// the sequence never restates that rule.
-pub(crate) fn absorb(normalized: &mut Vec<TimeIntervalEvent<()>>, span: TimeIntervalEvent<()>) {
-    match normalized.pop() {
-        Some(open) => match open.merged(&span) {
-            Some(merged) => normalized.push(merged),
-            None => {
-                normalized.push(open);
-                normalized.push(span);
-            }
-        },
-        None => normalized.push(span),
-    }
 }

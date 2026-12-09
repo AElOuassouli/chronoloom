@@ -87,7 +87,7 @@ mod unit;
 
 pub use crate::primitives::{DType, PointValue};
 pub(crate) use dtypes::{dtypes, Holds};
-pub use errors::SequenceError;
+pub use errors::{OperatorError, SequenceError};
 pub use interval::TimeIntervalSequence;
 pub use observation_time::ObservationTime;
 pub(crate) use sequence::match_sequence_with;

@@ -15,8 +15,14 @@ use chronoloom::primitives::{
     Value, ValueTypeError,
 };
 use chronoloom::processing::{Condition, DType, Events, Formula, Pattern, ProcessError, Recipe};
+use chronoloom::sequences::interval::operators::{
+    and as and_timelines, not as not_timeline, or as or_timelines, shift as shift_timeline,
+    transform as transform_timeline,
+};
 use chronoloom::sequences::interval::TimeIntervalSequence;
+use chronoloom::sequences::time_point::operators::shift as shift_point_sequence;
 use chronoloom::sequences::time_point::TimePointSequence;
+use chronoloom::sequences::OperatorError as SequencesOperatorError;
 use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
     SequenceError as SequencesSequenceError, Unit as SequencesUnit,

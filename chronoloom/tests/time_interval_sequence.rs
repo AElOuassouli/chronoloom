@@ -1,5 +1,10 @@
+#[path = "common/random.rs"]
+mod common;
+
+use chronoloom::primitives::interval::operators as event_operators;
 use chronoloom::primitives::{IntervalError, TimeIntervalEvent};
-use chronoloom::sequences::{ObservationTime, TimeIntervalSequence, Unit};
+use chronoloom::sequences::interval::operators::{and, not, or, shift, transform};
+use chronoloom::sequences::{ObservationTime, OperatorError, TimeIntervalSequence, Unit};
 
 /// A pair of operands, each as its `(start, end)` bounds.
 type OperandShapes<'a> = (&'a [(i64, i64)], &'a [(i64, i64)]);
@@ -2167,4 +2172,145 @@ fn a_set_operation_whose_observation_time_ends_before_the_open_instant_is_closed
         .with_observation_time(ObservationTime::new(20, i64::MAX).unwrap());
     let union = up.union(&late);
     assert_eq!(union.open_start(), Some(20));
+}
+
+// The operators on timelines.
+
+/// A random closed timeline of `label`, sometimes observed over more or less
+/// than its spans, which the operators must ignore.
+fn random_timeline(random: &mut common::Random, label: &str) -> TimeIntervalSequence {
+    let timeline = TimeIntervalSequence::from_spans(label, common::spans(random, 6));
+    match common::observation_time(random) {
+        Some(observation_time) if random.chance(1, 2) => {
+            timeline.with_observation_time(observation_time)
+        }
+        _ => timeline,
+    }
+}
+
+#[test]
+fn operators_give_the_spans_of_the_event_operators_under_the_label_given() {
+    common::for_each_seed(common::property_cases(), |random, _| {
+        let a = random_timeline(random, "a");
+        let b = random_timeline(random, "b");
+        let alpha = random.between(-10, 10);
+        let beta = random.between(-10, 10);
+
+        let results = [
+            (
+                and(&a, &b, "a and b").unwrap(),
+                event_operators::and(a.as_slice(), b.as_slice()),
+                "a and b",
+            ),
+            (
+                or(&a, &b, "a or b").unwrap(),
+                event_operators::or(a.as_slice(), b.as_slice()),
+                "a or b",
+            ),
+            (
+                not(&a, "not a").unwrap(),
+                event_operators::not(a.as_slice()),
+                "not a",
+            ),
+            (
+                shift(&a, alpha, "a shifted").unwrap(),
+                event_operators::shift(a.as_slice(), alpha),
+                "a shifted",
+            ),
+            (
+                transform(&a, alpha, beta, "a transformed").unwrap(),
+                event_operators::transform(a.as_slice(), alpha, beta),
+                "a transformed",
+            ),
+        ];
+        for (result, expected, label) in results {
+            assert_eq!(result.as_slice(), expected.as_slice(), "{label}");
+            assert_eq!(result.label(), label);
+            assert!(!result.is_open(), "{label}");
+            assert_eq!(result.unit(), None, "{label}");
+        }
+    });
+}
+
+#[test]
+fn an_operator_result_is_observed_over_the_hull_of_its_spans() {
+    let a = from_spans([(0, 5), (10, 20)]);
+    let b = from_spans([(3, 12)]);
+
+    let both = and(&a, &b, "both").unwrap();
+    assert_eq!(bounds(&both), [(3, 5), (10, 12)]);
+    assert_eq!(both.observation_time(), ObservationTime::new(3, 12).ok());
+
+    let either = or(&a, &b, "either").unwrap();
+    assert_eq!(either.observation_time(), ObservationTime::new(0, 20).ok());
+
+    // The complement ignores what `a` was observed over.
+    let neither = not(&a, "neither").unwrap();
+    assert_eq!(bounds(&neither), [(i64::MIN, 0), (5, 10), (20, i64::MAX)]);
+    assert_eq!(
+        neither.observation_time(),
+        Some(ObservationTime::everything())
+    );
+
+    let moved = transform(&a, 1, 3, "moved").unwrap();
+    assert_eq!(moved.observation_time(), ObservationTime::new(1, 23).ok());
+}
+
+#[test]
+fn operators_on_empty_timelines() {
+    let empty = TimeIntervalSequence::new("empty");
+    let some = from_spans([(0, 5)]);
+
+    let both = and(&empty, &some, "both").unwrap();
+    assert!(both.is_empty());
+    assert_eq!(both.observation_time(), None);
+    assert_eq!(bounds(&or(&empty, &some, "either").unwrap()), [(0, 5)]);
+    assert_eq!(
+        bounds(&not(&empty, "everything").unwrap()),
+        [(i64::MIN, i64::MAX)]
+    );
+    assert!(shift(&empty, 3, "shifted").unwrap().is_empty());
+    let transformed = transform(&empty, -2, 2, "transformed").unwrap();
+    assert!(transformed.is_empty());
+    assert_eq!(transformed.observation_time(), None);
+}
+
+#[test]
+fn an_open_input_gives_open_interval_naming_its_label() {
+    let mut open = TimeIntervalSequence::new("open");
+    open.start_at(10).unwrap();
+    let closed = from_spans([(0, 5)]);
+    let refused = Err(OperatorError::OpenInterval {
+        label: "open".to_owned(),
+    });
+
+    assert_eq!(and(&open, &closed, "r"), refused);
+    assert_eq!(and(&closed, &open, "r"), refused);
+    assert_eq!(or(&open, &closed, "r"), refused);
+    assert_eq!(or(&closed, &open, "r"), refused);
+    assert_eq!(not(&open, "r"), refused);
+    assert_eq!(shift(&open, 1, "r"), refused);
+    assert_eq!(transform(&open, 1, 2, "r"), refused);
+
+    // Both open: the error names the first.
+    let mut first = TimeIntervalSequence::new("first");
+    first.start_at(10).unwrap();
+    let mut second = TimeIntervalSequence::new("second");
+    second.start_at(20).unwrap();
+    let first_refused = Err(OperatorError::OpenInterval {
+        label: "first".to_owned(),
+    });
+    assert_eq!(and(&first, &second, "r"), first_refused);
+    assert_eq!(or(&first, &second, "r"), first_refused);
+}
+
+#[test]
+fn the_open_interval_error_says_operators_do_not_support_it_yet() {
+    let error = OperatorError::OpenInterval {
+        label: "up".to_owned(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "the timeline `up` has an open interval, which operators do not support yet"
+    );
 }

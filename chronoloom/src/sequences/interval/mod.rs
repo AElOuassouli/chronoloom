@@ -14,6 +14,7 @@ mod mutation;
 pub(crate) mod normalization;
 mod ongoing;
 pub(crate) mod operations;
+pub mod operators;
 mod slice;
 mod traits;
 mod transform;
@@ -239,6 +240,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 /// `t - min(alpha, beta)`, and its [`observation_time`] holds the instants
 /// whose whole window lies inside the operand's, one span or none, with the
 /// spans cut to it.
+///
+/// The functions of [`operators`] apply the operators an expression is built
+/// from, reading the spans only and ignoring the observation time.
 ///
 /// [`active_duration`]: TimeIntervalSequence::active_duration
 /// [`end_at`]: TimeIntervalSequence::end_at

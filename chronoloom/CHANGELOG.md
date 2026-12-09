@@ -293,6 +293,16 @@
   In `primitives::time_point::operators`, `shift(alpha)` moves points, sorted
   by time with ties in input order, and `TimePointEvent::shifted(alpha)` moves
   one. `TimeIntervalEvent::intersection`, `union` and `merged` are unchanged.
+- Operators on sequences, built on the operators on events, each taking the
+  label of its result: in `sequences::interval::operators`, `and`, `or`,
+  `not`, `shift(alpha)` and `transform(alpha, beta)` on
+  `TimeIntervalSequence`, and in `sequences::time_point::operators`,
+  `shift(alpha)` on `TimePointSequence`. They read the spans (points) only,
+  ignoring the observation time, and return a new sequence observed over the
+  hull of its data, with no unit. An open timeline is not supported yet: the
+  interval operators return `OperatorError::OpenInterval` (new, in
+  `sequences`) naming its label. The methods `union`, `intersection`,
+  `complement` and `transform` are unchanged.
 
 ## Changed
 

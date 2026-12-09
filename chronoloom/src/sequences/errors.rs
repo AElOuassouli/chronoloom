@@ -1,4 +1,5 @@
-//! The failure recording events into a sequence can return.
+//! The failures recording events into a sequence, and applying an operator
+//! to sequences, can return.
 
 use core::fmt;
 
@@ -65,3 +66,31 @@ impl From<IntervalError> for SequenceError {
         Self::Interval(error)
     }
 }
+
+/// Why an operator of [`interval::operators`] could not be applied to its
+/// sequences.
+///
+/// [`interval::operators`]: crate::sequences::interval::operators
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OperatorError {
+    /// An input timeline has an open last span, which the operators do not
+    /// support yet.
+    OpenInterval {
+        /// The label of the open input.
+        label: String,
+    },
+}
+
+impl fmt::Display for OperatorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OpenInterval { label } => write!(
+                f,
+                "the timeline `{label}` has an open interval, which operators do not support yet"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for OperatorError {}

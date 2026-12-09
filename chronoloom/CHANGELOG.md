@@ -69,7 +69,9 @@
     give the smallest span holding their data, and inserting an event outside
     it grows it to the span holding both, so the instants between are known
     inactive. A point at `t` adds `[t, t + 1)`, a span adds itself and a start
-    its own instant. A sequence is therefore unknown before its first event
+    its own instant, so points at 2 and 7 are observed over `[2, 8)`, for 6
+    ticks. "Known inactive" is provisional: an event recorded late inside the
+    observation time turns its instant active. A sequence is therefore unknown before its first event
     and after its last one, and two sequences built apart are observed
     together only where their data overlaps:
     `with_observation_time(ObservationTime::everything())` says "observed
@@ -232,12 +234,12 @@
     with its streams in label order, each a sequence document tagged with its
     type and keyed by its `label`, saved without its observation time, which
     is the system's. A stream that leaves `observation_time` out loads with
-    the system's. A label that appears twice is refused,
-    naming it, and so is a stream that gives an observation time other than
-    the system's, naming its label and both observation times. A system is saved
-    without processors, and a `processors` field in a system document is
-    ignored on load. A pattern and
-    a declared input name the stream they read under `stream`.
+    the system's. A label that appears twice is refused, naming it, and so is
+    a stream that gives an observation time other than the system's, naming
+    its label and both observation times. A system is saved without
+    processors, and a `processors` field in a system document is ignored on
+    load. A pattern and a declared input name the stream they read under
+    `stream`.
   - A processor is its `id`, `output`, `formula` (with the variants `state` and
     `events`) and, when it declares any, `inputs`.
   - Loading validates: spans are normalized, a span or an observation time
@@ -286,10 +288,6 @@
 
 ## Changed
 
-- The `ObservationTime` documentation and the "What was observed" chapter
-  explain why points at 2 and 7 are observed for 6 ticks, and say that "known
-  inactive" inside the observation time is provisional: an event recorded late
-  inside it turns the instant active.
 - The crates.io page: the README's narrative moved to the guide, so the README
   is now a short introduction with links to the site, and the crate's
   description, which agrees with it, no longer claims online processing.

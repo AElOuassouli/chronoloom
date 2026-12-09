@@ -4,6 +4,7 @@ use core::fmt;
 
 use super::operator::Operator;
 use super::shape::Shape;
+use crate::sequences::OperatorError;
 
 /// Why an expression, or one of its nodes, has no shape, or why expressions
 /// do not compile into a [`Graph`].
@@ -175,11 +176,15 @@ impl core::error::Error for ShapeError {}
 /// [`Expression::evaluate_events`], which compiles and evaluates at once,
 /// reports the errors of compiling as `Shape`.
 ///
-/// More kinds may be added, the ones the engines to come report, so a
-/// `match` on an `EvaluationError` outside the crate needs a wildcard arm.
+/// [`Expression::evaluate`], over sequences, also reports a label given to
+/// two sequences and a leaf no sequence is labelled with, before compiling.
+///
+/// More kinds may be added, so a `match` on an `EvaluationError` outside the
+/// crate needs a wildcard arm.
 ///
 /// [`Graph`]: super::Graph
 /// [`Graph::evaluate`]: super::Graph::evaluate
+/// [`Expression::evaluate`]: super::Expression::evaluate
 /// [`Expression::evaluate_events`]: super::Expression::evaluate_events
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -217,6 +222,25 @@ pub enum EvaluationError {
     ///
     /// [`Graph::compile`]: super::Graph::compile
     Shape(Vec<ShapeError>),
+
+    /// Two sequences of the collection are labelled `label`: a leaf would not
+    /// name one sequence.
+    DuplicateLabel {
+        /// The label given twice.
+        label: String,
+    },
+
+    /// No sequence of the collection is labelled `label`, which the
+    /// expression reads.
+    UnknownLabel {
+        /// The label of the leaf.
+        label: String,
+    },
+
+    /// An operator on sequences refused its input, such as
+    /// [`OperatorError::OpenInterval`] for a timeline with an open interval,
+    /// which operators do not support yet.
+    Operator(OperatorError),
 }
 
 impl fmt::Display for EvaluationError {
@@ -248,6 +272,11 @@ impl fmt::Display for EvaluationError {
                 let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
                 write!(f, "the expressions do not compile: {}", errors.join("; "))
             }
+            Self::DuplicateLabel { label } => {
+                write!(f, "two sequences are labelled `{label}`")
+            }
+            Self::UnknownLabel { label } => write!(f, "no sequence is labelled `{label}`"),
+            Self::Operator(error) => write!(f, "{error}"),
         }
     }
 }

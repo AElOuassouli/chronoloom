@@ -331,6 +331,17 @@
   (`Intervals` or `Points { dtype, points }`).
   `Expression::evaluate_events(&bindings)` compiles and evaluates one
   expression.
+- Evaluating expressions over sequences. `SequenceBindings::new(sequences)`
+  is the layer over a collection of `Sequence`s, each leaf the label of one
+  (`Intervals` for a timeline, `Points(dtype)` for a point sequence), each
+  operator evaluated by the operators on sequences.
+  `Expression::evaluate(sequences)` compiles and evaluates one expression and
+  labels its result with the expression written out; `Graph::evaluate` labels
+  each output with its output name, through the new `Layer::output` (by
+  default the value as it is). `StreamSystem::evaluate(&expression)` does the
+  same over the system's streams, leaving them unchanged. `EvaluationError`
+  gains `DuplicateLabel`, `UnknownLabel` and `Operator(OperatorError)`, the
+  last for a timeline with an open interval.
 
 ## Changed
 

@@ -5,7 +5,8 @@
 //! a node gives, [`Category`] and [`Causality`] what an operator declares
 //! besides its signature, and [`ShapeError`] why a tree has no shape.
 //! [`Graph`] is one or several expressions compiled for a [`Layer`], and
-//! evaluated there; [`EventBindings`] is the layer over events, and
+//! evaluated there; [`EventBindings`] is the layer over events,
+//! [`SequenceBindings`] the layer over sequences, and
 //! [`EvaluationError`] why a graph has no value.
 
 mod engine;
@@ -22,7 +23,7 @@ mod properties;
 mod shape;
 mod typing;
 
-pub use engine::{EventBindings, EventList};
+pub use engine::{EventBindings, EventList, SequenceBindings};
 pub use errors::{EvaluationError, ShapeError};
 pub use expression::Expression;
 pub use graph::{Graph, Node, NodeId};

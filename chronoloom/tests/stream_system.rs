@@ -1,5 +1,5 @@
 //! A stream system: its mode and its sequences by label, recording by
-//! delegating to them.
+//! delegating to them, and evaluating expressions over them.
 
 #[path = "common/random.rs"]
 mod common;
@@ -11,6 +11,7 @@ mod time_order;
 use std::collections::{BTreeMap, HashSet};
 use std::error::Error as _;
 
+use chronoloom::expression::{EvaluationError, Expression};
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
 use chronoloom::{
     DType, Event, IntervalError, ObservationTime, Sequence, SequenceError, TimeIntervalSequence,
@@ -925,4 +926,43 @@ fn a_span_inside_a_span_closed_in_the_same_batch_is_accepted_as_in_a_later_one()
 
     assert_eq!(bounds(whole.intervals("up").unwrap()), [(0, 15)]);
     assert_eq!(whole, cut);
+}
+
+#[test]
+fn evaluating_an_expression_reads_the_streams_as_the_sequences_engine_does() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("a", vec![span(0, 10)]))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::from_spans("b", vec![span(3, 9)]))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "p",
+            vec![TimePointEvent::new(5, 1.5_f64)],
+        ))
+        .unwrap();
+    let before = system.clone();
+    let streams: Vec<Sequence> = system
+        .labels()
+        .map(|label| system.get(label).unwrap().clone())
+        .collect();
+
+    let difference = Expression::leaf("a")
+        .and(!Expression::leaf("b"))
+        .transform(2, 5);
+    let result = system.evaluate(&difference).unwrap();
+    assert_eq!(Ok(&result), difference.evaluate(&streams).as_ref());
+    assert_eq!(result.label(), "transform(a ∧ ¬b, 2, 5)");
+
+    let earlier = Expression::leaf("p").shift(-3);
+    assert_eq!(system.evaluate(&earlier), earlier.evaluate(&streams));
+    assert_eq!(
+        system.evaluate(&Expression::leaf("z")),
+        Err(EvaluationError::UnknownLabel {
+            label: "z".to_owned()
+        })
+    );
+    assert_eq!(system, before);
 }

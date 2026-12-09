@@ -90,7 +90,7 @@ pub(crate) use dtypes::{dtypes, Holds};
 pub use errors::{OperatorError, SequenceError};
 pub use interval::TimeIntervalSequence;
 pub use observation_time::ObservationTime;
-pub(crate) use sequence::match_sequence_with;
 pub use sequence::Sequence;
+pub(crate) use sequence::{match_sequence, match_sequence_with};
 pub use time_point::TimePointSequence;
 pub use unit::Unit;

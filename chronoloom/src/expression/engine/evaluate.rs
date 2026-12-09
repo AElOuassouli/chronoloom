@@ -8,7 +8,7 @@ use super::super::layer::Layer;
 
 impl Graph {
     /// The value of each output at `layer`, by name, in the order of
-    /// [`Graph::outputs`].
+    /// [`Graph::outputs`], each as [`Layer::output`] gives it under its name.
     ///
     /// Each node is evaluated once, in order, its result kept for the nodes
     /// that read it; a leaf is read borrowed from the layer. A value is
@@ -70,7 +70,7 @@ impl Graph {
                     kept.take()
                 }
                 .expect("an output's result is taken only by its last output");
-                (name.clone(), value.into_owned())
+                (name.clone(), layer.output(value.into_owned(), name))
             })
             .collect())
     }

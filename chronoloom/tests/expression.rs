@@ -3,7 +3,8 @@
 //! evaluation over events. The notation is also checked over random trees
 //! against a printer that writes every parenthesis and a parser of the
 //! notation, and the evaluation over random trees against a brute-force
-//! oracle.
+//! oracle. The engine over sequences is checked against the engine over
+//! events on random trees.
 
 #[path = "common/random.rs"]
 mod common;
@@ -18,9 +19,13 @@ use std::collections::BTreeMap;
 
 use chronoloom::expression::{
     Category, Causality, EvaluationError, EventBindings, EventList, Expression, Graph, Layer, Node,
-    Operator, Shape, ShapeError,
+    Operator, SequenceBindings, Shape, ShapeError,
 };
-use chronoloom::{DType, TimeIntervalEvent, TimePointEvent, Value, ValueTypeError};
+use chronoloom::sequences::OperatorError;
+use chronoloom::{
+    DType, Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
+    Value, ValueTypeError,
+};
 
 use common::{for_each_seed, property_cases, span, spans};
 use expressions::{interval_tree, Oracle, INTERVAL_NAMES};
@@ -947,4 +952,292 @@ fn a_graph_is_written_in_dot() {
 }
 "#;
     assert_eq!(graph.to_dot(), expected);
+}
+
+// The engine over sequences.
+
+fn timeline(label: &str, spans: Vec<TimeIntervalEvent<()>>) -> Sequence {
+    Sequence::from(TimeIntervalSequence::from_spans(label, spans))
+}
+
+/// `a = [[0, 10)]`, `b = [[3, 9)]`, timelines, and `p` points of floats.
+fn sequences() -> Vec<Sequence> {
+    vec![
+        timeline("a", vec![span(0, 10)]),
+        timeline("b", vec![span(3, 9)]),
+        Sequence::from(TimePointSequence::from_events(
+            "p",
+            vec![
+                TimePointEvent::new(5, 1.0),
+                TimePointEvent::new(2, 2.0),
+                TimePointEvent::new(5, 3.0),
+            ],
+        )),
+    ]
+}
+
+fn spans_of(sequence: &Sequence) -> &[TimeIntervalEvent<()>] {
+    sequence
+        .as_time_interval()
+        .expect("the result is a timeline")
+        .as_slice()
+}
+
+#[test]
+fn a_transformed_difference_is_evaluated_over_sequences_and_labelled_with_itself() {
+    let sequences = sequences();
+    let pattern = leaf("a").and(!leaf("b")).transform(2, 5);
+    let result = pattern.evaluate(&sequences).unwrap();
+    // a ∧ ¬b is [0, 3) and [9, 10); their starts move by 2, their ends by 5.
+    assert_eq!(spans_of(&result), [span(2, 8), span(11, 15)]);
+    assert_eq!(result.label(), "transform(a ∧ ¬b, 2, 5)");
+    assert_eq!(result.label(), pattern.to_string());
+}
+
+#[test]
+fn shifting_a_point_sequence_back_keeps_its_values_and_dtype() {
+    let sequences = sequences();
+    let result = leaf("p").shift(-3).evaluate(&sequences).unwrap();
+    assert_eq!(result.label(), "shift(p, -3)");
+    assert_eq!(result.dtype(), Some(DType::Float));
+    assert_eq!(
+        result.as_time_point::<f64>().unwrap().as_slice(),
+        [
+            TimePointEvent::new(-1, 2.0),
+            TimePointEvent::new(2, 1.0),
+            TimePointEvent::new(2, 3.0),
+        ]
+    );
+}
+
+#[test]
+fn evaluating_over_sequences_leaves_them_unchanged() {
+    let sequences = sequences();
+    let before = sequences.clone();
+    (!leaf("a")).shift(4).evaluate(&sequences).unwrap();
+    assert_eq!(sequences, before);
+}
+
+#[test]
+fn two_sequences_with_the_same_label_are_an_error() {
+    let sequences = [
+        timeline("a", vec![span(0, 1)]),
+        timeline("a", vec![span(5, 6)]),
+    ];
+    let duplicate = EvaluationError::DuplicateLabel {
+        label: "a".to_owned(),
+    };
+    let refused = Err(duplicate.clone());
+    assert_eq!(leaf("a").evaluate(&sequences), refused);
+    // Even when the expression does not read the label.
+    let other = [
+        sequences[0].clone(),
+        sequences[1].clone(),
+        timeline("b", vec![]),
+    ];
+    assert_eq!(leaf("b").evaluate(&other), refused);
+    assert_eq!(
+        SequenceBindings::new(&sequences).map(|_| ()),
+        Err(duplicate.clone())
+    );
+    assert_eq!(duplicate.to_string(), "two sequences are labelled `a`");
+}
+
+#[test]
+fn a_leaf_no_sequence_is_labelled_with_is_an_unknown_label() {
+    let sequences = sequences();
+    let error = leaf("a").and(!leaf("z")).evaluate(&sequences).unwrap_err();
+    assert_eq!(
+        error,
+        EvaluationError::UnknownLabel {
+            label: "z".to_owned()
+        }
+    );
+    assert_eq!(error.to_string(), "no sequence is labelled `z`");
+    // The first unknown leaf, before any error of shape.
+    assert_eq!(
+        (!leaf("p"))
+            .and(leaf("y"))
+            .and(leaf("z"))
+            .evaluate(&sequences),
+        Err(EvaluationError::UnknownLabel {
+            label: "y".to_owned()
+        })
+    );
+    assert_eq!(
+        leaf("x").evaluate(Vec::<&Sequence>::new()),
+        Err(EvaluationError::UnknownLabel {
+            label: "x".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_tree_that_does_not_compile_over_sequences_lists_its_shape_errors() {
+    let sequences = sequences();
+    assert_eq!(
+        (!leaf("p")).evaluate(&sequences),
+        Err(EvaluationError::Shape(vec![ShapeError::WrongShape {
+            node: "¬p".to_owned(),
+            operator: Operator::Not,
+            found: vec![Shape::Points(DType::Float)],
+        }]))
+    );
+}
+
+#[test]
+fn an_open_interval_gives_the_not_implemented_error_naming_its_sequence() {
+    let mut open = TimeIntervalSequence::new("door");
+    open.start_at(10).unwrap();
+    let sequences = [Sequence::from(open), timeline("a", vec![span(0, 5)])];
+    let open_interval = EvaluationError::Operator(OperatorError::OpenInterval {
+        label: "door".to_owned(),
+    });
+    let refused = Err(open_interval.clone());
+    assert_eq!(leaf("a").and(leaf("door")).evaluate(&sequences), refused);
+    assert_eq!(
+        leaf("a")
+            .or(leaf("a"))
+            .or(leaf("door"))
+            .evaluate(&sequences),
+        refused
+    );
+    assert_eq!((!leaf("door")).evaluate(&sequences), refused);
+    assert_eq!(leaf("door").shift(1).evaluate(&sequences), refused);
+    assert_eq!(leaf("door").transform(1, 2).evaluate(&sequences), refused);
+    assert_eq!(
+        open_interval.to_string(),
+        "the timeline `door` has an open interval, which operators do not support yet"
+    );
+    // A leaf on its own is read, not operated on.
+    let read = leaf("door").evaluate(&sequences).unwrap();
+    assert!(read.as_time_interval().unwrap().is_open());
+    assert_eq!(read.label(), "door");
+}
+
+#[test]
+fn a_graph_over_sequences_labels_each_output_with_its_name() {
+    let sequences = sequences();
+    let bindings = SequenceBindings::new(&sequences).unwrap();
+    let graph = Graph::compile(
+        [
+            output("outside", leaf("a").and(!leaf("b"))),
+            output("earlier", leaf("p").shift(-1)),
+            output("same a", leaf("a")),
+        ],
+        &bindings,
+    )
+    .unwrap();
+    let outputs = graph.evaluate(&bindings).unwrap();
+    let labels: Vec<(&str, &str)> = outputs
+        .iter()
+        .map(|(name, sequence)| (name.as_str(), sequence.label()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("outside", "outside"),
+            ("earlier", "earlier"),
+            ("same a", "same a")
+        ]
+    );
+    assert_eq!(spans_of(&outputs[0].1), [span(0, 3), span(9, 10)]);
+    assert_eq!(spans_of(&outputs[2].1), [span(0, 10)]);
+    // The sequence read as an output keeps its own label.
+    assert_eq!(bindings.get("a").map(Sequence::label), Some("a"));
+}
+
+#[test]
+fn the_sequences_layer_gives_the_shape_of_each_label() {
+    let sequences = sequences();
+    let bindings = SequenceBindings::new(&sequences).unwrap();
+    assert_eq!(bindings.name(), "sequences");
+    assert_eq!(bindings.leaf_shape("a"), Some(Shape::Intervals));
+    assert_eq!(bindings.leaf_shape("p"), Some(Shape::Points(DType::Float)));
+    assert_eq!(bindings.leaf_shape("z"), None);
+    assert_eq!(bindings.get("z"), None);
+    assert_eq!(
+        bindings.read("z").map(|_| ()),
+        Err(EvaluationError::UnboundLeaf {
+            name: "z".to_owned()
+        })
+    );
+}
+
+#[test]
+fn the_sequences_layer_refuses_values_it_has_no_implementation_for() {
+    let sequences = sequences();
+    let bindings = SequenceBindings::new(&sequences).unwrap();
+    let points = bindings.get("p").unwrap();
+    let a = bindings.get("a").unwrap();
+    assert_eq!(
+        bindings.apply(&Operator::And, &[a, points]),
+        Err(EvaluationError::NotImplemented {
+            operator: Operator::And,
+            layer: "sequences".to_owned(),
+            found: vec![Shape::Intervals, Shape::Points(DType::Float)],
+        })
+    );
+    assert_eq!(
+        bindings.apply(&Operator::Shift { alpha: 1 }, &[a, a]),
+        Err(EvaluationError::NotImplemented {
+            operator: Operator::Shift { alpha: 1 },
+            layer: "sequences".to_owned(),
+            found: vec![Shape::Intervals, Shape::Intervals],
+        })
+    );
+}
+
+/// A random tree of shifts over the points `p`, of at most `depth` levels.
+fn point_tree(random: &mut common::Random, depth: u64) -> Expression {
+    let mut tree = leaf("p");
+    for _ in 0..random.below(depth + 1) {
+        tree = tree.shift(random.between(-5, 6));
+    }
+    tree
+}
+
+#[test]
+fn both_engines_agree_on_random_trees() {
+    for_each_seed(property_cases(), |random, _| {
+        let leaves: BTreeMap<String, Vec<TimeIntervalEvent<()>>> = INTERVAL_NAMES
+            .iter()
+            .map(|name| ((*name).to_owned(), spans(random, 5)))
+            .collect();
+        let points: Vec<TimePointEvent<i64>> = (0..random.below(6))
+            .map(|value| TimePointEvent::new(random.between(-10, 10), value as i64))
+            .collect();
+        let bindings = leaves
+            .iter()
+            .fold(EventBindings::new(), |bindings, (name, spans)| {
+                bindings.intervals(name.as_str(), spans.iter().copied())
+            })
+            .points("p", points.iter().cloned());
+        let mut sequences: Vec<Sequence> = leaves
+            .iter()
+            .map(|(name, spans)| timeline(name, spans.clone()))
+            .collect();
+        sequences.push(Sequence::from(TimePointSequence::from_events("p", points)));
+
+        let tree = interval_tree(random, 4, &INTERVAL_NAMES);
+        let over_events = tree.evaluate_events(&bindings).unwrap();
+        let over_sequences = tree.evaluate(&sequences).unwrap();
+        assert_eq!(
+            spans_of(&over_sequences),
+            intervals(&over_events),
+            "for {tree}"
+        );
+        assert_eq!(over_sequences.label(), tree.to_string());
+
+        let tree = point_tree(random, 3);
+        let over_events = tree.evaluate_events(&bindings).unwrap();
+        let over_sequences = tree.evaluate(&sequences).unwrap();
+        let as_values: Vec<TimePointEvent<Value>> = over_sequences
+            .as_time_point::<i64>()
+            .expect("the result is points of integers")
+            .iter()
+            .map(|point| point.map(Value::from))
+            .collect();
+        assert_eq!(Some(&as_values[..]), over_events.as_points(), "for {tree}");
+    });
 }

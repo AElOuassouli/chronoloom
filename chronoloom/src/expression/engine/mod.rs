@@ -2,5 +2,7 @@
 
 mod evaluate;
 mod primitives;
+mod sequences;
 
 pub use primitives::{EventBindings, EventList};
+pub use sequences::SequenceBindings;

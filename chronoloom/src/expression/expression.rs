@@ -39,28 +39,39 @@ use crate::primitives::Timestamp;
 ///
 /// # Evaluation
 ///
-/// An expression runs at a [`Layer`](super::Layer), which binds its names.
-/// The engine over events binds each name to the events it stands for
-/// ([`EventBindings`](super::EventBindings)); one over sequences, each name
-/// the label of a sequence, is not here yet. Evaluating always goes through
-/// a [`Graph`](super::Graph), which checks the tree against the layer and
-/// lists every error first; [`Expression::evaluate_events`] does both for
-/// one expression:
+/// An expression runs at a [`Layer`](super::Layer), which binds its names,
+/// by one of two engines. The engine over events binds each name to the
+/// events it stands for ([`EventBindings`](super::EventBindings),
+/// [`Expression::evaluate_events`]); the engine over sequences reads each
+/// name as the label of a sequence ([`SequenceBindings`](super::SequenceBindings),
+/// [`Expression::evaluate`], and [`StreamSystem::evaluate`] over the streams
+/// of a system). Evaluating always goes through a [`Graph`](super::Graph),
+/// which checks the tree against the layer and lists every error first; both
+/// methods do both for one expression, and give the same intervals or points:
 ///
 /// ```
 /// use chronoloom::expression::{EventBindings, Expression};
 /// use chronoloom::primitives::TimeIntervalEvent;
+/// use chronoloom::sequences::TimeIntervalSequence;
+/// use chronoloom::Sequence;
 ///
+/// let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
+/// let expected = [TimeIntervalEvent::span(1, 5)?, TimeIntervalEvent::span(7, 11)?];
+///
+/// // Over events: each name bound to a list of intervals.
 /// let bindings = EventBindings::new()
 ///     .intervals("a", [TimeIntervalEvent::span(0, 10)?])
 ///     .intervals("b", [TimeIntervalEvent::span(4, 6)?]);
-/// let pattern = Expression::leaf("a").and(!Expression::leaf("b")).shift(1);
+/// let events = pattern.evaluate_events(&bindings).expect("a and b are bound");
+/// assert_eq!(events.as_intervals(), Some(&expected[..]));
 ///
-/// let result = pattern.evaluate_events(&bindings).expect("a and b are bound");
-/// assert_eq!(
-///     result.as_intervals(),
-///     Some(&[TimeIntervalEvent::span(1, 5)?, TimeIntervalEvent::span(7, 11)?][..])
-/// );
+/// // Over sequences: each name the label of a sequence.
+/// let a = Sequence::from(TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]));
+/// let b = Sequence::from(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6)?]));
+/// let sequence = pattern.evaluate([&a, &b]).expect("a and b are sequences");
+/// let timeline = sequence.as_time_interval().expect("the result is a timeline");
+/// assert_eq!(timeline.as_slice(), expected);
+/// assert_eq!(timeline.label(), "shift(a ∧ ¬b, 1)");
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///
@@ -92,6 +103,8 @@ use crate::primitives::Timestamp;
 /// add an argument to it, so `a.and(b).and(c)` is the one node `a ∧ b ∧ c`;
 /// `!a` is the complement. [`Expression::apply`] builds any node as it is
 /// given, checked only by [`Expression::shape`].
+///
+/// [`StreamSystem::evaluate`]: crate::StreamSystem::evaluate
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Expression {

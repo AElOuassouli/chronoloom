@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
+use crate::expression::{EvaluationError, Expression};
 use crate::primitives::{Event, Timestamp};
 use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
@@ -121,6 +122,15 @@ use super::{DatasetMode, RecordError};
 /// assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 /// # Ok::<(), RecordError>(())
 /// ```
+///
+/// # Expressions
+///
+/// [`evaluate`](StreamSystem::evaluate) evaluates an [`Expression`] over the
+/// streams, each leaf the label of a stream: it calls
+/// [`Expression::evaluate`] with the system's streams and adds nothing, so
+/// the result is the same as over the sequences on their own. The system is
+/// not changed; the result, labelled with the expression written out, can be
+/// inserted as a new stream.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// How the system takes its data.
@@ -432,6 +442,19 @@ impl StreamSystem {
             ),
             streams: streams::slice(&self.streams, bounds),
         }
+    }
+
+    /// The value of `expression` over the system's streams, each leaf the
+    /// label of a stream, as [`Expression::evaluate`] gives it; the streams
+    /// are only read.
+    ///
+    /// # Errors
+    ///
+    /// What [`Expression::evaluate`] reports, such as
+    /// [`EvaluationError::UnknownLabel`] for a leaf no stream is labelled
+    /// with.
+    pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
+        expression.evaluate(self.streams.values())
     }
 
     /// The streams, as the map processors read.

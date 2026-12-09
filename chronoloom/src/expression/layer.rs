@@ -13,8 +13,8 @@ use super::shape::Shape;
 /// An [`Expression`] is not tied to any data: its leaves are names. A layer
 /// binds them, and says what an operator does to its values. The same
 /// expression runs at the layer of events ([`EventBindings`], each name bound
-/// to a list of events) and, later, at the layer of sequences (each name the
-/// label of a sequence). One generic engine, [`Graph::evaluate`], solves a
+/// to a list of events) and at the layer of sequences ([`SequenceBindings`],
+/// each name the label of a sequence). One generic engine, [`Graph::evaluate`], solves a
 /// [`Graph`] at any layer, so a layer only writes what differs:
 ///
 /// - [`name`](Layer::name): what errors call the layer, such as `events`;
@@ -28,10 +28,14 @@ use super::shape::Shape;
 ///   evaluated;
 /// - [`read`](Layer::read): the value bound to a name, borrowed when the
 ///   layer holds it, so a leaf is never copied just to be read;
-/// - [`apply`](Layer::apply): an operator applied to argument values.
+/// - [`apply`](Layer::apply): an operator applied to argument values;
+/// - [`output`](Layer::output): the value of an output under its name, which
+///   the sequences layer writes as the label of its sequence, and the events
+///   layer leaves as it is.
 ///
 /// [`Expression`]: super::Expression
 /// [`EventBindings`]: super::EventBindings
+/// [`SequenceBindings`]: super::SequenceBindings
 /// [`Graph`]: super::Graph
 /// [`Graph::compile`]: super::Graph::compile
 /// [`Graph::evaluate`]: super::Graph::evaluate
@@ -69,4 +73,11 @@ pub trait Layer {
         operator: &Operator,
         arguments: &[&Self::Value],
     ) -> Result<Self::Value, EvaluationError>;
+
+    /// `value`, the value of the output `name` of a graph, as the layer gives
+    /// it: by default as it is.
+    fn output(&self, value: Self::Value, name: &str) -> Self::Value {
+        let _ = name;
+        value
+    }
 }

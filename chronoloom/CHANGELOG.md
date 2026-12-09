@@ -317,8 +317,9 @@
   `Category` (`Logic`, `Time`) and its `Causality` (`PastOnly`,
   `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
   derived operators, returns `None` for every operator today. `Expression`,
-  `Operator`, `Shape`, `Category` and `Causality` are saved with `serde`, an
-  expression read back writing the same notation.
+  `Operator`, `Shape`, `Category` and `Causality` are saved with `serde` (and
+  described with `json-schema`), an expression read back writing the same
+  notation.
   `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
   (`UnknownStream` for a leaf with no known shape, `Arity`, `WrongShape`,
   naming the node), an argument's error not repeated by its parent.
@@ -331,21 +332,24 @@
   `SequenceBindings::new(sequences)`, a collection of `Sequence`s, each leaf
   the label of one, it gives a sequence labelled with the expression written
   out; `StreamSystem::evaluate(&expression)` does the same over the system's
-  streams, leaving them unchanged. Both go through a `Graph`: `Graph::compile(outputs, layer)` compiles named
-  expressions for a `Layer` (`EventBindings`, or `SequenceBindings::new` over
-  sequences) into nodes in topological order (`Node::Leaf` or `Node::Apply`
-  over earlier `NodeId`s), each leaf name one node read once, listing every
-  `ShapeError`, now also `NotImplemented` (an operator the layer does not
-  implement) and `DuplicateOutput`. `Graph::evaluate(layer)` evaluates each
-  node once and returns the outputs by name, over sequences labelled with
-  that name (`Layer::output`); `Graph::to_dot()` writes the graph in Graphviz
-  DOT text. Errors are `EvaluationError`: `Shape` (from
-  `Expression::evaluate`, so a stream the bindings do not know is
-  `ShapeError::UnknownStream`, every one listed, on either engine),
-  `UnknownStream` (a graph evaluated at a layer that binds less than the one
-  it was compiled for), `LeafShape`, `NotImplemented`, and over sequences
-  `DuplicateLabel` and `Operator(OperatorError)` for a timeline with an open
-  span, `OperatorError` also re-exported from `expression`.
+  streams, leaving them unchanged.
+- `Graph`, several named expressions evaluated at once, the way
+  `Expression::evaluate` runs one. `Graph::compile(outputs, layer)` compiles
+  them for a `Layer` into nodes in topological order (`Node::Leaf` or
+  `Node::Apply` over earlier `NodeId`s), each leaf name one node read once,
+  and lists every `ShapeError`: those of `Expression::shape`, `NotImplemented`
+  (an operator the layer does not implement) and `DuplicateOutput`.
+  `Graph::evaluate(layer)` evaluates each node once and returns the outputs by
+  name, over sequences labelled with that name (`Layer::output`);
+  `Graph::to_dot()` writes the graph in Graphviz DOT text.
+- `EvaluationError`, why an expression or a graph has no value: `Shape`, the
+  errors of compiling (so a stream the bindings do not know is
+  `ShapeError::UnknownStream`, listed once for each leaf that reads it, on
+  either engine); `UnknownStream` and `LeafShape`, for a graph evaluated at
+  another layer than it was compiled for; `NotImplemented`; and over
+  sequences `DuplicateLabel` (from `SequenceBindings::new`) and
+  `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
+  also re-exported from `expression`.
 
 ## Changed
 

@@ -148,7 +148,8 @@ assert_eq!(
 
 A stream the bindings do not know is `ShapeError::UnknownStream`, on either
 engine, and `evaluate` lists every one of them, inside
-`EvaluationError::Shape`, before evaluating anything. Over sequences, two
+`EvaluationError::Shape`, before evaluating anything: in reading order, once
+for each leaf that reads it, so `x ∧ x` lists `x` twice. Over sequences, two
 sequences with the same label are refused (`EvaluationError::DuplicateLabel`,
 from `SequenceBindings::new`), and so is an operator given a timeline with an
 open span (`EvaluationError::Operator`, holding
@@ -182,7 +183,11 @@ named expressions and a layer (`EventBindings`, or `SequenceBindings` over a
 collection of sequences), checks every tree against it and lists every error,
 then gives nodes in topological order, each leaf name one node read once.
 `Graph::evaluate` evaluates each node once and returns the outputs by name;
-over sequences, each output is labelled with its name. `Graph::to_dot` writes
+over sequences, each output is labelled with its name. A graph may be
+evaluated at another layer than the one it was compiled for, such as other
+bindings of the same names; it then stops at the first leaf that layer does
+not bind (`EvaluationError::UnknownStream`) or binds to another shape
+(`EvaluationError::LeafShape`). `Graph::to_dot` writes
 the graph in Graphviz's DOT text, to view with any DOT viewer
 (`dot -Tsvg graph.dot`).
 

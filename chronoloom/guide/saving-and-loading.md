@@ -12,7 +12,9 @@ any version it does not know. A sequence is saved with its `label` and, when it
 has one, its `unit` (`"unit": "milliseconds"`; the key is left out when there is
 none). A system is saved as its mode (`"mode": "batch"` or `"live"`) and its
 streams, each a sequence document whose label is its key; a processor is a
-document of its own.
+document of its own. An `Expression` is saved as its tree, with no format
+version, and reads back to the same expression (see
+[Expressions](expressions.md)).
 
 ```rust,ignore
 use chronoloom::{

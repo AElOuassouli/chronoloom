@@ -11,7 +11,9 @@ impl Expression {
     /// # Errors
     ///
     /// Every [`ShapeError`] of the tree, left to right, the errors of a node's
-    /// arguments before its own: an unknown leaf, an operator given a number
+    /// arguments before its own: a leaf `leaf_shape` does not know
+    /// ([`ShapeError::UnknownStream`], once for each leaf that reads the
+    /// name), an operator given a number
     /// of arguments it does not take, or shapes it does not take. A node
     /// whose argument has an error is not checked itself, so one mistake is
     /// one error.

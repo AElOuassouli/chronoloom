@@ -127,7 +127,8 @@ impl Graph {
     /// # Errors
     ///
     /// Every [`ShapeError`], output by output, each tree's errors as
-    /// [`Expression::shape`] lists them: an unknown leaf, an operator given a
+    /// [`Expression::shape`] lists them: a stream `layer` does not know
+    /// ([`ShapeError::UnknownStream`]), an operator given a
     /// number of arguments or shapes it does not take, an operator `layer`
     /// does not implement ([`ShapeError::NotImplemented`]), and an output
     /// name given more than once ([`ShapeError::DuplicateOutput`]).

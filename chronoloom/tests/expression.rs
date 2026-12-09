@@ -1094,17 +1094,26 @@ fn every_unknown_stream_is_listed_by_evaluate_and_compile_over_sequences() {
 }
 
 #[test]
-fn a_repeated_unknown_stream_is_listed_once_per_occurrence_in_reading_order() {
+fn a_repeated_unknown_stream_is_listed_once_in_order_of_first_appearance() {
     let sequences = [timeline("a", vec![span(0, 10)])];
     let layer = over(&sequences);
+    let events = EventBindings::new().intervals("a", [span(0, 10)]);
     let unknown = |name: &str| ShapeError::UnknownStream {
         name: name.to_owned(),
     };
     for (pattern, expected) in [
-        (leaf("x").and(leaf("x")), vec![unknown("x"), unknown("x")]),
+        (leaf("x").and(leaf("x")), vec![unknown("x")]),
+        (
+            leaf("x").and(leaf("y")).or(leaf("x")),
+            vec![unknown("x"), unknown("y")],
+        ),
         (
             leaf("x").and(leaf("y")).and(leaf("x")),
-            vec![unknown("x"), unknown("y"), unknown("x")],
+            vec![unknown("x"), unknown("y")],
+        ),
+        (
+            leaf("y").and(leaf("a")).or(leaf("x").and(leaf("y"))),
+            vec![unknown("y"), unknown("x")],
         ),
     ] {
         assert_eq!(
@@ -1114,10 +1123,40 @@ fn a_repeated_unknown_stream_is_listed_once_per_occurrence_in_reading_order() {
         );
         assert_eq!(
             pattern.evaluate(&layer),
-            Err(EvaluationError::Shape(expected)),
-            "for {pattern}"
+            Err(EvaluationError::Shape(expected.clone())),
+            "for {pattern} over sequences"
+        );
+        assert_eq!(
+            pattern.evaluate(&events),
+            Err(EvaluationError::Shape(expected.clone())),
+            "for {pattern} over events"
+        );
+        assert_eq!(
+            pattern.shape(|name| (name == "a").then_some(Shape::Intervals)),
+            Err(expected),
+            "for {pattern} through shape"
         );
     }
+}
+
+#[test]
+fn an_unknown_stream_shared_by_two_outputs_is_listed_once() {
+    let sequences = [timeline("a", vec![span(0, 10)])];
+    let layer = over(&sequences);
+    let events = EventBindings::new().intervals("a", [span(0, 10)]);
+    let unknown = |name: &str| ShapeError::UnknownStream {
+        name: name.to_owned(),
+    };
+    let outputs = [
+        output("first", leaf("x").and(leaf("a"))),
+        output("second", leaf("y").or(leaf("x"))),
+    ];
+    let expected = vec![unknown("x"), unknown("y")];
+    assert_eq!(
+        Graph::compile(outputs.clone(), &layer).map(|_| ()),
+        Err(expected.clone())
+    );
+    assert_eq!(Graph::compile(outputs, &events).map(|_| ()), Err(expected));
 }
 
 #[test]

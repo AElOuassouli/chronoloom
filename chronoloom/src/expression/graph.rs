@@ -128,7 +128,8 @@ impl Graph {
     ///
     /// Every [`ShapeError`], output by output, each tree's errors as
     /// [`Expression::shape`] lists them: a stream `layer` does not know
-    /// ([`ShapeError::UnknownStream`]), an operator given a
+    /// ([`ShapeError::UnknownStream`], listed once across all the outputs,
+    /// where it is first read), an operator given a
     /// number of arguments or shapes it does not take, an operator `layer`
     /// does not implement ([`ShapeError::NotImplemented`]), and an output
     /// name given more than once ([`ShapeError::DuplicateOutput`]).
@@ -140,6 +141,7 @@ impl Graph {
             layer,
             nodes: Vec::new(),
             leaves: HashMap::new(),
+            unknown: HashSet::new(),
             errors: Vec::new(),
         };
         let mut names = HashSet::new();
@@ -232,6 +234,8 @@ struct Builder<'l, L: ?Sized> {
     layer: &'l L,
     nodes: Vec<Node>,
     leaves: HashMap<String, NodeId>,
+    /// The unknown leaf names already reported, each reported once.
+    unknown: HashSet<String>,
     errors: Vec<ShapeError>,
 }
 
@@ -282,15 +286,18 @@ impl<L: Layer + ?Sized> Builder<'_, L> {
         }
     }
 
-    /// The node of the leaf `name`, added the first time it is met.
+    /// The node of the leaf `name`, added the first time it is met; an
+    /// unknown name is reported the first time only.
     fn add_leaf(&mut self, name: &str) -> Option<NodeId> {
         if let Some(node) = self.leaves.get(name) {
             return Some(*node);
         }
         let Some(shape) = self.layer.leaf_shape(name) else {
-            self.errors.push(ShapeError::UnknownStream {
-                name: name.to_owned(),
-            });
+            if self.unknown.insert(name.to_owned()) {
+                self.errors.push(ShapeError::UnknownStream {
+                    name: name.to_owned(),
+                });
+            }
             return None;
         };
         let node = self.push(Node::Leaf {

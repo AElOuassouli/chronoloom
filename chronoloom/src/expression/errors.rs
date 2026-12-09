@@ -26,7 +26,8 @@ use crate::sequences::OperatorError;
 pub enum ShapeError {
     /// The layer binds nothing to the leaf `name`: no stream is known by
     /// that name (no sequence is labelled with it, no events are bound to it).
-    /// Every unknown stream of a tree is listed, each where it is read.
+    /// Every unknown stream is listed once, in order of first appearance,
+    /// however many leaves read it.
     UnknownStream {
         /// The name of the leaf, the label of the stream.
         name: String,

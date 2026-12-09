@@ -453,7 +453,7 @@ impl StreamSystem {
     /// What [`Expression::evaluate`] reports, such as
     /// [`EvaluationError::Shape`] listing a
     /// [`ShapeError::UnknownStream`](crate::expression::ShapeError::UnknownStream)
-    /// for each leaf no stream is labelled with.
+    /// for each name no stream is labelled with, listed once.
     pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
         // The streams are keyed by their label, so no label is given twice.
         expression.evaluate(&SequenceBindings::new(self.streams.values())?)

@@ -161,10 +161,15 @@ open span (`EvaluationError::Operator`, holding
 - **Two-valued**: an instant is in the result or it is not. The operators
   read the spans only and ignore the observation time, so `¬a` covers every
   instant outside `a`'s spans, observed or not, over the whole range
-  `[i64::MIN, i64::MAX)`. A result sequence is observed over the hull of its
-  data, as `from_spans` builds one, and has no unit. The sequence methods
-  `union`, `intersection`, `complement` and `transform`, three-valued over the
-  observation time, are unchanged beside them.
+  `[i64::MIN, i64::MAX)`. A result sequence, empty or not, is observed over
+  that whole range, `ObservationTime::everything()`, since nothing in it is
+  unknown, and has no unit; a leaf returned on its own keeps its own
+  observation time. The sequence methods `union`, `intersection`,
+  `complement` and `transform`, three-valued over the observation time, are
+  unchanged beside them, and so agree with the operators on results: the
+  `complement()` of `a ∧ b` has the spans of `¬(a ∧ b)`. The `duration()` of
+  a result's observation time saturates at `i64::MAX`, so a ratio over a
+  result needs a window of your own.
 - **Normalized input**: an operator reads its intervals as the instants they
   cover, so `transform` moves the ends of the maximal intervals: `[0, 5)` and
   `[5, 10)` are the one interval `[0, 10)`.

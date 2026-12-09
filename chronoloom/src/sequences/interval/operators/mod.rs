@@ -8,10 +8,13 @@
 //! - **Two-valued, observation time ignored**: an operator reads the spans
 //!   only, as active inside them and inactive everywhere else, so `not` covers
 //!   every instant outside the spans, observed or not. The result is a new
-//!   timeline built from the spans computed, as
-//!   [`TimeIntervalSequence::from_spans`] builds one: it is closed, observed
-//!   over the hull of its spans (over no instant when it has none), and has no
-//!   unit.
+//!   timeline built from the spans computed: it is closed, has no unit, and
+//!   is observed over [`ObservationTime::everything`], empty or not, since
+//!   the operator decided every instant and nothing in it is unknown. The
+//!   three-valued methods below therefore agree with the operators on
+//!   results: [`complement`] of a result has the spans of `not`. The
+//!   [`ObservationTime::duration`] of a result saturates at `i64::MAX`, so a
+//!   ratio over it needs a window of the caller's own.
 //! - **The label is given**: the result carries the label passed to the
 //!   operator, not one written out of its operands' labels.
 //! - **Open timelines are refused**: an input with an open last span
@@ -26,7 +29,8 @@
 //! through, and write the result's label out of the operands'.
 //!
 //! [`primitives::interval::operators`]: crate::primitives::interval::operators
-//! [`TimeIntervalSequence::from_spans`]: crate::sequences::TimeIntervalSequence::from_spans
+//! [`ObservationTime::everything`]: crate::sequences::ObservationTime::everything
+//! [`ObservationTime::duration`]: crate::sequences::ObservationTime::duration
 //! [`TimeIntervalSequence::is_open`]: crate::sequences::TimeIntervalSequence::is_open
 //! [`OperatorError::OpenInterval`]: crate::sequences::OperatorError::OpenInterval
 //! [`union`]: crate::sequences::TimeIntervalSequence::union
@@ -37,6 +41,7 @@ mod and;
 mod closed;
 mod not;
 mod or;
+mod result;
 mod shift;
 mod transform;
 

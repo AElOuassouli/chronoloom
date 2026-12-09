@@ -10,7 +10,8 @@ What is open:
   use expressions, and nothing reads the written notation back into an
   expression.
 - The operators of an expression are two-valued: they ignore the observation
-  time, so nothing in their result is unknown, and they refuse a timeline with
+  time, so nothing in their result is unknown (it is observed over the whole
+  range), and they refuse a timeline with
   an open span. A subexpression written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.

@@ -21,7 +21,7 @@ use chronoloom::expression::{
     Category, Causality, EvaluationError, EventBindings, EventList, Expression, Graph, Layer, Node,
     Operator, SequenceBindings, Shape, ShapeError,
 };
-use chronoloom::sequences::OperatorError;
+use chronoloom::sequences::{ObservationTime, OperatorError};
 use chronoloom::{
     DType, Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
     Value, ValueTypeError,
@@ -1346,5 +1346,57 @@ fn both_engines_agree_on_random_trees() {
             .map(|point| point.map(Value::from))
             .collect();
         assert_eq!(Some(&as_values[..]), over_events.as_points(), "for {tree}");
+    });
+}
+
+#[test]
+fn the_sequence_methods_agree_with_the_operators_on_their_results() {
+    for_each_seed(property_cases(), |random, _| {
+        let sequences: Vec<Sequence> = INTERVAL_NAMES
+            .iter()
+            .map(|name| timeline(name, spans(random, 5)))
+            .collect();
+        let bindings = over(&sequences);
+        // A bare leaf is returned as it is, with its own observation time, so
+        // trees are drawn until each is an operator result.
+        let mut operator_tree = || loop {
+            let tree = interval_tree(random, 4, &INTERVAL_NAMES);
+            if !matches!(tree, Expression::Leaf(_)) {
+                break tree;
+            }
+        };
+        let first = operator_tree();
+        let second = operator_tree();
+        let evaluate = |tree: &Expression| tree.evaluate(&bindings).unwrap();
+        let first_value = evaluate(&first);
+        let second_value = evaluate(&second);
+        let first_result = first_value.as_time_interval().unwrap();
+        let second_result = second_value.as_time_interval().unwrap();
+        let everything = Some(ObservationTime::everything());
+
+        let by_methods = [
+            (first_result.complement(), !first.clone()),
+            (
+                first_result.union(second_result),
+                first.clone().or(second.clone()),
+            ),
+            (
+                first_result.intersection(second_result),
+                first.clone().and(second.clone()),
+            ),
+        ];
+        assert_eq!(first_result.observation_time(), everything, "for {first}");
+        for (by_method, by_operator) in by_methods {
+            assert_eq!(
+                by_method.as_slice(),
+                spans_of(&evaluate(&by_operator)),
+                "for {by_operator}"
+            );
+            assert_eq!(
+                by_method.observation_time(),
+                everything,
+                "for {by_operator}"
+            );
+        }
     });
 }

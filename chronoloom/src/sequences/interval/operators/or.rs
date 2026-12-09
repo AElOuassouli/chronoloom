@@ -4,6 +4,7 @@ use crate::primitives::interval::operators;
 use crate::sequences::{OperatorError, TimeIntervalSequence};
 
 use super::closed::closed_spans;
+use super::result::observed_everywhere;
 
 /// The instants active in `first` or `second`, as a timeline of `label`.
 ///
@@ -17,5 +18,5 @@ pub fn or(
     label: impl Into<String>,
 ) -> Result<TimeIntervalSequence, OperatorError> {
     let spans = operators::or(closed_spans(first)?, closed_spans(second)?);
-    Ok(TimeIntervalSequence::from_spans(label, spans))
+    Ok(observed_everywhere(label, spans))
 }

@@ -21,8 +21,8 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 /// shape is [`Shape::Intervals`] for a timeline and [`Shape::Points`] of its
 /// dtype for a point sequence. Each value is a [`Sequence`]: the operators are
 /// two-valued and ignore the observation time, and their result is a new
-/// sequence observed over the hull of its data, with no unit, as the
-/// `operators` modules say.
+/// sequence observed over [`ObservationTime::everything`], nothing in it
+/// unknown, with no unit, as the `operators` modules say.
 ///
 /// Every operator is implemented: `¬`, `∧`, `∨` and `transform` over
 /// timelines, `shift` over timelines and point sequences. A timeline with an
@@ -63,6 +63,7 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 /// ```
 ///
 /// [`Expression`]: crate::expression::Expression
+/// [`ObservationTime::everything`]: crate::sequences::ObservationTime::everything
 /// [`Expression::evaluate`]: crate::expression::Expression::evaluate
 /// [`Graph::evaluate`]: crate::expression::Graph::evaluate
 /// [`sequences::interval::operators`]: crate::sequences::interval::operators

@@ -5,6 +5,7 @@ use crate::primitives::Timestamp;
 use crate::sequences::{OperatorError, TimeIntervalSequence};
 
 use super::closed::closed_spans;
+use super::result::observed_everywhere;
 
 /// Every span of `sequence` moved by `alpha`, as a timeline of `label`.
 ///
@@ -17,5 +18,5 @@ pub fn shift(
     label: impl Into<String>,
 ) -> Result<TimeIntervalSequence, OperatorError> {
     let spans = operators::shift(closed_spans(sequence)?, alpha);
-    Ok(TimeIntervalSequence::from_spans(label, spans))
+    Ok(observed_everywhere(label, spans))
 }

@@ -2228,32 +2228,61 @@ fn operators_give_the_spans_of_the_event_operators_under_the_label_given() {
             assert_eq!(result.label(), label);
             assert!(!result.is_open(), "{label}");
             assert_eq!(result.unit(), None, "{label}");
+            assert_eq!(
+                result.observation_time(),
+                Some(ObservationTime::everything()),
+                "{label}"
+            );
         }
     });
 }
 
 #[test]
-fn an_operator_result_is_observed_over_the_hull_of_its_spans() {
-    let a = from_spans([(0, 5), (10, 20)]);
+fn every_operator_result_is_observed_over_everything() {
+    let a = from_spans([(0, 5), (10, 20)]).with_observation_time(window(-100, 100));
     let b = from_spans([(3, 12)]);
+    let empty = TimeIntervalSequence::new("empty");
+
+    let results = [
+        and(&a, &b, "both").unwrap(),
+        or(&a, &b, "either").unwrap(),
+        not(&a, "neither").unwrap(),
+        shift(&a, 4, "moved").unwrap(),
+        transform(&a, 1, 3, "widened").unwrap(),
+        and(&empty, &a, "both, one empty").unwrap(),
+        or(&empty, &empty, "either, both empty").unwrap(),
+        not(&empty, "not empty").unwrap(),
+        shift(&empty, 3, "empty moved").unwrap(),
+        transform(&empty, -2, 2, "empty widened").unwrap(),
+        // Every span crosses itself out: the result is empty.
+        transform(&a, 0, -20, "crossed out").unwrap(),
+    ];
+    for result in results {
+        assert_eq!(
+            result.observation_time(),
+            Some(ObservationTime::everything()),
+            "{}",
+            result.label()
+        );
+        assert!(!result.is_open(), "{}", result.label());
+    }
+}
+
+#[test]
+fn and_with_no_common_instant_is_false_everywhere() {
+    let a = from_spans([(0, 5)]);
+    let b = from_spans([(10, 20)]);
 
     let both = and(&a, &b, "both").unwrap();
-    assert_eq!(bounds(&both), [(3, 5), (10, 12)]);
-    assert_eq!(both.observation_time(), ObservationTime::new(3, 12).ok());
 
-    let either = or(&a, &b, "either").unwrap();
-    assert_eq!(either.observation_time(), ObservationTime::new(0, 20).ok());
-
-    // The complement ignores what `a` was observed over.
-    let neither = not(&a, "neither").unwrap();
-    assert_eq!(bounds(&neither), [(i64::MIN, 0), (5, 10), (20, i64::MAX)]);
+    assert!(both.is_empty());
+    assert_eq!(both.observation_time(), Some(ObservationTime::everything()));
+    // Nothing is unknown: its complement is the whole range, as `not` gives.
+    assert_eq!(bounds(&both.complement()), [(i64::MIN, i64::MAX)]);
     assert_eq!(
-        neither.observation_time(),
-        Some(ObservationTime::everything())
+        bounds(&both.complement()),
+        bounds(&not(&both, "neither").unwrap())
     );
-
-    let moved = transform(&a, 1, 3, "moved").unwrap();
-    assert_eq!(moved.observation_time(), ObservationTime::new(1, 23).ok());
 }
 
 #[test]
@@ -2261,18 +2290,14 @@ fn operators_on_empty_timelines() {
     let empty = TimeIntervalSequence::new("empty");
     let some = from_spans([(0, 5)]);
 
-    let both = and(&empty, &some, "both").unwrap();
-    assert!(both.is_empty());
-    assert_eq!(both.observation_time(), None);
+    assert!(and(&empty, &some, "both").unwrap().is_empty());
     assert_eq!(bounds(&or(&empty, &some, "either").unwrap()), [(0, 5)]);
     assert_eq!(
         bounds(&not(&empty, "everything").unwrap()),
         [(i64::MIN, i64::MAX)]
     );
     assert!(shift(&empty, 3, "shifted").unwrap().is_empty());
-    let transformed = transform(&empty, -2, 2, "transformed").unwrap();
-    assert!(transformed.is_empty());
-    assert_eq!(transformed.observation_time(), None);
+    assert!(transform(&empty, -2, 2, "transformed").unwrap().is_empty());
 }
 
 #[test]

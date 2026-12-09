@@ -618,11 +618,15 @@ fn shift_gives_the_points_of_the_event_shift_under_the_label_given() {
         );
         assert_eq!(shifted.label(), "p shifted");
         assert_eq!(shifted.unit(), None);
+        assert_eq!(
+            shifted.observation_time(),
+            Some(ObservationTime::everything())
+        );
     });
 }
 
 #[test]
-fn a_shifted_sequence_is_observed_from_its_first_point_to_its_last() {
+fn a_shifted_sequence_is_observed_over_everything() {
     let mut points = TimePointSequence::from_events(
         "p",
         vec![TimePointEvent::new(10, 'a'), TimePointEvent::new(20, 'b')],
@@ -641,7 +645,7 @@ fn a_shifted_sequence_is_observed_from_its_first_point_to_its_last() {
     );
     assert_eq!(
         shifted.observation_time(),
-        ObservationTime::new(15, 26).ok()
+        Some(ObservationTime::everything())
     );
     assert_eq!(shifted.unit(), None);
 }
@@ -654,5 +658,33 @@ fn shifting_an_empty_sequence_gives_an_empty_one() {
 
     assert!(shifted.is_empty());
     assert_eq!(shifted.label(), "shifted");
-    assert_eq!(shifted.observation_time(), None);
+    assert_eq!(
+        shifted.observation_time(),
+        Some(ObservationTime::everything())
+    );
+}
+
+#[test]
+fn a_point_shifted_onto_the_last_instant_is_kept() {
+    let points = TimePointSequence::from_events(
+        "p",
+        vec![
+            TimePointEvent::new(0, 'a'),
+            TimePointEvent::new(i64::MAX - 1, 'b'),
+        ],
+    );
+
+    let shifted = shift(&points, 5, "later");
+
+    assert_eq!(
+        shifted
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect::<Vec<_>>(),
+        [5, i64::MAX]
+    );
+    assert_eq!(
+        shifted.observation_time(),
+        Some(ObservationTime::everything())
+    );
 }

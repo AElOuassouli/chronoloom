@@ -831,7 +831,7 @@ fn the_guide_example_is_the_doctest_of_the_configuration_module() {
         .map(|line| line.strip_prefix("//!").unwrap_or(line))
         .map(|line| line.strip_prefix(' ').unwrap_or(line).to_owned());
 
-    let documented = first_block(guide, "# Saving and loading", "```rust,ignore");
+    let documented = first_block(guide, "# Saving and loading", "```rust");
     let tested = first_block(
         module,
         "Configuration: what a sequence or a system is, without its data, in its",

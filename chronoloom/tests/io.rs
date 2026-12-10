@@ -1,0 +1,585 @@
+//! Data in and out through `io`: a system or a sequence exported to a memory
+//! sink and imported back with its own description, however its events are
+//! cut into chunks, and what an import refuses.
+
+#[path = "common/random.rs"]
+mod common;
+#[path = "common/events.rs"]
+mod events;
+#[path = "common/open_spans.rs"]
+mod open_spans;
+
+use std::error::Error as _;
+use std::fmt;
+
+use chronoloom::io::{self, Chunk, ImportError, MemorySink, MemorySource, Sink, Source};
+use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem, SystemDescription};
+use chronoloom::{
+    DType, Event, IntervalError, ObservationTime, Sequence, SequenceDescription, SequenceError,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit, Value,
+};
+
+use common::{for_each_seed, property_cases, Random};
+use open_spans::{assert_open_span_observed, maybe_open_timeline};
+
+const fn interval(start: i64, end: Option<i64>) -> Event {
+    Event::Interval { start, end }
+}
+
+fn point(timestamp: i64, value: impl Into<Value>) -> Event {
+    Event::Point(TimePointEvent::new(timestamp, value.into()))
+}
+
+/// A chunk of `(label, events)` pairs.
+fn chunk<const N: usize>(entries: [(&str, Vec<Event>); N]) -> Chunk {
+    entries
+        .into_iter()
+        .map(|(label, events)| (label.to_owned(), events))
+        .collect()
+}
+
+/// A random system: a stream of every dtype and a timeline, each with a unit
+/// one time in two and its last span sometimes open, and a timeline that may
+/// be open with something recorded across its open instant; its observation
+/// time widened at random, or never observed when nothing was recorded.
+fn drawn_system(random: &mut Random) -> StreamSystem {
+    let mut system = if random.chance(1, 2) {
+        StreamSystem::batch()
+    } else {
+        StreamSystem::live()
+    };
+    let shapes = events::DTYPES.iter().copied().map(Some).chain([None]);
+    for (index, shape) in shapes.enumerate() {
+        let mut sequence = events::empty_sequence(random, &format!("stream {index}"), shape);
+        sequence
+            .record_batch(events::accepted(
+                random,
+                shape,
+                common::DOMAIN_START,
+                common::DOMAIN_END,
+            ))
+            .expect("events drawn for the sequence's shape and dtype are accepted");
+        system
+            .insert_stream(sequence)
+            .expect("the labels are distinct");
+    }
+    let mut timeline = maybe_open_timeline(random, "up");
+    if random.chance(1, 2) {
+        timeline.set_unit(Some(Unit::Milliseconds));
+    }
+    system
+        .insert_stream(timeline)
+        .expect("the labels are distinct");
+    if let (Some(own), Some(drawn)) = (system.observation_time(), common::observation_time(random))
+    {
+        let hull = ObservationTime::new(own.start().min(drawn.start()), own.end().max(drawn.end()))
+            .expect("a hull is not empty");
+        system
+            .set_observation_time(hull)
+            .expect("the hull covers the system");
+    }
+    system
+}
+
+/// The chunks `system` exports to a memory sink.
+fn exported(system: &StreamSystem) -> Vec<Chunk> {
+    let mut sink = MemorySink::new();
+    match io::export_system(system, &mut sink) {
+        Ok(()) => sink.into_chunks(),
+        Err(never) => match never {},
+    }
+}
+
+/// The system `description` describes with `chunks` recorded into it.
+fn imported(
+    description: &SystemDescription,
+    chunks: Vec<Chunk>,
+) -> Result<StreamSystem, ImportError<core::convert::Infallible>> {
+    io::import_system(description, &mut MemorySource::new(chunks))
+}
+
+// Round trips
+
+#[test]
+fn a_system_round_trips_through_memory() {
+    let mut open_spans = 0;
+    for_each_seed(property_cases(), |random, seed| {
+        let system = drawn_system(random);
+        open_spans += u64::from(
+            system
+                .intervals("up")
+                .is_some_and(|up| up.open_start().is_some()),
+        );
+        let back = imported(&system.description(), exported(&system))
+            .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+        assert_eq!(back, system, "seed {seed}");
+        assert_eq!(back.description(), system.description(), "seed {seed}");
+        let up = back.intervals("up").expect("the timeline is imported");
+        assert_open_span_observed(up, &format!("seed {seed}"));
+    });
+    assert!(
+        open_spans * 4 > property_cases(),
+        "some systems hold an open span: {open_spans} did"
+    );
+}
+
+#[test]
+fn every_sequence_round_trips_through_memory() {
+    for_each_seed(property_cases(), |random, seed| {
+        let system = drawn_system(random);
+        for label in system.labels() {
+            let sequence = system.get(label).expect("a listed label is held");
+            let mut sink = MemorySink::new();
+            io::export_sequence(sequence, &mut sink).expect("a memory sink takes every chunk");
+            let mut source = MemorySource::from(sink.into_chunks());
+            let back = io::import_sequence(&sequence.description(), &mut source)
+                .unwrap_or_else(|error| panic!("seed {seed}, `{label}`: {error}"));
+            assert_eq!(&back, sequence, "seed {seed}, `{label}`");
+        }
+    });
+}
+
+#[test]
+fn an_empty_system_round_trips_with_or_without_an_observation_time() {
+    let never_observed = StreamSystem::batch();
+    assert!(exported(&never_observed).is_empty());
+    let back = imported(&never_observed.description(), Vec::new()).unwrap();
+    assert_eq!(back, never_observed);
+    assert_eq!(back.observation_time(), None);
+
+    let mut observed = StreamSystem::live();
+    observed
+        .set_observation_time(ObservationTime::new(0, 10).unwrap())
+        .unwrap();
+    observed
+        .insert_stream(TimePointSequence::<f64>::new("temperature"))
+        .unwrap();
+    assert!(exported(&observed).is_empty());
+    let back = imported(&observed.description(), Vec::new()).unwrap();
+    assert_eq!(back, observed);
+    assert_eq!(back.mode(), DatasetMode::Live);
+}
+
+#[test]
+fn a_sequence_never_observed_round_trips_empty() {
+    let sequence = Sequence::from(TimeIntervalSequence::new("up"));
+    let mut sink = MemorySink::new();
+    io::export_sequence(&sequence, &mut sink).unwrap();
+    assert!(sink.chunks().is_empty());
+    let back =
+        io::import_sequence(&sequence.description(), &mut MemorySource::new(Vec::new())).unwrap();
+    assert_eq!(back, sequence);
+    assert_eq!(back.observation_time(), None);
+}
+
+// What export writes
+
+#[test]
+fn export_writes_one_chunk_per_stream_with_data_in_label_order() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "count",
+            vec![TimePointEvent::new(3, 4_i64)],
+        ))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::<bool>::new("alarm"))
+        .unwrap();
+    let mut door = TimeIntervalSequence::new("door");
+    door.record_interval(0, Some(4)).unwrap();
+    system.insert_stream(door).unwrap();
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_batch([interval(5, Some(8)), interval(5, None)])
+        .unwrap();
+    system.insert_stream(up).unwrap();
+
+    assert_eq!(
+        exported(&system),
+        [
+            chunk([("count", vec![point(3, 4_i64)])]),
+            chunk([("door", vec![interval(0, Some(4))])]),
+            chunk([("up", vec![interval(5, Some(8)), interval(5, None)])]),
+        ]
+    );
+}
+
+// Chunking independence
+
+/// The events of `system` as units in time order per stream, each unit a
+/// single event, or an interval not closed with the closed interval at the
+/// same start, which no cut separates.
+fn units(system: &StreamSystem) -> Vec<Vec<(String, Vec<Event>)>> {
+    system
+        .labels()
+        .map(|label| {
+            let events = system.get(label).expect("a listed label is held").events();
+            let mut units: Vec<(String, Vec<Event>)> = Vec::new();
+            for event in events {
+                let joins = matches!(
+                    (units.last(), &event),
+                    (Some((_, last)), Event::Interval { start, end: None })
+                        if matches!(last.as_slice(), [Event::Interval { start: closed, end: Some(_) }] if closed == start)
+                );
+                match units.last_mut() {
+                    Some((_, last)) if joins => last.push(event),
+                    _ => units.push((label.to_owned(), vec![event])),
+                }
+            }
+            units
+        })
+        .collect()
+}
+
+/// The units of every stream, interleaved at random, each stream's in its
+/// order.
+fn interleaved(
+    random: &mut Random,
+    mut streams: Vec<Vec<(String, Vec<Event>)>>,
+) -> Vec<(String, Vec<Event>)> {
+    for units in &mut streams {
+        units.reverse();
+    }
+    let mut merged = Vec::new();
+    loop {
+        streams.retain(|units| !units.is_empty());
+        if streams.is_empty() {
+            return merged;
+        }
+        let drawn = random.below(streams.len() as u64) as usize;
+        merged.extend(streams[drawn].pop());
+    }
+}
+
+/// `units` cut into chunks after the units where `cut_after` says so.
+fn cut(units: Vec<(String, Vec<Event>)>, mut cut_after: impl FnMut(usize) -> bool) -> Vec<Chunk> {
+    let mut chunks = Vec::new();
+    let mut current = Chunk::new();
+    for (index, (label, events)) in units.into_iter().enumerate() {
+        current.entry(label).or_default().extend(events);
+        if cut_after(index) {
+            chunks.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+#[test]
+fn imports_do_not_depend_on_how_the_events_are_cut_into_chunks() {
+    let mut pairs = 0;
+    for_each_seed(property_cases(), |random, seed| {
+        let system = drawn_system(random);
+        let description = system.description();
+        let streams = units(&system);
+        pairs += u64::from(
+            streams
+                .iter()
+                .flatten()
+                .any(|(_, events)| events.len() == 2),
+        );
+        let order = interleaved(random, streams);
+
+        let one_chunk = cut(order.clone(), |_| false);
+        let one_per_event = cut(order.clone(), |_| true);
+        let cuts: Vec<bool> = (0..order.len()).map(|_| random.chance(1, 3)).collect();
+        let random_cuts = cut(order, |index| cuts[index]);
+
+        for (how, chunks) in [
+            ("one chunk", one_chunk),
+            ("one chunk per event", one_per_event),
+            ("random cuts", random_cuts),
+        ] {
+            let back = imported(&description, chunks.clone())
+                .unwrap_or_else(|error| panic!("seed {seed}, {how}: {error} for {chunks:?}"));
+            assert_eq!(back, system, "seed {seed}, {how}: {chunks:?}");
+        }
+    });
+    assert!(
+        pairs * 10 > property_cases(),
+        "some open spans hold something recorded across their open instant: {pairs} did"
+    );
+}
+
+#[test]
+fn separating_an_open_interval_from_a_closed_one_at_its_start_gives_the_closed_span_or_a_refusal() {
+    let mut system = StreamSystem::batch();
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_batch([interval(5, None), interval(5, Some(8))])
+        .unwrap();
+    system.insert_stream(up).unwrap();
+    system
+        .set_observation_time(ObservationTime::new(0, 20).unwrap())
+        .unwrap();
+    let description = system.description();
+
+    let together = imported(&description, exported(&system)).unwrap();
+    assert_eq!(together, system);
+    assert_eq!(
+        together
+            .intervals("up")
+            .and_then(TimeIntervalSequence::open_start),
+        Some(5)
+    );
+
+    let apart = imported(
+        &description,
+        vec![
+            chunk([("up", vec![interval(5, None)])]),
+            chunk([("up", vec![interval(5, Some(8))])]),
+        ],
+    )
+    .unwrap();
+    let up = apart.intervals("up").unwrap();
+    assert_eq!(up.open_start(), None);
+    assert_eq!(common::bounds(up), [(5, 8)]);
+
+    let closed_first = imported(
+        &description,
+        vec![
+            chunk([("up", vec![interval(5, Some(8))])]),
+            chunk([("up", vec![interval(5, None)])]),
+        ],
+    );
+    assert_eq!(
+        closed_first,
+        Err(ImportError::Record(RecordError::Refused {
+            stream: "up".to_owned(),
+            error: SequenceError::Interval(IntervalError::StartBeforeLastEnd { end: 8, start: 5 }),
+        }))
+    );
+}
+
+// Refusals
+
+#[test]
+fn a_chunk_naming_an_undeclared_label_is_refused() {
+    let system = drawn_system(&mut Random::new(7));
+    let refused = imported(
+        &system.description(),
+        vec![chunk([("nowhere", vec![point(1, 1_i64)])])],
+    );
+    assert_eq!(
+        refused,
+        Err(ImportError::Record(RecordError::Unknown {
+            stream: "nowhere".to_owned(),
+        }))
+    );
+
+    let sequence = TimePointSequence::<i64>::new("count");
+    let description = Sequence::from(sequence).description();
+    let refused = io::import_sequence(
+        &description,
+        &mut MemorySource::new(vec![
+            chunk([("count", vec![point(1, 1_i64)])]),
+            chunk([("counts", vec![point(2, 1_i64)])]),
+        ]),
+    );
+    assert_eq!(
+        refused,
+        Err(ImportError::Record(RecordError::Unknown {
+            stream: "counts".to_owned(),
+        }))
+    );
+}
+
+#[test]
+fn events_a_stream_does_not_accept_are_refused() {
+    let description = SystemDescription::new(
+        DatasetMode::Batch,
+        None,
+        vec![
+            SequenceDescription::new("count", Some(DType::Integer), None, None),
+            SequenceDescription::new("up", None, None, None),
+        ],
+    );
+    assert_eq!(
+        imported(&description, vec![chunk([("count", vec![point(1, 2.5)])])]),
+        Err(ImportError::Record(RecordError::Refused {
+            stream: "count".to_owned(),
+            error: SequenceError::DTypeMismatch {
+                expected: DType::Integer,
+                found: DType::Float,
+            },
+        }))
+    );
+    assert_eq!(
+        imported(
+            &description,
+            vec![chunk([("count", vec![interval(0, Some(1))])])]
+        ),
+        Err(ImportError::Record(RecordError::Refused {
+            stream: "count".to_owned(),
+            error: SequenceError::ShapeMismatch,
+        }))
+    );
+    assert_eq!(
+        imported(
+            &description,
+            vec![
+                chunk([("up", vec![interval(0, None)])]),
+                chunk([("up", vec![interval(4, Some(6))])]),
+            ]
+        ),
+        Err(ImportError::Record(RecordError::Refused {
+            stream: "up".to_owned(),
+            error: SequenceError::Interval(IntervalError::AfterOpenSpan { open: 0, start: 4 }),
+        }))
+    );
+}
+
+#[test]
+fn data_outside_the_described_observation_time_is_refused() {
+    let observed = ObservationTime::new(0, 10).unwrap();
+    let description = SystemDescription::new(
+        DatasetMode::Batch,
+        Some(observed),
+        vec![SequenceDescription::new(
+            "count",
+            Some(DType::Integer),
+            None,
+            Some(observed),
+        )],
+    );
+    let refused = imported(
+        &description,
+        vec![chunk([("count", vec![point(12, 1_i64)])])],
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(ImportError::Record(RecordError::NotCovering { requested, .. })) if requested == observed
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_description_that_describes_no_system_is_refused() {
+    let description = SystemDescription::new(
+        DatasetMode::Batch,
+        None,
+        vec![
+            SequenceDescription::new("up", None, None, None),
+            SequenceDescription::new("up", None, None, None),
+        ],
+    );
+    assert_eq!(
+        imported(&description, Vec::new()),
+        Err(ImportError::Record(RecordError::Duplicate {
+            stream: "up".to_owned(),
+        }))
+    );
+}
+
+/// The failure of [`FailingSource`] and [`FailingSink`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiskGone;
+
+impl fmt::Display for DiskGone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the disk is gone")
+    }
+}
+
+impl std::error::Error for DiskGone {}
+
+/// A source that gives its chunks, then fails.
+struct FailingSource(Vec<Chunk>);
+
+impl Source for FailingSource {
+    type Error = DiskGone;
+
+    fn next_chunk(&mut self) -> Result<Option<Chunk>, DiskGone> {
+        if self.0.is_empty() {
+            Err(DiskGone)
+        } else {
+            Ok(Some(self.0.remove(0)))
+        }
+    }
+}
+
+/// A sink that takes `room` chunks, then fails.
+struct FailingSink {
+    room: usize,
+    taken: Vec<Chunk>,
+}
+
+impl Sink for FailingSink {
+    type Error = DiskGone;
+
+    fn write_chunk(&mut self, chunk: Chunk) -> Result<(), DiskGone> {
+        if self.taken.len() == self.room {
+            return Err(DiskGone);
+        }
+        self.taken.push(chunk);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_source_error_is_passed_through() {
+    let description = SystemDescription::new(
+        DatasetMode::Batch,
+        None,
+        vec![SequenceDescription::new(
+            "count",
+            Some(DType::Integer),
+            None,
+            None,
+        )],
+    );
+    let mut source = FailingSource(vec![chunk([("count", vec![point(1, 1_i64)])])]);
+    let error = io::import_system(&description, &mut source).unwrap_err();
+    assert_eq!(error, ImportError::Source(DiskGone));
+    assert_eq!(error.to_string(), "the source failed: the disk is gone");
+    assert_eq!(
+        error.source().map(ToString::to_string),
+        Some("the disk is gone".to_owned())
+    );
+
+    let error =
+        io::import_sequence(&description.streams()[0], &mut FailingSource(Vec::new())).unwrap_err();
+    assert_eq!(error, ImportError::Source(DiskGone));
+}
+
+#[test]
+fn a_refusal_names_the_record_error() {
+    let error: ImportError<DiskGone> = ImportError::Record(RecordError::Unknown {
+        stream: "nowhere".to_owned(),
+    });
+    assert_eq!(
+        error.to_string(),
+        "the data was refused: no stream labelled `nowhere` in the system"
+    );
+    assert!(error.source().is_some());
+}
+
+#[test]
+fn a_sink_error_is_passed_through_after_the_chunks_it_took() {
+    let system = drawn_system(&mut Random::new(3));
+    let chunks = exported(&system);
+    assert!(
+        chunks.len() >= 2,
+        "the drawn system has two streams with data"
+    );
+    let mut sink = FailingSink {
+        room: 1,
+        taken: Vec::new(),
+    };
+    assert_eq!(io::export_system(&system, &mut sink), Err(DiskGone));
+    assert_eq!(sink.taken, chunks[..1]);
+}
+
+#[test]
+fn a_memory_source_gives_its_chunks_in_order_then_none() {
+    let first = chunk([("a", vec![point(1, true)])]);
+    let second = chunk([("b", vec![point(2, false)])]);
+    let mut source = MemorySource::new([first.clone(), second.clone()]);
+    assert_eq!(source.next_chunk(), Ok(Some(first)));
+    assert_eq!(source.next_chunk(), Ok(Some(second)));
+    assert_eq!(source.next_chunk(), Ok(None));
+    assert_eq!(source.next_chunk(), Ok(None));
+}

@@ -311,6 +311,23 @@
   closed interval starting there. Recorded into an empty sequence of the same
   description, then widened to the original's observation time, they give a
   sequence equal to it.
+- Module `io`, data in and out of sequences and systems, with no feature and
+  no dependency: `Chunk`, events by stream label (what
+  `StreamSystem::record_batch` takes); the traits `Source` (`next_chunk`,
+  chunks until `None`) and `Sink` (`write_chunk`); `MemorySource`, over a
+  `Vec<Chunk>` or any iterator of chunks, and `MemorySink`, which keeps the
+  chunks (`chunks()`, `into_chunks()`), both never failing. `import_system`
+  and `import_sequence` build what a description describes, record every
+  chunk of a source into it, all or nothing per chunk, then widen it to the
+  description's observation time, refusing with `ImportError` (`Source` for
+  the source's error, `Record` for a `RecordError`: an undeclared label,
+  refused events, data outside the observation time, a description that
+  describes no system). `export_system` and `export_sequence` write one chunk
+  per stream holding data, in label order, as its `Sequence::events()`, so an
+  interval not closed and a closed interval at the same start, which read as
+  an open span recorded across that start only in one chunk, are never
+  separated. Exported, then imported with its own description, a system or a
+  sequence is equal to itself.
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
   `with_observation_time` does: the result of an `evaluate`, observed

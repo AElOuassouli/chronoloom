@@ -11,14 +11,14 @@ one off a `Sequence` or a `StreamSystem`, and `from_description` builds an
 empty sequence, or a system with every stream declared and empty, ready to
 record into. The data, the events and spans, is not saved with it:
 sequences and systems have no `serde` form of their own, and their data
-goes through `io`, the next part of the library to come. An `Expression` is
-saved as its tree, and reads back to the same expression (see
+goes through `io` (see [The data](#the-data)). An `Expression` is saved as
+its tree, and reads back to the same expression (see
 [Expressions](expressions.md)).
 
-The examples use JSON, and need the feature, so the guide does not compile
-them: the same examples run as doctests of the `configuration` module.
+The examples use JSON, and need the feature: the guide's examples are
+compiled and run when it is on.
 
-```rust,ignore
+```rust
 use chronoloom::{StreamSystem, SystemDescription, TimePointEvent, TimePointSequence};
 
 let mut system = StreamSystem::batch();
@@ -44,6 +44,61 @@ one (`"unit": "milliseconds"`) and its `observation_time` when it has one, as
 the pair `[start, end]`. A system's description is written as its mode
 (`"mode": "batch"` or `"live"`), its observation time and its streams, each
 without its observation time, which is the system's.
+
+## The data
+
+The data goes through the `io` module, in chunks: a `Chunk` is events by
+stream label, what `StreamSystem::record_batch` takes. A `Source` gives
+chunks until it has none left, and a `Sink` takes them. `io::export_system`
+writes a system's data to a sink, one chunk per stream that holds data, in
+label order, as the events `Sequence::events` gives; `io::import_system`
+builds the system a description describes, records each chunk of a source
+into it, all or nothing per chunk, and widens it to the description's
+observation time. `io::export_sequence` and `io::import_sequence` do the same
+for one sequence. `MemorySink` keeps the chunks in memory and `MemorySource`
+gives them back: there is no other backend yet.
+
+```rust
+use chronoloom::io::{self, MemorySink, MemorySource};
+use chronoloom::{StreamSystem, SystemDescription, TimeIntervalSequence, TimePointEvent, TimePointSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::from_events("count", vec![
+    TimePointEvent::new(3, 4_i64),
+    TimePointEvent::new(9, 8_i64),
+]))?;
+let mut door = TimeIntervalSequence::new("door");
+door.record_interval(0, Some(4))?;
+door.record_interval(6, None)?;
+room.insert_stream(door)?;
+
+let saved = serde_json::to_string(&room.description())?;
+let mut sink = MemorySink::new();
+io::export_system(&room, &mut sink)?;
+assert_eq!(sink.chunks().len(), 2);
+
+let description: SystemDescription = serde_json::from_str(&saved)?;
+let mut source = MemorySource::new(sink.into_chunks());
+let loaded = io::import_system(&description, &mut source)?;
+assert_eq!(loaded, room);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+How the data is cut into chunks does not change what is imported, with one
+exception: an interval not closed and a closed interval at the same start
+are, in one chunk, one span open since that start, recorded across it up to
+the closed interval's end (see [Recording events](recording-events.md)). In
+separate chunks, the open interval's chunk first gives the closed span alone,
+and the closed interval's chunk first is refused, with
+`IntervalError::StartBeforeLastEnd`. Export writes a stream's events in one
+chunk, so it never separates them.
+
+An import refuses, with `io::ImportError`, a chunk naming a label the
+description does not declare (`RecordError::Unknown`), events a stream does
+not accept (`RecordError::Refused`), data outside the description's
+observation time (`RecordError::NotCovering`) and a description that
+describes no system; a source that fails gives its own error, as
+`ImportError::Source`. Nothing is imported then.
 
 ## Loading validates
 

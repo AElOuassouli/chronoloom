@@ -133,7 +133,11 @@
 //! With the `serde` feature, descriptions are saved and loaded with any
 //! self-describing format, validated when read; sequences and systems
 //! themselves have no `serde` form. The `configuration` module (present with
-//! the feature) documents the format.
+//! the feature) documents the format. The data goes through the [`io`]
+//! module apart: a [`Source`](io::Source) gives chunks of events by stream
+//! label, a [`Sink`](io::Sink) takes them, and
+//! [`io::import_system`] and [`io::export_system`] join them with a
+//! description, kept in memory for now.
 //!
 //! # Intervals are half-open
 //!
@@ -231,10 +235,9 @@ struct GuideStreamSystems;
 #[doc = include_str!("../guide/expressions.md")]
 struct GuideExpressions;
 
-/// Compiles the guide's chapter on saving and loading. Its examples need the
-/// `serde` feature, so they are ignored here and run as doctests of the
-/// `configuration` module.
-#[cfg(doctest)]
+/// Runs the examples of the guide's chapter on saving and loading, which need
+/// the `serde` feature.
+#[cfg(all(doctest, feature = "serde"))]
 #[doc = include_str!("../guide/saving-and-loading.md")]
 struct GuideSavingAndLoading;
 
@@ -246,6 +249,7 @@ struct GuideNotHereYet;
 #[cfg(feature = "serde")]
 pub mod configuration;
 pub mod expression;
+pub mod io;
 pub mod primitives;
 pub mod sequences;
 pub mod stream_system;

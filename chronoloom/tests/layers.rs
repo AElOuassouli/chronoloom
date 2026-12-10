@@ -239,19 +239,26 @@ fn a_sequence_alone_records_a_batch_of_intervals_all_or_nothing() {
     // A closed span inside a closed one is merged into it, not refused.
     let mut merged = door.clone();
     merged
-        .record_batch([
-            interval(0, None),
-            interval(0, Some(20)),
-            interval(5, Some(8)),
-        ])
+        .record_batch([interval(0, Some(20)), interval(5, Some(8))])
         .unwrap();
     assert_eq!(bounds(merged.as_time_interval().unwrap()), [(0, 20)]);
 
-    door.record_batch([interval(20, None), interval(20, Some(25))])
-        .unwrap();
+    // Opened at 20 and closed at 25 by a later batch.
+    door.record_event(interval(20, None)).unwrap();
+    door.record_batch([interval(20, Some(25))]).unwrap();
     let timeline = door.as_time_interval().unwrap();
     assert_eq!(bounds(timeline), [(20, 25)]);
     assert_eq!(timeline.open_start(), None);
+
+    // In one batch, an interval not closed and one closed at its start are a
+    // span open since that start, holding the closed one whatever its end.
+    let mut recorded_across = empty.clone();
+    recorded_across
+        .record_batch([interval(0, None), interval(0, Some(20))])
+        .unwrap();
+    let timeline = recorded_across.as_time_interval().unwrap();
+    assert_eq!(bounds(timeline), [(0, 20)]);
+    assert_eq!(timeline.open_start(), Some(0));
 
     // An interval not closed stays open, and a point is refused.
     door.record_event(interval(30, None)).unwrap();

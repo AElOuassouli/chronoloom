@@ -78,6 +78,7 @@
 mod description;
 mod dtypes;
 mod errors;
+mod events;
 pub mod interval;
 pub mod observation_time;
 mod recording;

@@ -46,7 +46,7 @@
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in
   time order (by start, and at one start an interval not closed before one with
-  an end); nothing changes on any error. Points go in through one `Extend`, so
+  an end, the two read together as below); nothing changes on any error. Points go in through one `Extend`, so
   a batch of in-order points costs no sort. The refusal is a `SequenceError`:
   `ShapeMismatch`, `DTypeMismatch { expected, found }` (two `DType`s, printed
   as `the sequence holds float values, not text`), or
@@ -123,7 +123,9 @@
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
   (`record_batch`) holding both the start and the span gives, so the result
-  does not depend on how batches are cut: `IntervalError::StartBeforeLastEnd`
+  does not depend on how batches are cut, but for a closed interval starting
+  at the very instant opened in the same batch, which that batch records
+  across the open instant instead: `IntervalError::StartBeforeLastEnd`
   for a span starting at or before that instant, `IntervalError::AfterOpenSpan`
   after it. `extend` skips the spans `insert` refuses.
 - Open spans in derived timelines: a result is open when it is ongoing because
@@ -302,6 +304,13 @@
   over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
   also re-exported from `expression`.
+- `Sequence::events()`, the events that record the sequence again: a point
+  sequence's points as `Event::Point` in timestamp order (ties in stored
+  order), a timeline's spans as `Event::Interval`, the open span cut at the
+  instant it was (re-)opened, with what was recorded across that instant as a
+  closed interval starting there. Recorded into an empty sequence of the same
+  description, then widened to the original's observation time, they give a
+  sequence equal to it.
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
   `with_observation_time` does: the result of an `evaluate`, observed
@@ -310,6 +319,12 @@
 
 ## Changed
 
+- `Sequence::record_batch` and `StreamSystem::record_batch` read an interval
+  not closed and closed intervals starting at the same instant, in one batch,
+  as a span open since that instant with what they span recorded across it,
+  up to the furthest end, whatever their order: `{5, None}` and `{5, Some(8)}`
+  give a span open since 5 that keeps `[5, 8)` whatever its end, no longer the
+  closed span `[5, 8)`, which `{5, Some(8)}` alone still gives.
 - The crates.io page: the README's narrative moved to the guide, so the README
   is now a short introduction with links to the site, and the crate's
   description, which agrees with it, no longer claims online processing.

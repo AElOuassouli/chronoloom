@@ -217,36 +217,6 @@ impl TimeIntervalSequence {
         self.open.map(|open| (open.since, open.recorded_until))
     }
 
-    /// The spans of the timeline as events would rebuild it: the closed ones
-    /// with their ends, then the open span, if any, from the instant it was
-    /// (re-)opened with the end `None` in place of its stored parts, which
-    /// the observation time rebuilds.
-    ///
-    /// The closed spans are cut at that instant, and what was recorded across
-    /// it is a closed span starting there, which reads back as recorded.
-    #[expect(
-        dead_code,
-        reason = "the cut of an open timeline, kept for turning a timeline into events"
-    )]
-    pub(crate) fn written_spans(&self) -> Vec<(Timestamp, Option<Timestamp>)> {
-        let open = self.open_since();
-        let mut spans: Vec<(Timestamp, Option<Timestamp>)> = self
-            .iter()
-            .take_while(|span| open.is_none_or(|(since, _)| span.start() < since))
-            .map(|span| {
-                let end = open.map_or(span.end(), |(since, _)| span.end().min(since));
-                (span.start(), Some(end))
-            })
-            .collect();
-        if let Some((since, recorded_until)) = open {
-            if recorded_until > since {
-                spans.push((since, Some(recorded_until)));
-            }
-            spans.push((since, None));
-        }
-        spans
-    }
-
     /// Whether the last span is open: started and not ended yet.
     #[must_use]
     pub const fn is_open(&self) -> bool {

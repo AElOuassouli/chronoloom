@@ -449,8 +449,19 @@ fn up_system() -> StreamSystem {
     system
 }
 
+/// Whether `events[index]` closes the span `events[index - 1]` opened from
+/// the same start.
+fn closes_the_one_before(events: &[Event], index: usize) -> bool {
+    matches!(
+        (&events[index - 1], &events[index]),
+        (Event::Interval { start: opened, end: None }, Event::Interval { start, end: Some(_) })
+            if opened == start
+    )
+}
+
 #[test]
-fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cut() {
+fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cut_between_a_start_and_its_end(
+) {
     for_each_seed(property_cases(), |random, _| {
         // In time order, some starting where the span before ends: that start
         // re-opens it.
@@ -488,8 +499,9 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
             expected.start_at(start).unwrap();
         }
 
-        // Cut at random, each piece recorded by the system and by the
-        // sequence alone.
+        // Cut at random, and always between a start and the end closing it,
+        // which one batch would read as a span recorded across the start;
+        // each piece recorded by the system and by the sequence alone.
         let mut system = up_system();
         let mut alone = Sequence::from(
             TimeIntervalSequence::new("up").with_observation_time(up_observation_time()),
@@ -497,6 +509,9 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
         let mut rest = events.as_slice();
         while !rest.is_empty() {
             let cut = 1 + random.below(rest.len() as u64) as usize;
+            let cut = (1..cut)
+                .find(|&index| closes_the_one_before(rest, index))
+                .unwrap_or(cut);
             let (piece, after) = rest.split_at(cut);
             rest = after;
             if let [event] = piece {
@@ -510,9 +525,17 @@ fn a_timeline_recorded_through_the_system_is_the_same_however_the_batches_are_cu
             assert_eq!(system.get("up"), Some(&alone));
         }
 
-        // Not cut at all.
+        // Cut only between a start and the end closing it.
         let mut whole = up_system();
-        whole.record_batch(batch([("up", events.clone())])).unwrap();
+        let mut rest = events.as_slice();
+        while !rest.is_empty() {
+            let cut = (1..rest.len())
+                .find(|&index| closes_the_one_before(rest, index))
+                .unwrap_or(rest.len());
+            let (piece, after) = rest.split_at(cut);
+            rest = after;
+            whole.record_batch(batch([("up", piece.to_vec())])).unwrap();
+        }
 
         assert_eq!(system.intervals("up"), Some(&expected));
         assert_eq!(whole.intervals("up"), Some(&expected));
@@ -903,17 +926,14 @@ fn agree(live: &StreamSystem, batch: &StreamSystem) {
 
 #[test]
 fn a_span_inside_a_span_closed_in_the_same_batch_is_accepted_as_in_a_later_one() {
-    // Opened at 0 and closed at 10, then `[5, 15)`: in time order the span
+    // Opened at 0, then closed at 10 and `[5, 15)`: in time order the span
     // comes after the close, whether in one batch or cut.
     let mut whole = up_system();
+    whole.record_stream_event("up", interval(0, None)).unwrap();
     whole
         .record_batch(batch([(
             "up",
-            vec![
-                interval(5, Some(15)),
-                interval(0, Some(10)),
-                interval(0, None),
-            ],
+            vec![interval(5, Some(15)), interval(0, Some(10))],
         )]))
         .unwrap();
 

@@ -4,18 +4,22 @@
 mod common;
 #[path = "common/observed_over.rs"]
 mod observed_over;
+#[path = "common/open_spans.rs"]
+mod open_spans;
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use chronoloom::primitives::{Event, IntervalError, TimeIntervalEvent, TimePointEvent, Value};
 use chronoloom::sequences::{
-    DType, ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+    DType, ObservationTime, SequenceDescription, SequenceError, TimeIntervalSequence,
+    TimePointSequence, Unit,
 };
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::stream_system::{PointValue, RecordError, Sequence};
 
 use observed_over::ObservedOver;
+use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
 /// A span that is known to be valid.
 fn span(start: i64, end: i64) -> TimeIntervalEvent<()> {
@@ -990,15 +994,6 @@ fn sequence_bounds(sequence: &Sequence) -> Vec<(i64, i64)> {
 }
 
 #[test]
-fn an_interval_opened_and_closed_at_one_start_gives_the_span() {
-    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
-    up.record_batch([interval(5, Some(8)), interval(5, None)])
-        .unwrap();
-    assert_eq!(sequence_bounds(&up), [(5, 8)]);
-    assert!(!up.as_time_interval().unwrap().is_open());
-}
-
-#[test]
 fn a_span_and_an_interval_opened_at_its_end_re_open_it() {
     let mut up = Sequence::from(TimeIntervalSequence::new("up"));
     up.record_batch([interval(10, None), interval(0, Some(10))])
@@ -1091,8 +1086,31 @@ fn sequence_errors_describe_themselves() {
     );
 }
 
+/// `timeline`, opened at `since` with nothing recorded across it, with
+/// `[since, until)` recorded across that instant instead: its observation
+/// time widened to hold the span, then its union with the span over that
+/// observation time, which keeps it open since `since`.
+fn recorded_across(
+    timeline: &TimeIntervalSequence,
+    since: i64,
+    until: i64,
+) -> TimeIntervalSequence {
+    let own = timeline
+        .observation_time()
+        .expect("an open timeline is observed");
+    let observed = ObservationTime::new(own.start().min(since), own.end().max(until))
+        .expect("a hull is not empty");
+    let widened = timeline.clone().with_observation_time(observed);
+    let span = TimeIntervalSequence::from_spans(timeline.label(), vec![span(since, until)])
+        .with_observation_time(observed);
+    let mut union = widened.union(&span);
+    union.set_label(timeline.label());
+    union.set_unit(timeline.unit());
+    union
+}
+
 #[test]
-fn a_shuffled_timeline_batch_records_as_its_intervals_one_by_one_in_time_order() {
+fn a_shuffled_timeline_batch_records_as_its_steps_in_time_order() {
     common::for_each_seed(common::property_cases(), |random, _| {
         let mut timeline = TimeIntervalSequence::from_spans("up", common::spans(random, 6))
             .with_observed_over(common::observation_time(random));
@@ -1118,18 +1136,52 @@ fn a_shuffled_timeline_batch_records_as_its_intervals_one_by_one_in_time_order()
         if let Some(since) = opened.filter(|_| random.chance(1, 2)) {
             batch.push((since, Some(since + random.between(-1, 8))));
         }
+        // An interval not closed with closed ones at its start.
+        if random.chance(1, 3) {
+            let start = random.between(-2, 66);
+            batch.push((start, None));
+            for _ in 0..=random.below(2) {
+                batch.push((start, Some(start + random.between(-1, 10))));
+            }
+        }
         for index in (1..batch.len()).rev() {
             let other = random.below(index as u64 + 1) as usize;
             batch.swap(index, other);
         }
 
+        // In time order, one at a time, except an interval not closed and
+        // the closed ones at its start: their ends checked, then opened there
+        // and recorded across the start up to the furthest end, as the union
+        // with that span over an observation time holding it gives.
         let mut in_time_order = batch.clone();
         in_time_order.sort_by_key(|&(start, end)| (start, end.is_some()));
         let mut oracle = timeline.clone();
-        let expected = in_time_order
-            .iter()
-            .try_for_each(|&(start, end)| oracle.record_interval(start, end));
-
+        let mut expected = Ok(());
+        let mut rest = in_time_order.as_slice();
+        while let Some((&(start, end), after)) = rest.split_first() {
+            let across = match end {
+                None => after
+                    .iter()
+                    .take_while(|&&(other, end)| other == start && end.is_some())
+                    .count(),
+                Some(_) => 0,
+            };
+            let (step, next) = rest.split_at(1 + across);
+            rest = next;
+            let ends: Vec<i64> = step[1..].iter().filter_map(|&(_, end)| end).collect();
+            let recorded = if let Some(&end) = ends.iter().find(|&&end| end <= start) {
+                Err(IntervalError::EndNotAfterStart { start, end })
+            } else {
+                oracle.record_interval(start, end)
+            };
+            if let Err(error) = recorded {
+                expected = Err(error);
+                break;
+            }
+            if let Some(&furthest) = ends.iter().max() {
+                oracle = recorded_across(&oracle, start, furthest);
+            }
+        }
         let mut sequence = Sequence::from(timeline.clone());
         let result = sequence.record_batch(batch.iter().map(|&(start, end)| interval(start, end)));
         match (result, expected) {
@@ -1141,4 +1193,379 @@ fn a_shuffled_timeline_batch_records_as_its_intervals_one_by_one_in_time_order()
             (got, expected) => panic!("{batch:?}: recorded {got:?}, expected {expected:?}"),
         }
     });
+}
+
+// The recording rule at an open instant
+
+/// The bounds of the timeline inside `sequence`, as events give them.
+fn interval_bounds(sequence: &Sequence) -> Vec<(i64, Option<i64>)> {
+    sequence
+        .events()
+        .into_iter()
+        .map(|event| match event {
+            Event::Interval { start, end } => (start, end),
+            Event::Point(_) => panic!("a timeline gives intervals only"),
+        })
+        .collect()
+}
+
+#[test]
+fn an_open_and_a_closed_interval_at_one_start_open_a_span_recorded_across_it_in_either_order() {
+    let mut open_first = Sequence::from(TimeIntervalSequence::new("up"));
+    open_first
+        .record_batch([interval(5, None), interval(5, Some(8))])
+        .unwrap();
+    let mut closed_first = Sequence::from(TimeIntervalSequence::new("up"));
+    closed_first
+        .record_batch([interval(5, Some(8)), interval(5, None)])
+        .unwrap();
+    assert_eq!(open_first, closed_first);
+
+    let timeline = open_first.as_time_interval().unwrap();
+    assert_eq!(timeline.open_start(), Some(5));
+    assert_eq!(
+        timeline.observation_time(),
+        Some(ObservationTime::new(5, 8).unwrap())
+    );
+    assert_eq!(sequence_bounds(&open_first), [(5, 8)]);
+    assert_eq!(interval_bounds(&open_first), [(5, Some(8)), (5, None)]);
+
+    // An end before 8 keeps what was recorded across the open instant.
+    open_first.record_event(interval(5, Some(6))).unwrap();
+    assert!(!open_first.as_time_interval().unwrap().is_open());
+    assert_eq!(sequence_bounds(&open_first), [(5, 8)]);
+}
+
+#[test]
+fn a_lone_closed_interval_at_the_open_instant_of_an_earlier_batch_closes_the_span() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_event(interval(5, None)).unwrap();
+    up.record_batch([interval(5, Some(8))]).unwrap();
+    assert!(!up.as_time_interval().unwrap().is_open());
+    assert_eq!(sequence_bounds(&up), [(5, 8)]);
+
+    // Alone, it is the closed span.
+    let mut alone = Sequence::from(TimeIntervalSequence::new("up"));
+    alone.record_batch([interval(5, Some(8))]).unwrap();
+    assert_eq!(alone, up);
+}
+
+#[test]
+fn several_closed_intervals_at_the_open_instant_take_the_furthest_end() {
+    let mut several = Sequence::from(TimeIntervalSequence::new("up"));
+    several
+        .record_batch([
+            interval(5, Some(7)),
+            interval(5, None),
+            interval(5, Some(9)),
+            interval(5, Some(6)),
+        ])
+        .unwrap();
+    let mut furthest = Sequence::from(TimeIntervalSequence::new("up"));
+    furthest
+        .record_batch([interval(5, None), interval(5, Some(9))])
+        .unwrap();
+    assert_eq!(several, furthest);
+
+    // Each end is still checked against the start.
+    let before = several.clone();
+    let mut refused = Sequence::from(TimeIntervalSequence::new("up"));
+    assert_eq!(
+        refused.record_batch([
+            interval(5, None),
+            interval(5, Some(9)),
+            interval(5, Some(5))
+        ]),
+        Err(SequenceError::Interval(IntervalError::EndNotAfterStart {
+            start: 5,
+            end: 5
+        }))
+    );
+    assert_eq!(refused, Sequence::from(TimeIntervalSequence::new("up")));
+    assert_eq!(several, before);
+}
+
+#[test]
+fn the_pair_at_an_instant_already_open_is_refused() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_event(interval(5, None)).unwrap();
+    let before = up.clone();
+    assert_eq!(
+        up.record_batch([interval(5, None), interval(5, Some(8))]),
+        Err(SequenceError::Interval(IntervalError::AfterOpenSpan {
+            open: 5,
+            start: 5
+        }))
+    );
+    assert_eq!(up, before);
+}
+
+#[test]
+fn a_stream_system_records_the_pair_as_a_span_recorded_across_its_open_instant() {
+    let mut system = StreamSystem::batch();
+    insert(&mut system, TimeIntervalSequence::new("up"));
+    system
+        .record_batch(batch([(
+            "up",
+            vec![
+                interval(8, Some(12)),
+                interval(0, Some(4)),
+                interval(8, None),
+            ],
+        )]))
+        .unwrap();
+    let up = system.get("up").unwrap();
+    assert_eq!(up.as_time_interval().unwrap().open_start(), Some(8));
+    assert_eq!(
+        interval_bounds(up),
+        [(0, Some(4)), (8, Some(12)), (8, None)]
+    );
+
+    system
+        .record_stream_event("up", interval(8, Some(10)))
+        .unwrap();
+    assert_eq!(bounds(&system, "up"), [(0, 4), (8, 12)]);
+}
+
+// A sequence as the events that rebuild it
+
+/// `sequence` rebuilt from its events: recorded into an empty sequence of
+/// the same description, then widened to its observation time through a
+/// system, which keeps points stamped `i64::MAX`.
+fn rebuilt(sequence: &Sequence) -> Sequence {
+    let description = sequence.description();
+    let empty = Sequence::from_description(&SequenceDescription::new(
+        description.label(),
+        description.dtype(),
+        description.unit(),
+        None,
+    ));
+    let mut system = StreamSystem::batch();
+    insert(&mut system, empty);
+    system
+        .record_batch(batch([(sequence.label(), sequence.events())]))
+        .expect("the events of a sequence are recorded");
+    if let Some(observed) = sequence.observation_time() {
+        system
+            .set_observation_time(observed)
+            .expect("the events lie inside the observation time");
+    }
+    system
+        .get(sequence.label())
+        .expect("the stream is held")
+        .clone()
+}
+
+/// Asserts that `sequence` rebuilds from its events, equal to it, its events
+/// equal too. Values that are NaN compare through their `Debug` form, which
+/// writes them alike, since a NaN is not equal to itself.
+fn assert_rebuilds(sequence: &Sequence, context: &str) {
+    let rebuilt = rebuilt(sequence);
+    assert_eq!(format!("{rebuilt:?}"), format!("{sequence:?}"), "{context}");
+    assert_eq!(
+        format!("{:?}", rebuilt.events()),
+        format!("{:?}", sequence.events()),
+        "{context}"
+    );
+    let has_nan = sequence
+        .as_time_point::<f64>()
+        .is_some_and(|points| points.iter().any(|event| event.value().is_nan()));
+    if !has_nan {
+        assert_eq!(&rebuilt, sequence, "{context}");
+        assert_eq!(rebuilt.events(), sequence.events(), "{context}");
+    }
+    if let Some(timeline) = rebuilt.as_time_interval() {
+        assert_open_span_observed(timeline, context);
+    }
+}
+
+/// `sequence` widened to the hull of its observation time and `observed`,
+/// through a system, keeping every point.
+fn widened(sequence: Sequence, observed: ObservationTime) -> Sequence {
+    let label = sequence.label().to_owned();
+    let hull = match sequence.observation_time() {
+        Some(own) => ObservationTime::new(
+            own.start().min(observed.start()),
+            own.end().max(observed.end()),
+        )
+        .expect("a hull is not empty"),
+        None => observed,
+    };
+    let mut system = StreamSystem::batch();
+    insert(&mut system, sequence);
+    system
+        .set_observation_time(hull)
+        .expect("the hull covers the sequence");
+    system.get(&label).expect("the stream is held").clone()
+}
+
+/// A random point of `dtype`: an `f64` is sometimes NaN or an infinity.
+fn drawn_value(random: &mut common::Random, dtype: DType) -> Value {
+    match dtype {
+        DType::Bool => Value::from(random.chance(1, 2)),
+        DType::Integer => Value::from(random.between(-3, 3)),
+        DType::Float => Value::from(
+            [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.5, 21.5][random.below(6) as usize],
+        ),
+        _ => Value::from(["idle", "open", "shut"][random.below(3) as usize]),
+    }
+}
+
+/// A random point sequence of `dtype`: points inside the domain, some stamped
+/// `i64::MAX`, ties included, over the observation time they grow, widened
+/// or narrowed at random.
+fn drawn_points(random: &mut common::Random, dtype: DType) -> Sequence {
+    let mut sequence = Sequence::from_description(&SequenceDescription::new(
+        "values",
+        Some(dtype),
+        random.chance(1, 2).then_some(Unit::Seconds),
+        None,
+    ));
+    let events: Vec<Event> = (0..random.below(9))
+        .map(|_| {
+            let at = if random.chance(1, 6) {
+                i64::MAX
+            } else {
+                random.between(common::DOMAIN_START, common::DOMAIN_END)
+            };
+            point(at, drawn_value(random, dtype))
+        })
+        .collect();
+    sequence
+        .record_batch(events)
+        .expect("the points are of the sequence's dtype");
+    match (random.below(3), common::observation_time(random)) {
+        (0, Some(observed)) => widened(sequence, observed),
+        (1, Some(observed)) => sequence.with_observation_time(observed),
+        _ => sequence,
+    }
+}
+
+#[test]
+fn every_sequence_rebuilds_from_its_events() {
+    let mut recorded_across = 0;
+    common::for_each_seed(common::property_cases(), |random, seed| {
+        for dtype in [DType::Bool, DType::Integer, DType::Float, DType::Text] {
+            let sequence = drawn_points(random, dtype);
+            assert_rebuilds(&sequence, &format!("seed {seed}, {dtype:?}: {sequence:?}"));
+        }
+        let mut timeline = maybe_open_timeline(random, "up");
+        if random.chance(1, 2) {
+            timeline.set_unit(Some(Unit::Milliseconds));
+        }
+        let timeline = Sequence::from(timeline);
+        let events = timeline.events();
+        recorded_across += u64::from(
+            events
+                .windows(2)
+                .any(|pair| matches!(pair, [Event::Interval { start: a, end: Some(_) }, Event::Interval { start: b, end: None }] if a == b)),
+        );
+        assert_rebuilds(&timeline, &format!("seed {seed}: {timeline:?}"));
+    });
+    assert!(
+        recorded_across * 20 > common::property_cases(),
+        "some open spans hold something recorded across their open instant: {recorded_across} did"
+    );
+}
+
+#[test]
+fn an_empty_sequence_rebuilds_with_or_without_an_observation_time() {
+    for empty in [
+        Sequence::from(TimeIntervalSequence::new("up")),
+        Sequence::from(TimePointSequence::<f64>::new("temperature")),
+    ] {
+        assert!(empty.events().is_empty());
+        assert_rebuilds(&empty, "never observed");
+        let observed = empty.with_observation_time(ObservationTime::new(0, 10).unwrap());
+        assert!(observed.events().is_empty());
+        assert_rebuilds(&observed, "observed over [0, 10)");
+    }
+}
+
+#[test]
+fn points_give_their_events_in_time_order_ties_in_stored_order() {
+    let sequence = Sequence::from(points(
+        "count",
+        [(20, 1_i64), (10, 2), (20, 3), (10, 4), (i64::MAX, 5)],
+    ));
+    assert_eq!(
+        sequence.events(),
+        [
+            point(10, 2_i64),
+            point(10, 4_i64),
+            point(20, 1_i64),
+            point(20, 3_i64),
+            point(i64::MAX, 5_i64),
+        ]
+    );
+    assert_rebuilds(&sequence, "ties and a point at the end of time");
+}
+
+#[test]
+fn points_at_the_end_of_time_alone_rebuild_with_no_observation_time() {
+    let sequence = Sequence::from(points("count", [(i64::MAX, 1_i64), (i64::MAX, 2)]));
+    assert_eq!(sequence.observation_time(), None);
+    assert_rebuilds(&sequence, "only points at the end of time");
+}
+
+#[test]
+fn nan_and_infinities_rebuild_bit_for_bit() {
+    let sequence = Sequence::from(points(
+        "temperature",
+        [
+            (1, f64::NAN),
+            (2, f64::INFINITY),
+            (3, f64::NEG_INFINITY),
+            (4, -0.0),
+        ],
+    ));
+    let rebuilt = rebuilt(&sequence);
+    let bits = |sequence: &Sequence| -> Vec<(i64, u64)> {
+        sequence
+            .as_time_point::<f64>()
+            .unwrap()
+            .iter()
+            .map(|event| (event.timestamp(), event.value().to_bits()))
+            .collect()
+    };
+    assert_eq!(bits(&rebuilt), bits(&sequence));
+    assert_rebuilds(&sequence, "NaN and infinities");
+}
+
+#[test]
+fn a_timeline_re_opened_at_the_end_of_a_closed_span_rebuilds() {
+    let mut timeline = TimeIntervalSequence::from_spans("up", vec![span(0, 10)])
+        .with_observation_time(ObservationTime::new(0, 30).unwrap());
+    timeline.start_at(10).unwrap();
+    let sequence = Sequence::from(timeline);
+    assert_eq!(interval_bounds(&sequence), [(0, Some(10)), (10, None)]);
+    assert_rebuilds(&sequence, "re-opened at 10");
+}
+
+#[test]
+fn a_span_recorded_across_the_open_instant_of_a_union_rebuilds() {
+    let observed = ObservationTime::new(0, 30).unwrap();
+    let mut open = TimeIntervalSequence::new("up").with_observation_time(observed);
+    open.start_at(10).unwrap();
+    let closed =
+        TimeIntervalSequence::from_spans("up", vec![span(5, 15)]).with_observation_time(observed);
+    let mut union = open.union(&closed);
+    union.set_label("up");
+    assert_eq!(union.open_start(), Some(5));
+
+    let sequence = Sequence::from(union);
+    assert_eq!(
+        interval_bounds(&sequence),
+        [(5, Some(10)), (10, Some(15)), (10, None)]
+    );
+    assert_rebuilds(&sequence, "the union of an open and a closed timeline");
+
+    // An end before 15 keeps what was recorded across 10, in the original
+    // and in the rebuilt sequence alike.
+    let mut original = sequence.clone();
+    let mut again = rebuilt(&sequence);
+    original.record_event(interval(10, Some(12))).unwrap();
+    again.record_event(interval(10, Some(12))).unwrap();
+    assert_eq!(again, original);
+    assert_eq!(sequence_bounds(&original), [(5, 15)]);
 }

@@ -19,6 +19,8 @@ impl Sequence {
     /// that sequence equal these. The widening goes through a
     /// [`StreamSystem`] (as [`io::import_sequence`] does), since a standalone
     /// [`with_observation_time`] drops the points stamped [`Timestamp::MAX`].
+    /// A float NaN is rebuilt bit for bit, but is equal to nothing, so a
+    /// sequence holding one is not equal even to itself.
     ///
     /// [`record_batch`]: Sequence::record_batch
     /// [`StreamSystem`]: crate::stream_system::StreamSystem

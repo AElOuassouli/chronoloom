@@ -130,6 +130,10 @@ and the closed interval's chunk first is refused, with
 `IntervalError::StartBeforeLastEnd`. Export writes a stream's events in one
 chunk, so it never separates them.
 
+Exported, then imported with its own description, a system or a sequence is
+equal to itself, with one caveat: a float NaN comes back bit for bit, but a
+NaN equals nothing, so a stream holding one is not equal even to itself.
+
 An import refuses, with `io::ImportError`, a chunk naming a label the
 description does not declare (`RecordError::Unknown`), events a stream does
 not accept (`RecordError::Refused`), data outside the description's

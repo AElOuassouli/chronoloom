@@ -12,7 +12,9 @@ use crate::stream_system::{DatasetMode, StreamSystem, SystemDescription};
 /// recorded with [`StreamSystem::record_batch`], all or nothing, and the
 /// system is then widened to the description's observation time, if it has
 /// one, as [`Sequence::events`] are recorded again. A system exported by
-/// [`export_system`] and imported with its own description is equal to it.
+/// [`export_system`] and imported with its own description is equal to it,
+/// unless it holds a float NaN: the NaN comes back bit for bit, but equals
+/// nothing.
 ///
 /// # Errors
 ///
@@ -50,7 +52,8 @@ pub fn import_system<S: Source + ?Sized>(
 /// The sequence `description` describes, with every chunk of `source`
 /// recorded into it, as [`import_system`] records them into a system holding
 /// that one sequence. A sequence exported by [`export_sequence`] and imported
-/// with its own description is equal to it.
+/// with its own description is equal to it, a float NaN aside, as for
+/// [`import_system`].
 ///
 /// # Errors
 ///

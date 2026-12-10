@@ -230,7 +230,7 @@
   closed interval starting there. Recorded into an empty sequence of the same
   description, then widened to the original's observation time through a
   stream system (as `io::import_sequence` does), they give a sequence equal to
-  it.
+  it (a float NaN comes back bit for bit, but equals nothing).
 - Module `io`, data in and out of sequences and systems, with no feature and
   no dependency: `Chunk`, events by stream label (what
   `StreamSystem::record_batch` takes); the traits `Source` (`next_chunk`,
@@ -247,7 +247,7 @@
   interval not closed and a closed interval at the same start, which read as
   an open span recorded across that start only in one chunk, are never
   separated. Exported, then imported with its own description, a system or a
-  sequence is equal to itself.
+  sequence is equal to itself, a float NaN aside.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.

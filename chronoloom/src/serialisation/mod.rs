@@ -120,7 +120,7 @@
 //!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
 //!   which is a closed span to the end of time. Names are lower case with
 //!   underscores, and an enum is a string when it holds nothing and a one-key
-//!   object when it does: `"any"`, `{"equals": 5}`.
+//!   object when it does: `"intervals"`, `{"points": "float"}`.
 //! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
 //!   `"milliseconds"` (the key is left out when it has none, and a document
 //!   without it loads with none), its `observation_time` (left out when the

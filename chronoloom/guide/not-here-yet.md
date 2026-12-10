@@ -14,12 +14,10 @@ What is open:
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
-- There are no processors: nothing derives a stream by itself. An expression
-  is evaluated once over the data a `StreamSystem` holds, with
-  `StreamSystem::evaluate`, and its result inserted by hand. Nothing is
-  re-evaluated as data arrives, in either mode: there is no live processing
-  and no incremental evaluation. The processors to come are built on
-  expressions.
+- Nothing derives a stream by itself: an expression is evaluated once over the
+  data a `StreamSystem` holds, with `StreamSystem::evaluate`, and its result
+  inserted by hand. Nothing is re-evaluated as data arrives, in either mode:
+  there is no live processing and no incremental evaluation.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

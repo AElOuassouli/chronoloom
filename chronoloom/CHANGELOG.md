@@ -344,7 +344,8 @@
   `StreamSystem::record_batch`.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` carries one of those four basic types, and `&str` values become `String`. A
+  trait is sealed, so a point sequence in a `StreamSystem` carries one of
+  those four basic types, and `&str` values become `String`. A
   `TimePointSequence` on its own still takes any value type.
 - Reading points back as a type that is not a `PointValue`:
   `StreamSystem::points`, `Sequence::as_time_point` and

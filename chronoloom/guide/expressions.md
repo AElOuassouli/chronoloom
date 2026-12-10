@@ -51,11 +51,30 @@ to the shape of its result), its category and its causality:
 
 A **shape** is what a node gives: `Points(dtype)`, instants each with a value
 of a dtype, or `Intervals`, the maximal spans over which something is true
-(overlapping and touching intervals merge, and carry no value).
+(overlapping and touching intervals merge, and carry no value: coalescing, in
+the temporal-database sense of Böhlen, Snodgrass and Soo, 1996).
 `shift(alpha)` moves everything by `alpha`; `transform(alpha, beta)` moves the
 start of each interval by `alpha` and its end by `beta`, and drops an interval
 whose bounds cross. A point has a single instant, so `transform` takes
 intervals only.
+
+Instant by instant, over integer ticks, `transform(p, alpha, beta)` holds at
+`t` when, for `alpha ≤ beta`, some instant of `[t − beta, t − alpha]` holds in
+`p`, and, for `alpha > beta`, when every instant of `[t − alpha, t − beta]`
+does. That is the bounded temporal operator of signal temporal logic (Maler
+and Ničković, FORMATS 2004):
+
+| Temporal logic, `0 ≤ a ≤ b` | Expression |
+|---|---|
+| eventually within `[a, b]` | `transform(p, −b, −a)` |
+| once within `[a, b]` | `transform(p, a, b)` |
+| always within `[a, b]`, `a < b` | `transform(p, −a, −b)` |
+| historically within `[a, b]`, `a < b` | `transform(p, b, a)` |
+
+At the ends of the range, an interval bound at `i64::MIN` or `i64::MAX` means
+"without end" and stays where it is, and any other bound saturates, so a
+finite bound moved past an end becomes "without end". A point at an end moves
+with a saturating add.
 
 **Causality** says how far past an instant an operator reads to decide it:
 the logic operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
@@ -180,13 +199,13 @@ Since a result is observed everywhere, `StreamSystem::insert_stream` given
 it as it is widens every stream of the system to the whole range: instants
 nobody recorded then read known inactive, and an open span is stored up to
 `i64::MAX`. Narrow the result to your own window first, with
-`with_observation_time` on the timeline or point sequence inside it:
+`Sequence::with_observation_time`:
 
 ```rust
 use std::collections::BTreeMap;
 
 use chronoloom::expression::Expression;
-use chronoloom::{Event, ObservationTime, Sequence, StreamSystem, TimeIntervalSequence};
+use chronoloom::{Event, ObservationTime, StreamSystem, TimeIntervalSequence};
 
 let mut room = StreamSystem::batch();
 room.insert_stream(TimeIntervalSequence::new("a")).unwrap();
@@ -207,7 +226,6 @@ widened.insert_stream(both.clone()).unwrap();
 assert_eq!(widened.observation_time(), Some(ObservationTime::everything()));
 
 // Narrowed to the room's window first, the room keeps its own.
-let Sequence::Interval(both) = both else { unreachable!("a ∧ b is a timeline") };
 room.insert_stream(both.with_observation_time(window)).unwrap();
 assert_eq!(room.observation_time(), Some(window));
 ```

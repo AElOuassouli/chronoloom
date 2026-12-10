@@ -22,11 +22,30 @@ use crate::primitives::Timestamp;
 /// | `Transform { alpha, beta }` | one | intervals → intervals | time | `-min(alpha, beta)` ahead when positive |
 ///
 /// `Not` is the complement, `And` the intersection and `Or` the union of
-/// their arguments. `Shift { alpha }` moves everything by `alpha`: a point at
-/// `t` to `t + alpha`, an interval `[s, e)` to `[s + alpha, e + alpha)`.
-/// `Transform { alpha, beta }` moves an interval's two ends by different
-/// offsets, `[s, e)` to `[s + alpha, e + beta)`; a point has one instant, so
-/// it takes intervals only.
+/// their arguments; the intervals of a result are coalesced, in the
+/// temporal-database sense (Böhlen, Snodgrass and Soo, 1996): overlapping and
+/// touching intervals merge into maximal ones. `Shift { alpha }` moves
+/// everything by `alpha`: a point at `t` to `t + alpha`, an interval `[s, e)`
+/// to `[s + alpha, e + alpha)`. `Transform { alpha, beta }` moves the two ends
+/// of each maximal interval by different offsets, `[s, e)` to
+/// `[s + alpha, e + beta)`, and drops an interval whose bounds cross; a point
+/// has one instant, so it takes intervals only.
+///
+/// Instant by instant, over integer ticks: for `alpha ≤ beta`, `transform(p,
+/// alpha, beta)` holds at `t` when some instant of `[t − beta, t − alpha]`
+/// holds in `p` (a dilation); for `alpha > beta`, when every instant of
+/// `[t − alpha, t − beta]` does (an erosion). It is the bounded temporal
+/// operator of signal temporal logic (Maler and Ničković, FORMATS 2004): with
+/// `0 ≤ a ≤ b`, `transform(p, −b, −a)` is "eventually within `[a, b]`" and
+/// `transform(p, a, b)` "once within `[a, b]`"; with `a < b`,
+/// `transform(p, −a, −b)` is "always within `[a, b]`" and `transform(p, b, a)`
+/// "historically within `[a, b]`".
+///
+/// The ends of the range are the exception to these moves. An interval bound
+/// at `i64::MIN` or `i64::MAX` means "without end" and stays where it is;
+/// any other bound saturates, so a finite bound moved past an end becomes
+/// "without end". A point at an end moves like any other, with a saturating
+/// add.
 ///
 /// The set is closed: an operator is data, compared and saved like any value,
 /// and users do not add their own. More operators will come, so a `match` on

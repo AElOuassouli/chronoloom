@@ -1860,6 +1860,51 @@ fn an_expression_with_every_operator_round_trips_and_keeps_its_notation() {
     );
 }
 
+#[cfg(feature = "json-schema")]
+#[test]
+fn the_schema_of_an_expression_accepts_every_operator_and_refuses_other_trees() {
+    use chronoloom::expression::Expression;
+
+    let schema = serde_json::to_value(schemars::schema_for!(Expression)).unwrap();
+    let leaf = Expression::leaf;
+    let accepted = [
+        leaf("a"),
+        leaf("door open"),
+        leaf(""),
+        leaf("a")
+            .and(!leaf("door open"))
+            .and(leaf("c"))
+            .or(leaf("say \"hi\"").shift(-3))
+            .transform(i64::MIN, i64::MAX)
+            .shift(i64::MAX),
+    ];
+    for expression in accepted {
+        let document = serde_json::to_value(&expression).unwrap();
+        let problems = validator::validate(&schema, &document);
+        assert!(problems.is_empty(), "{problems:#?}\nin {document}");
+    }
+
+    let refused = [
+        json!({"leaf": 1}),
+        json!("a"),
+        json!({"apply": {"operator": "xor", "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": {"shift": {}}, "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": {"shift": {"alpha": 1.5}}, "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": "not"}}),
+        json!({"apply": {"operator": "not", "arguments": [{"leaf": 2}]}}),
+    ];
+    for document in refused {
+        assert!(
+            !validator::validate(&schema, &document).is_empty(),
+            "{document}"
+        );
+        assert!(
+            serde_json::from_value::<Expression>(document.clone()).is_err(),
+            "the schema and the reader disagree on {document}"
+        );
+    }
+}
+
 #[test]
 fn an_operator_is_saved_as_its_name_holding_its_parameters() {
     use chronoloom::expression::{Operator, Shape};

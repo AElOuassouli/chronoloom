@@ -28,7 +28,7 @@ use chronoloom::{
 };
 
 use common::{for_each_seed, property_cases, span, spans};
-use expressions::{interval_tree, Oracle, INTERVAL_NAMES};
+use expressions::{interval_tree, Oracle, TransformDefinition, INTERVAL_NAMES};
 use notation::{fully_parenthesised, parse, tokens, tree, Token};
 
 const POINTS: Shape = Shape::Points(DType::Float);
@@ -633,7 +633,10 @@ fn the_complement_of_nothing_is_the_whole_range() {
 #[test]
 fn random_trees_over_events_agree_with_the_oracle() {
     const DEPTH: u64 = 4;
-    let oracle = Oracle::for_depth(DEPTH);
+    let oracles = [
+        Oracle::for_depth(DEPTH),
+        Oracle::for_depth(DEPTH).with_transform(TransformDefinition::Pointwise),
+    ];
     for_each_seed(property_cases(), |random, _| {
         let leaves: BTreeMap<String, Vec<TimeIntervalEvent<()>>> = INTERVAL_NAMES
             .iter()
@@ -646,8 +649,10 @@ fn random_trees_over_events_agree_with_the_oracle() {
             });
         let tree = interval_tree(random, DEPTH, &INTERVAL_NAMES);
         let result = tree.evaluate(&bindings).unwrap();
-        let expected = oracle.spans(&oracle.truth(&tree, &leaves));
-        assert_eq!(intervals(&result), expected, "for {tree}");
+        for oracle in &oracles {
+            let expected = oracle.spans(&oracle.truth(&tree, &leaves));
+            assert_eq!(intervals(&result), expected, "for {tree}");
+        }
     });
 }
 

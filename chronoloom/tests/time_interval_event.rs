@@ -488,6 +488,27 @@ fn transform_moves_both_ends_of_every_maximal_run() {
 }
 
 #[test]
+fn transform_dilates_or_erodes_instant_by_instant() {
+    for_each_seed(property_cases(), |random, _| {
+        let intervals = window_intervals(random);
+        let first = random_shift(random);
+        let second = random_shift(random);
+        for (alpha, beta) in [(first, second), (second, first)] {
+            // With `alpha <= beta`, `t` holds where some instant of
+            // `[t - beta, t - alpha]` did (a dilation); with `alpha > beta`,
+            // where every instant of `[t - alpha, t - beta]` did (an erosion).
+            assert_instants(&transform(&intervals, alpha, beta), |t| {
+                if alpha <= beta {
+                    (t - beta..=t - alpha).any(|u| covers(&intervals, u))
+                } else {
+                    (t - alpha..=t - beta).all(|u| covers(&intervals, u))
+                }
+            });
+        }
+    });
+}
+
+#[test]
 fn and_and_or_commute() {
     for_each_seed(property_cases(), |random, _| {
         let first = window_intervals(random);

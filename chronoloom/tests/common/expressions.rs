@@ -1,6 +1,7 @@
 //! Random expressions over intervals, and the brute-force oracle they are
 //! checked against: each node's truth instant by instant, by the definition
-//! of its operator.
+//! of its operator (for `transform`, either of two, see
+//! [`TransformDefinition`]).
 //!
 //! The leaves are bound to spans inside the domain, and every offset is at
 //! most [`LARGEST_OFFSET`], so a node at most `depth` levels above its leaves
@@ -59,20 +60,43 @@ fn offset(random: &mut Random) -> i64 {
     random.between(-LARGEST_OFFSET, LARGEST_OFFSET + 1)
 }
 
+/// How the oracle decides `transform(α, β)`: two definitions, so a test can
+/// check the engines against both.
+#[derive(Clone, Copy, Debug)]
+pub enum TransformDefinition {
+    /// Each maximal run `[s, e)` of the argument covers `[s + α, e + β)`.
+    Runs,
+    /// Instant by instant: for `α ≤ β`, `t` holds iff some instant of
+    /// `[t − β, t − α]` does (a dilation); for `α > β`, iff every instant of
+    /// `[t − α, t − β]` does (an erosion).
+    Pointwise,
+}
+
 /// The oracle: whether each instant of a window holds, for trees of at most
 /// a given depth over spans inside the domain.
 pub struct Oracle {
     start: i64,
     end: i64,
+    transform: TransformDefinition,
 }
 
 impl Oracle {
-    /// The oracle for trees of at most `depth` levels of operators.
+    /// The oracle for trees of at most `depth` levels of operators, deciding
+    /// `transform` by its maximal runs.
     pub fn for_depth(depth: u64) -> Self {
         let margin = LARGEST_OFFSET * (depth as i64 + 1) + 2;
         Self {
             start: DOMAIN_START - margin,
             end: DOMAIN_END + margin,
+            transform: TransformDefinition::Runs,
+        }
+    }
+
+    /// The same oracle, deciding `transform` by `definition`.
+    pub fn with_transform(self, definition: TransformDefinition) -> Self {
+        Self {
+            transform: definition,
+            ..self
         }
     }
 
@@ -120,17 +144,34 @@ impl Oracle {
                         .instants()
                         .map(|instant| self.at(&arguments[0], instant - alpha))
                         .collect(),
-                    Operator::Transform { alpha, beta } => {
-                        let runs = self.runs(&arguments[0]);
-                        self.instants()
-                            .map(|instant| {
-                                runs.iter().any(|(start, end)| {
-                                    start.is_none_or(|start| start + alpha <= instant)
-                                        && end.is_none_or(|end| instant < end + beta)
+                    Operator::Transform { alpha, beta } => match self.transform {
+                        TransformDefinition::Runs => {
+                            let runs = self.runs(&arguments[0]);
+                            self.instants()
+                                .map(|instant| {
+                                    runs.iter().any(|(start, end)| {
+                                        start.is_none_or(|start| start + alpha <= instant)
+                                            && end.is_none_or(|end| instant < end + beta)
+                                    })
                                 })
+                                .collect()
+                        }
+                        TransformDefinition::Pointwise => self
+                            .instants()
+                            .map(|instant| {
+                                // Instants outside the window read as its
+                                // nearest edge, as for `shift`.
+                                let mut window = (instant - alpha.max(beta)
+                                    ..=instant - alpha.min(beta))
+                                    .map(|earlier| self.at(&arguments[0], earlier));
+                                if alpha <= beta {
+                                    window.any(|holds| holds)
+                                } else {
+                                    window.all(|holds| holds)
+                                }
                             })
-                            .collect()
-                    }
+                            .collect(),
+                    },
                     other => panic!("the oracle does not know {other:?}"),
                 }
             }

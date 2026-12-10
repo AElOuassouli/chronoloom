@@ -219,8 +219,10 @@
   - The open span of a timeline is written from its start with the end `null`;
     a closed span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
-  `serde_json`): `schemars::JsonSchema` for `DType`, `Unit` and the types of
-  an expression (see `Expression` below).
+  `serde_json`, the latter with `float_roundtrip` on): `schemars::JsonSchema`
+  for `DType`, `Unit` and the types of an expression (see `Expression`
+  below), such as `schemars::schema_for!(Expression)`, the schema of a saved
+  expression.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
@@ -307,6 +309,11 @@
   over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
   also re-exported from `expression`.
+- `Sequence::with_observation_time(observation_time)`, which sets the
+  observation time of the sequence inside as that sequence's own
+  `with_observation_time` does: the result of an `evaluate`, observed
+  everywhere, narrows to a window of the caller's without a match on its
+  variant.
 
 ## Changed
 
@@ -338,7 +345,8 @@
   `StreamSystem::record_batch`.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` carries one of those four basic types, and `&str` values become `String`. A
+  trait is sealed, so a point sequence in a `StreamSystem` carries one of
+  those four basic types, and `&str` values become `String`. A
   `TimePointSequence` on its own still takes any value type.
 - Reading points back as a type that is not a `PointValue`:
   `StreamSystem::points`, `Sequence::as_time_point` and

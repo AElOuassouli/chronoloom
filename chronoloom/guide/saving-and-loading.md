@@ -43,7 +43,44 @@ A description is written with its `label`, its `type`, its `unit` when it has
 one (`"unit": "milliseconds"`) and its `observation_time` when it has one, as
 the pair `[start, end]`. A system's description is written as its mode
 (`"mode": "batch"` or `"live"`), its observation time and its streams, each
-without its observation time, which is the system's.
+without its observation time, which is the system's. The full shapes are in
+the `configuration` module documentation.
+
+## Loading validates
+
+A description that loads can be built: an observation time that ends before
+it starts is refused, and so are an unknown unit or mode. In a system, a
+label that appears twice is refused, and so is a stream that gives an
+observation time other than the system's; a stream that gives none reads with
+the system's. A refusal says what was wrong and names the stream's label.
+`StreamSystem::from_description` refuses the same two cases in a description
+built in code, with `RecordError::Duplicate` and
+`RecordError::ObservationTimeDiffers`.
+
+## Types
+
+A description is tagged with its `type`: the `DType` of the values of its
+points, as a `DType` is saved, `"bool"`, `"integer"` (for `i64`), `"float"`
+(for `f64`) or `"text"` (for `String`), or `"intervals"` for a timeline. The
+set is closed, so loading a description with another tag is an error naming
+the tag (and, in a system, the stream's label). A tag is read as text only: a
+number (which `serde` would otherwise read as the index of a tag), or any
+other value that is not text, is an error naming the `type` field. A tag or a
+key given as bytes that are valid UTF-8, as some formats write strings, reads
+as the same text.
+
+## A JSON Schema
+
+Behind the `json-schema` feature, `sequence_description_json_schema()` and
+`system_description_json_schema()`, in the `configuration` module, give the
+JSON Schema of each description document.
+
+## Values and events
+
+A `Value` and an `Event` are saved as `serde` derives them. Their float is
+written as `serde` writes an `f64`, which `serde_json` writes as `null` when
+it is not finite: a `Value::Float` of a NaN saved with `serde_json` reads
+`{"float": null}`, and does not load back.
 
 ## The data
 
@@ -99,41 +136,3 @@ not accept (`RecordError::Refused`), data outside the description's
 observation time (`RecordError::NotCovering`) and a description that
 describes no system; a source that fails gives its own error, as
 `ImportError::Source`. Nothing is imported then.
-
-## Loading validates
-
-A description that loads can be built: an observation time that ends before
-it starts is refused, and so are an unknown unit or mode. In a system, a
-label that appears twice is refused, and so is a stream that gives an
-observation time other than the system's; a stream that gives none reads with
-the system's. A refusal says what was wrong and names the stream's label.
-`StreamSystem::from_description` refuses the same two cases in a description
-built in code, with `RecordError::Duplicate` and
-`RecordError::ObservationTimeDiffers`.
-
-## Types
-
-A description is tagged with its `type`: the `DType` of the values of its
-points, as a `DType` is saved, `"bool"`, `"integer"` (for `i64`), `"float"`
-(for `f64`) or `"text"` (for `String`), or `"intervals"` for a timeline. The
-set is closed, so loading a description with another tag is an error naming
-the tag (and, in a system, the stream's label). A tag is read as text only: a
-number (which `serde` would otherwise read as the index of a tag), or any
-other value that is not text, is an error naming the `type` field. A tag or a
-key given as bytes that are valid UTF-8, as some formats write strings, reads
-as the same text.
-
-## A JSON Schema
-
-Behind the `json-schema` feature, `sequence_description_json_schema()` and
-`system_description_json_schema()`, in the `configuration` module, give the
-JSON Schema of each description document.
-
-## Values and events
-
-A `Value` and an `Event` are saved as `serde` derives them. Their float is
-written as `serde` writes an `f64`, which `serde_json` writes as `null` when
-it is not finite: a `Value::Float` of a NaN saved with `serde_json` reads
-`{"float": null}`, and does not load back.
-
-The shapes are in the `configuration` module documentation.

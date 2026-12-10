@@ -20,6 +20,9 @@ beneath it:
 Over those layers, an **expression** is a tree of operators over named leaves,
 such as `transform(a ∧ ¬b, 2, 5)`: a value of its own, written out in a stable
 notation and evaluated over events or over sequences, a stream system's included.
+The description of a sequence or a system, its configuration without its data,
+saves and loads behind the `serde` feature, and the data goes in and out in
+chunks of events through the `io` module.
 
 Intervals are **half-open**: `start` is included and `end` excluded, so
 `[0, 5)` and `[5, 9)` touch and share no instant.
@@ -67,8 +70,8 @@ This crate must never depend on pyo3 — that is what makes it usable from any
 Rust project — and with default features it depends on nothing at all.
 
 Every `rust` block in this file and in the guide is compiled and run by
-`cargo test`; the guide's blocks marked `ignore` need a feature and run as
-doctests of the `configuration` module.
+`cargo test`; the guide's chapter on saving and loading needs the `serde`
+feature, and runs with `cargo test --all-features`.
 
 ## License
 

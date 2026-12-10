@@ -822,8 +822,10 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_label_and_tag() {
         stream("odd", points("complex", json!([]))),
     ]));
 
+    // Of several streams, only the refused one is named.
     assert!(
         message.contains("`odd`")
+            && !message.contains("`good`")
             && message.contains("`complex`")
             && message.contains("`integer`")
             && message.contains("`intervals`"),
@@ -1110,7 +1112,7 @@ fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
     let loaded: TimePointSequence<f64> = load(&document(json!(3))).expect("the document loads");
     assert_eq!(loaded.as_slice(), [TimePointEvent::new(1, 3.0)]);
 
-    for value in ["nan", "inf", "+Infinity", ""] {
+    for value in ["nan", "inf", "Inf", "+Infinity", ""] {
         let message = refusal::<TimePointSequence<f64>>(&document(json!(value)));
         assert!(
             message.contains(&format!("unknown float `{value}`")),
@@ -1146,7 +1148,7 @@ fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
 
 #[test]
 fn a_float_written_as_unknown_text_or_null_is_refused() {
-    for value in ["nan", "inf", "+Infinity", ""] {
+    for value in ["nan", "inf", "Inf", "+Infinity", ""] {
         let message = refusal::<StreamSystem>(&system_of(vec![stream(
             "temperature",
             points("float", json!([{"timestamp": 1, "value": value}])),
@@ -1254,6 +1256,17 @@ fn a_stream_or_pattern_without_a_text_tag_is_refused() {
     // tag that is not text, naming the field.
     for tag in not_text_tags() {
         let message = refusal::<StreamSystem>(&untagged(Some(tag.clone())));
+        assert!(
+            message.contains("`p`") && message.contains("`type`") && message.contains("text"),
+            "{tag}: {message}"
+        );
+        // The stream is named wherever its label comes in it.
+        let text = format!(
+            r#"{{"format": 3, "mode": "batch", "streams": [{{"type": {tag}, "events": [], "label": "p"}}]}}"#
+        );
+        let message = serde_json::from_str::<StreamSystem>(&text)
+            .unwrap_err()
+            .to_string();
         assert!(
             message.contains("`p`") && message.contains("`type`") && message.contains("text"),
             "{tag}: {message}"
@@ -1545,15 +1558,18 @@ fn a_processors_field_of_a_system_document_is_ignored() {
 
 #[test]
 fn a_stream_of_record_values_is_refused_by_label() {
-    let message = refusal::<StreamSystem>(&system_of(vec![stream(
-        "records",
-        points("value", json!([{"timestamp": 1, "value": {"n": 1}}])),
-    )]));
+    let records = points("value", json!([{"timestamp": 1, "value": {"n": 1}}]));
+    let mut with_path = records.clone();
+    with_path["path"] = json!("n");
 
-    assert!(
-        message.contains("`records`") && message.contains("unknown variant `value`"),
-        "{message}"
-    );
+    // Record values were removed, with or without a path into them.
+    for sequence in [records, with_path] {
+        let message = refusal::<StreamSystem>(&system_of(vec![stream("records", sequence)]));
+        assert!(
+            message.contains("`records`") && message.contains("unknown variant `value`"),
+            "{message}"
+        );
+    }
 }
 
 #[test]

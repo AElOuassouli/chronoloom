@@ -68,7 +68,7 @@ Rust project — and with default features it depends on nothing at all.
 
 Every `rust` block in this file and in the guide is compiled and run by
 `cargo test`; the guide's blocks marked `ignore` need a feature and run as
-doctests of the `serialisation` module.
+doctests of the `configuration` module.
 
 ## License
 

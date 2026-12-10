@@ -23,7 +23,7 @@ serde_json = { version = "1.0.154", optional = true, features = ["float_roundtri
 # `json-schema` keeps `dep:serde_json` though the crate's code does not use it:
 # `schemars` depends on `serde_json` already, so it adds no crate, and it turns
 # on `float_roundtrip`, so a caller of `json-schema` reading documents with
-# `serde_json` loads every float bit for bit (see the `serialisation` module).
+# `serde_json` loads every float bit for bit (see the `configuration` module).
 [features]
 serde = ["dep:serde"]
 json-schema = ["serde", "dep:schemars", "dep:serde_json"]

@@ -13,7 +13,7 @@
 ///
 /// Saved, a unit is its variant name in lower case: `"seconds"` or
 /// `"milliseconds"`, under the `unit` key of a sequence, which is left out
-/// when the sequence has none (see the `serialisation` module, behind the
+/// when the sequence has none (see the `configuration` module, behind the
 /// `serde` feature).
 ///
 /// ```

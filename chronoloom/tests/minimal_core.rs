@@ -1,5 +1,5 @@
 //! The minimal core as a whole: a system of streams in either mode, and
-//! format 2 documents.
+//! their saved documents.
 #![cfg(feature = "serde")]
 
 #[path = "common/random.rs"]
@@ -32,7 +32,7 @@ fn inputs_in(mode: DatasetMode) -> StreamSystem {
 // ----------------------------------------------------------------- modes
 
 #[test]
-fn both_modes_save_the_same_format_3_document_but_for_the_mode_and_load_it_back() {
+fn both_modes_save_the_same_document_but_for_the_mode_and_load_it_back() {
     for_each_seed(property_cases(), |random, _| {
         let stream = stream(random);
         let (mut live, mut batch) = (inputs_in(DatasetMode::Live), inputs_in(DatasetMode::Batch));
@@ -46,7 +46,7 @@ fn both_modes_save_the_same_format_3_document_but_for_the_mode_and_load_it_back(
 
         let saved_live = serde_json::to_value(&live).unwrap();
         let mut saved_batch = serde_json::to_value(&batch).unwrap();
-        assert_eq!(saved_live["format"], 3);
+        assert!(saved_live.get("format").is_none(), "{saved_live}");
         assert_eq!(saved_live["mode"], "live");
         assert_eq!(saved_batch["mode"], "batch");
         saved_batch["mode"] = json!("live");
@@ -61,7 +61,7 @@ fn both_modes_save_the_same_format_3_document_but_for_the_mode_and_load_it_back(
 }
 
 #[test]
-fn a_format_1_document_is_refused_in_both_modes() {
+fn a_system_document_loads_back_in_both_modes() {
     for mode in MODES {
         let mut system = StreamSystem::batch();
         system.set_mode(mode);
@@ -71,15 +71,5 @@ fn a_format_1_document_is_refused_in_both_modes() {
         let loaded = round_trip(&system);
         assert_eq!(loaded, system);
         assert_eq!(bounds(loaded.intervals("door").unwrap()), [(0, 5)]);
-
-        let mut old = serde_json::to_value(&system).unwrap();
-        old["format"] = json!(1);
-        let message = serde_json::from_value::<StreamSystem>(old)
-            .expect_err("a format 1 document is refused")
-            .to_string();
-        assert!(
-            message.contains("unsupported format version 1"),
-            "{mode:?}: {message}"
-        );
     }
 }

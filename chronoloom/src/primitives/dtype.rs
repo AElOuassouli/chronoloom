@@ -17,7 +17,7 @@ use core::fmt;
 ///
 /// Saved, a dtype is its variant name in snake case: `"bool"`, `"integer"`,
 /// `"float"` or `"text"`, which is also how it prints. The same names tag the
-/// point streams of a saved system (see the `serialisation` module, behind the
+/// point streams of a saved system (see the `configuration` module, behind the
 /// `serde` feature).
 ///
 /// ```
@@ -45,8 +45,8 @@ use core::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-// The tags of saved point streams and patterns are the variant names under
-// this same rule (`serialisation`): change it there too, never on its own.
+// The tags of saved point streams are the variant names under
+// this same rule (`configuration`): change it there too, never on its own.
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum DType {

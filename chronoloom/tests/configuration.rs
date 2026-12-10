@@ -17,7 +17,6 @@ mod validator;
 
 use serde_json::{json, Value as Json};
 
-use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
     DType, Event, IntervalError, ObservationTime, TimeIntervalEvent, TimeIntervalSequence,
@@ -106,13 +105,11 @@ fn a_timeline_document_has_a_stable_shape() {
     assert_eq!(
         serde_json::to_value(&up).unwrap(),
         json!({
-            "format": 3,
             "label": "up",
             "observation_time": [0, 40],
             "spans": [[0, 10], [20, 30]]
         })
     );
-    assert_eq!(FORMAT_VERSION, 3);
 }
 
 #[test]
@@ -133,7 +130,6 @@ fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
     assert_eq!(
         serde_json::to_value(&up).unwrap(),
         json!({
-            "format": 3,
             "label": "up",
             "unit": "seconds",
             "observation_time": [0, 40],
@@ -145,12 +141,10 @@ fn a_unit_is_saved_in_lower_case_and_left_out_when_there_is_none() {
 
 #[test]
 fn a_sequence_document_without_a_unit_loads_with_none() {
-    let up: TimeIntervalSequence =
-        load(&json!({"format": 3, "label": "up", "spans": [[0, 10]]})).unwrap();
-    let points: TimePointSequence<i64> =
-        load(&json!({"format": 3, "label": "p", "events": []})).unwrap();
+    let up: TimeIntervalSequence = load(&json!({"label": "up", "spans": [[0, 10]]})).unwrap();
+    let points: TimePointSequence<i64> = load(&json!({"label": "p", "events": []})).unwrap();
     let null: TimePointSequence<i64> =
-        load(&json!({"format": 3, "label": "p", "unit": null, "events": []})).unwrap();
+        load(&json!({"label": "p", "unit": null, "events": []})).unwrap();
 
     assert_eq!(up.unit(), None);
     assert_eq!(points.unit(), None);
@@ -160,9 +154,8 @@ fn a_sequence_document_without_a_unit_loads_with_none() {
 #[test]
 fn an_unknown_unit_is_refused() {
     for unit in [json!("minutes"), json!("Seconds"), json!(1)] {
-        let message = refusal::<TimeIntervalSequence>(
-            &json!({"format": 3, "label": "up", "unit": unit, "spans": []}),
-        );
+        let message =
+            refusal::<TimeIntervalSequence>(&json!({"label": "up", "unit": unit, "spans": []}));
         assert!(!message.is_empty(), "{unit}");
     }
 }
@@ -208,27 +201,6 @@ fn the_schema_of_a_unit_accepts_both_units_and_nothing_else() {
         assert!(
             !validator::validate(&schema, &document).is_empty(),
             "{document}"
-        );
-    }
-}
-
-#[test]
-fn a_format_2_sequence_document_is_refused() {
-    let interval = json!({
-        "format": 2,
-        "attribute": {"name": "up"},
-        "transformation": [0, 0],
-        "spans": [[0, 10]]
-    });
-    let point = json!({"format": 2, "attribute": {"name": "p"}, "events": []});
-
-    for message in [
-        refusal::<TimeIntervalSequence>(&interval),
-        refusal::<TimePointSequence<i64>>(&point),
-    ] {
-        assert!(
-            message.contains("unsupported format version 2"),
-            "{message}"
         );
     }
 }
@@ -294,7 +266,7 @@ fn an_open_span_over_a_narrower_observation_time_is_written_from_its_start_and_r
 fn a_timeline_document_refuses_an_open_span_starting_outside_its_observation_time() {
     for observation_time in [json!([0, 10]), json!([0, 8]), json!([12, 30])] {
         let refused = refusal::<TimeIntervalSequence>(&json!({
-            "format": 3, "label": "up", "observation_time": observation_time,
+            "label": "up", "observation_time": observation_time,
             "spans": [[10, null]]
         }));
         assert!(refused.contains("open span starting at 10"), "{refused}");
@@ -442,7 +414,7 @@ fn an_open_timeline_cut_anywhere_round_trips_and_ends_alike() {
 #[test]
 fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     let open: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "spans": [[0, 5], [8, null]]
+        "label": "up", "spans": [[0, 5], [8, null]]
     }))
     .unwrap();
     assert_eq!(open.open_start(), Some(8));
@@ -456,14 +428,14 @@ fn a_null_end_loads_as_open_and_the_end_of_time_as_closed() {
     );
 
     let closed: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "spans": [[0, 5], [8, i64::MAX]]
+        "label": "up", "spans": [[0, 5], [8, i64::MAX]]
     }))
     .unwrap();
     assert!(!closed.is_open());
     assert_eq!(bounds(&closed), [(0, 5), (8, i64::MAX)]);
 
     let message = refusal::<TimeIntervalSequence>(&json!({
-        "format": 3, "label": "up", "spans": [[i64::MAX, null]]
+        "label": "up", "spans": [[i64::MAX, null]]
     }));
     assert!(message.contains("end of time"), "{message}");
 }
@@ -476,7 +448,7 @@ fn spans_after_an_open_span_load_merged_into_it() {
         json!([[0, null], [10, 20]]),
     ] {
         let timeline: TimeIntervalSequence = load(&json!({
-            "format": 3, "label": "up", "spans": spans,
+            "label": "up", "spans": spans,
             "observation_time": [-100, 100]
         }))
         .unwrap();
@@ -488,7 +460,7 @@ fn spans_after_an_open_span_load_merged_into_it() {
 #[test]
 fn an_open_span_loads_known_to_the_end_of_the_observation_time() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "spans": [[10, null], [35, 40]],
+        "label": "up", "spans": [[10, null], [35, 40]],
         "observation_time": [0, 60]
     }))
     .unwrap();
@@ -567,10 +539,10 @@ fn a_sequence_round_trips_with_and_without_an_observation_time() {
 fn a_sequence_refuses_an_empty_observation_time() {
     for observation_time in [json!([10, 10]), json!([10, 0])] {
         refusal::<TimeIntervalSequence>(&json!({
-            "format": 3, "label": "up", "observation_time": observation_time, "spans": []
+            "label": "up", "observation_time": observation_time, "spans": []
         }));
         refusal::<TimePointSequence<i64>>(&json!({
-            "format": 3, "label": "p", "observation_time": observation_time, "events": []
+            "label": "p", "observation_time": observation_time, "events": []
         }));
     }
 }
@@ -579,14 +551,14 @@ fn a_sequence_refuses_an_empty_observation_time() {
 fn a_timeline_document_with_a_null_observation_time_grows_it_from_its_spans() {
     // As in a point document, `null` reads as a missing key.
     let closed: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "observation_time": null, "spans": [[0, 5]]
+        "label": "up", "observation_time": null, "spans": [[0, 5]]
     }))
     .unwrap();
     assert_eq!(closed.observation_time(), ObservationTime::new(0, 5).ok());
     assert!(!closed.is_open());
 
     let open: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "observation_time": null, "spans": [[0, 5], [10, null]]
+        "label": "up", "observation_time": null, "spans": [[0, 5], [10, null]]
     }))
     .unwrap();
     assert_eq!(open.observation_time(), ObservationTime::new(0, 11).ok());
@@ -596,7 +568,7 @@ fn a_timeline_document_with_a_null_observation_time_grows_it_from_its_spans() {
 #[test]
 fn a_timeline_document_with_a_null_observation_time_and_no_spans_is_unobserved() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 3, "label": "up", "observation_time": null, "spans": []
+        "label": "up", "observation_time": null, "spans": []
     }))
     .unwrap();
     assert_eq!(timeline.observation_time(), None);
@@ -608,7 +580,7 @@ fn a_timeline_document_with_a_null_observation_time_and_no_spans_is_unobserved()
 fn a_point_document_with_a_null_observation_time_grows_it_from_its_events() {
     // In a point document, `null` reads as a missing key.
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 3, "label": "readings", "observation_time": null,
+        "label": "readings", "observation_time": null,
         "events": [{"timestamp": 7, "value": 1}, {"timestamp": 2, "value": 2}]
     }))
     .unwrap();
@@ -668,7 +640,6 @@ fn an_interval_event_writes_its_end_as_a_number() {
 #[test]
 fn spans_that_are_not_normalized_are_normalized() {
     let timeline: TimeIntervalSequence = load(&json!({
-        "format": 3,
         "label": "up",
         "observation_time": [0, 40],
         "spans": [[20, 30], [0, 5], [5, 9], [7, 12]]
@@ -685,7 +656,6 @@ fn spans_that_are_not_normalized_are_normalized() {
 #[test]
 fn a_point_at_the_last_instant_loads_without_an_observation_time_and_adds_nothing() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 3,
         "label": "readings",
         "events": [{"timestamp": i64::MAX, "value": 1}]
     }))
@@ -699,7 +669,6 @@ fn a_point_at_the_last_instant_loads_without_an_observation_time_and_adds_nothin
 #[test]
 fn events_are_sorted_keeping_the_order_of_ties() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 3,
         "label": "readings",
         "events": [
             {"timestamp": 9, "value": 0},
@@ -726,7 +695,6 @@ fn events_are_sorted_keeping_the_order_of_ties() {
 #[test]
 fn a_point_at_the_end_of_time_is_kept_outside_every_observation_time() {
     let points: TimePointSequence<i64> = load(&json!({
-        "format": 3,
         "label": "readings",
         "observation_time": [0, 10],
         "events": [{"timestamp": i64::MAX, "value": 1}]
@@ -739,10 +707,10 @@ fn a_point_at_the_end_of_time_is_kept_outside_every_observation_time() {
 #[test]
 fn sequences_refuse_data_outside_their_observation_time() {
     let timeline = refusal::<TimeIntervalSequence>(&json!({
-        "format": 3, "label": "up", "observation_time": [0, 10], "spans": [[5, 12]]
+        "label": "up", "observation_time": [0, 10], "spans": [[5, 12]]
     }));
     let points = refusal::<TimePointSequence<i64>>(&json!({
-        "format": 3, "label": "p", "observation_time": [0, 10],
+        "label": "p", "observation_time": [0, 10],
         "events": [{"timestamp": 10, "value": 1}]
     }));
 
@@ -757,7 +725,7 @@ fn sequences_refuse_data_outside_their_observation_time() {
 fn a_span_that_ends_before_it_starts_is_refused() {
     for pair in [json!([5, 5]), json!([9, 2])] {
         let message = refusal::<TimeIntervalSequence>(&json!({
-            "format": 3, "label": "up", "spans": [pair]
+            "label": "up", "spans": [pair]
         }));
         assert!(message.contains("strictly after"), "{message}");
     }
@@ -768,33 +736,6 @@ fn a_span_that_ends_before_it_starts_is_refused() {
     let valid: TimeIntervalEvent<String> =
         load(&json!({"start": 1, "end": 3, "value": "x"})).unwrap();
     assert_eq!(round_trip(&valid), valid);
-}
-
-#[test]
-fn every_document_refuses_another_format_version() {
-    let documents = [
-        (json!({"format": 4, "label": "up", "spans": []}), "interval"),
-        (json!({"format": 0, "label": "p", "events": []}), "point"),
-        (
-            json!({"format": 7, "mode": "batch", "streams": []}),
-            "system",
-        ),
-    ];
-
-    for (document, kind) in documents {
-        let message = match kind {
-            "interval" => refusal::<TimeIntervalSequence>(&document),
-            "point" => refusal::<TimePointSequence<i64>>(&document),
-            _ => refusal::<StreamSystem>(&document),
-        };
-        assert!(
-            message.contains("unsupported format version"),
-            "{kind}: {message}"
-        );
-    }
-
-    let missing = refusal::<StreamSystem>(&json!({"mode": "batch", "streams": []}));
-    assert!(missing.contains("format"), "{missing}");
 }
 
 /// `sequence` as a stream of a system document, labelled `label`.
@@ -810,7 +751,7 @@ fn points(dtype: &str, events: Json) -> Json {
 /// A system observed over `[0, 100)`, as every stream in it is: a stream that
 /// does not say takes that observation time.
 fn system_of(streams: Vec<Json>) -> Json {
-    json!({"format": 3, "mode": "batch", "observation_time": [0, 100], "streams": streams})
+    json!({"mode": "batch", "observation_time": [0, 100], "streams": streams})
 }
 
 #[test]
@@ -835,7 +776,7 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_label_and_tag() {
         r#"{"label": "odd", "type": "complex", "events": []}"#,
         r#"{"type": "complex", "events": [], "label": "odd"}"#,
     ] {
-        let text = format!(r#"{{"format": 3, "mode": "batch", "streams": [{stream}]}}"#);
+        let text = format!(r#"{{"mode": "batch", "streams": [{stream}]}}"#);
         let message = serde_json::from_str::<StreamSystem>(&text)
             .unwrap_err()
             .to_string();
@@ -846,7 +787,7 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_label_and_tag() {
     }
 
     // A refused body, not only a refused tag, is named by label too.
-    let text = r#"{"format": 3, "mode": "batch", "streams": [{"type": "integer",
+    let text = r#"{"mode": "batch", "streams": [{"type": "integer",
         "events": [{"timestamp": 1, "value": "no"}], "label": "odd"}]}"#;
     let message = serde_json::from_str::<StreamSystem>(text)
         .unwrap_err()
@@ -1051,7 +992,7 @@ fn a_standalone_float_sequence_writes_floats_that_are_not_finite_as_a_system_doe
     let text = serde_json::to_string(&points).expect("the sequence serialises");
     assert_eq!(
         text,
-        r#"{"format":3,"label":"temperature","observation_time":[0,10],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
+        r#"{"label":"temperature","observation_time":[0,10],"events":[{"timestamp":1,"value":"NaN"},{"timestamp":2,"value":"Infinity"},{"timestamp":3,"value":"-Infinity"},{"timestamp":4,"value":-0.0},{"timestamp":5,"value":1.5},{"timestamp":6,"value":"NaN"},{"timestamp":7,"value":"NaN"}]}"#
     );
 
     let loaded: TimePointSequence<f64> = serde_json::from_str(&text).expect("the document loads");
@@ -1100,7 +1041,6 @@ fn random_finite_floats_of_a_standalone_sequence_save_and_load_bit_for_bit() {
 fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
     let document = |value: Json| {
         json!({
-            "format": 3,
             "label": "reading",
             "events": [{"timestamp": 1, "value": value}]
         })
@@ -1199,7 +1139,7 @@ fn a_stream_without_a_text_tag_is_refused() {
         );
         // The stream is named wherever its label comes in it.
         let text = format!(
-            r#"{{"format": 3, "mode": "batch", "streams": [{{"type": {tag}, "events": [], "label": "p"}}]}}"#
+            r#"{{"mode": "batch", "streams": [{{"type": {tag}, "events": [], "label": "p"}}]}}"#
         );
         let message = serde_json::from_str::<StreamSystem>(&text)
             .unwrap_err()
@@ -1372,7 +1312,7 @@ fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
 
 #[test]
 fn a_text_tag_next_to_other_fields_in_any_order_loads() {
-    let text = r#"{"format": 3, "mode": "batch", "observation_time": [1, 2], "streams": [
+    let text = r#"{"mode": "batch", "observation_time": [1, 2], "streams": [
         {"events": [{"timestamp": 1, "value": 4}], "label": "p", "type": "integer",
          "observation_time": [1, 2]}]}"#;
     let system = serde_json::from_str::<StreamSystem>(text).unwrap();
@@ -1426,6 +1366,32 @@ fn a_processors_field_of_a_system_document_is_ignored() {
         .unwrap()
         .get("processors")
         .is_none());
+}
+
+#[test]
+fn a_format_field_of_an_older_document_is_ignored() {
+    fn with_format(document: &Json) -> Json {
+        let mut older = document.clone();
+        older["format"] = json!(3);
+        older
+    }
+
+    let timeline = json!({"label": "up", "observation_time": [0, 40], "spans": [[0, 10]]});
+    let point_sequence = json!({"label": "p", "events": [{"timestamp": 1, "value": 2}]});
+    let system = system_of(vec![stream("p", points("integer", json!([])))]);
+
+    assert_eq!(
+        load::<TimeIntervalSequence>(&with_format(&timeline)).unwrap(),
+        load::<TimeIntervalSequence>(&timeline).unwrap()
+    );
+    assert_eq!(
+        load::<TimePointSequence<i64>>(&with_format(&point_sequence)).unwrap(),
+        load::<TimePointSequence<i64>>(&point_sequence).unwrap()
+    );
+    assert_eq!(
+        load::<StreamSystem>(&with_format(&system)).unwrap(),
+        load::<StreamSystem>(&system).unwrap()
+    );
 }
 
 #[test]
@@ -1491,7 +1457,7 @@ fn a_system_round_trips_with_its_mode() {
 
 #[test]
 fn a_stream_named_under_key_is_refused() {
-    let system = json!({"format": 3, "mode": "batch",
+    let system = json!({"mode": "batch",
         "streams": [{"key": "p", "type": "integer", "events": []}]});
     let message = refusal::<StreamSystem>(&system);
     assert!(message.contains("missing field `label`"), "{message}");
@@ -1499,11 +1465,11 @@ fn a_stream_named_under_key_is_refused() {
 
 #[test]
 fn a_system_document_of_an_unknown_mode_or_none_is_refused() {
-    let unknown = json!({"format": 3, "mode": "streaming", "streams": []});
+    let unknown = json!({"mode": "streaming", "streams": []});
     let message = refusal::<StreamSystem>(&unknown);
     assert!(message.contains("streaming"), "{message}");
 
-    let without = json!({"format": 3, "streams": []});
+    let without = json!({"streams": []});
     assert!(refusal::<StreamSystem>(&without).contains("mode"));
 }
 
@@ -1604,7 +1570,6 @@ fn a_system_document_is_its_mode_observation_time_and_streams_and_round_trips() 
         .unwrap();
 
     let document = json!({
-        "format": 3,
         "mode": "batch",
         "observation_time": [0, 5],
         "streams": [
@@ -1678,7 +1643,7 @@ fn a_system_round_trips_with_and_without_an_observation_time() {
 fn a_stream_observed_otherwise_than_its_system_is_refused_naming_both() {
     let up = |observed: Json| json!({"type": "intervals", "label": "up", "observation_time": observed, "spans": [[0, 5]]});
     let document = |system: Option<Json>, stream: Json| {
-        let mut document = json!({"format": 3, "mode": "batch", "streams": [stream]});
+        let mut document = json!({"mode": "batch", "streams": [stream]});
         if let Some(system) = system {
             document["observation_time"] = system;
         }
@@ -1711,7 +1676,7 @@ fn a_stream_without_an_observation_time_takes_the_systems() {
     let mut up = json!({"type": "intervals", "label": "up", "spans": [[2, 5]]});
     let count =
         json!({"type": "integer", "label": "count", "events": [{"timestamp": 3, "value": 7}]});
-    let document = |system: Json, streams: Vec<Json>| json!({"format": 3, "mode": "batch", "observation_time": system, "streams": streams});
+    let document = |system: Json, streams: Vec<Json>| json!({"mode": "batch", "observation_time": system, "streams": streams});
 
     // Wider than the data, which would grow `[2, 5)` and `[3, 4)`.
     let loaded =
@@ -1744,10 +1709,10 @@ fn a_stream_without_an_observation_time_takes_the_systems() {
     // A system observed over no instant gives a stream none: one with data is
     // refused, an empty one loads.
     up.as_object_mut().unwrap().remove("observation_time");
-    let unobserved = json!({"format": 3, "mode": "batch", "streams": [up]});
+    let unobserved = json!({"mode": "batch", "streams": [up]});
     let message = refusal::<StreamSystem>(&unobserved);
     assert!(message.contains("`up`"), "{message}");
-    let empty = json!({"format": 3, "mode": "batch", "streams": [
+    let empty = json!({"mode": "batch", "streams": [
         {"type": "intervals", "label": "up", "spans": []}
     ]});
     let loaded = load::<StreamSystem>(&empty).unwrap();
@@ -1767,11 +1732,11 @@ fn first_block(lines: impl Iterator<Item = String>, heading: &str, fence: &str) 
 }
 
 #[test]
-fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
+fn the_guide_example_is_the_doctest_of_the_configuration_module() {
     let guide = include_str!("../guide/saving-and-loading.md")
         .lines()
         .map(str::to_owned);
-    let module = include_str!("../src/serialisation/mod.rs")
+    let module = include_str!("../src/configuration/mod.rs")
         .lines()
         .map(|line| line.strip_prefix("//!").unwrap_or(line))
         .map(|line| line.strip_prefix(' ').unwrap_or(line).to_owned());
@@ -1779,7 +1744,7 @@ fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
     let documented = first_block(guide, "# Saving and loading", "```rust,ignore");
     let tested = first_block(
         module,
-        "Saving and loading: the `serde` form of sequences and systems,",
+        "Configuration: what the crate reads and writes, the `serde` form of",
         "```",
     );
 

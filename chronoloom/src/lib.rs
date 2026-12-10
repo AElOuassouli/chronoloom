@@ -128,9 +128,9 @@
 //! # Saving and loading
 //!
 //! With the `serde` feature, sequences and systems are saved and
-//! loaded with any self-describing format, as documents that start with a format version and
-//! are validated when read, so a document that loads is always a valid value.
-//! The `serialisation` module (present with the feature) documents the format.
+//! loaded with any self-describing format, as documents that are validated
+//! when read, so a document that loads is always a valid value. The
+//! `configuration` module (present with the feature) documents the format.
 //!
 //! # Intervals are half-open
 //!
@@ -230,7 +230,7 @@ struct GuideExpressions;
 
 /// Compiles the guide's chapter on saving and loading. Its examples need the
 /// `serde` feature, so they are ignored here and run as doctests of the
-/// `serialisation` module.
+/// `configuration` module.
 #[cfg(doctest)]
 #[doc = include_str!("../guide/saving-and-loading.md")]
 struct GuideSavingAndLoading;
@@ -240,11 +240,11 @@ struct GuideSavingAndLoading;
 #[doc = include_str!("../guide/not-here-yet.md")]
 struct GuideNotHereYet;
 
+#[cfg(feature = "serde")]
+pub mod configuration;
 pub mod expression;
 pub mod primitives;
 pub mod sequences;
-#[cfg(feature = "serde")]
-pub mod serialisation;
 pub mod stream_system;
 
 pub use primitives::{

@@ -10,7 +10,6 @@ use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence,
 use super::point_values::{
     DocumentForm, DocumentValue, DocumentValueRef, StandaloneValue, StandaloneValueRef,
 };
-use super::{Document, Format};
 
 /// The body of a point sequence, with the document's own fields.
 #[derive(Deserialize)]
@@ -307,11 +306,7 @@ impl<T: Serialize + 'static> Serialize for TimePointSequence<T> {
     /// Writes an `f64` value as a system writes one: a NaN or an infinity as
     /// the text `"NaN"`, `"Infinity"` or `"-Infinity"`.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Document {
-            format: Format,
-            body: PointsBodyRef::standalone(self),
-        }
-        .serialize(serializer)
+        PointsBodyRef::standalone(self).serialize(serializer)
     }
 }
 
@@ -319,12 +314,8 @@ impl<'de, T: Deserialize<'de> + 'static> Deserialize<'de> for TimePointSequence<
     /// Sorts the events, keeping the order of those at one instant, and refuses
     /// one outside the observation time. An `f64` value is read as a system reads one.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Document {
-            format: Format,
-            body,
-        } = Document::<PointsBody<StandaloneValue<T>>>::deserialize(deserializer)?;
-
-        body.into_standalone_values()
+        PointsBody::<StandaloneValue<T>>::deserialize(deserializer)?
+            .into_standalone_values()
             .build()
             .map_err(de::Error::custom)
     }
@@ -332,11 +323,7 @@ impl<'de, T: Deserialize<'de> + 'static> Deserialize<'de> for TimePointSequence<
 
 impl Serialize for TimeIntervalSequence {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Document {
-            format: Format,
-            body: IntervalsBodyRef::new(self),
-        }
-        .serialize(serializer)
+        IntervalsBodyRef::new(self).serialize(serializer)
     }
 }
 
@@ -344,11 +331,8 @@ impl<'de> Deserialize<'de> for TimeIntervalSequence {
     /// Normalizes the spans, and refuses one outside the observation time, the
     /// start of the open span included.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Document {
-            format: Format,
-            body,
-        } = Document::<IntervalsBody>::deserialize(deserializer)?;
-
-        body.build().map_err(de::Error::custom)
+        IntervalsBody::deserialize(deserializer)?
+            .build()
+            .map_err(de::Error::custom)
     }
 }

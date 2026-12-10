@@ -16,8 +16,12 @@ use super::point_values::DocumentValue;
 use super::sequences::{
     DocumentEvents, IntervalsBody, IntervalsBodyRef, PointsBody, PointsBodyRef,
 };
-use super::type_tag::Key;
-use super::{stream_error, Document, Format, TextTagged};
+use super::type_tag::{Key, TextTagged};
+
+/// A message for an error that names a stream of a system.
+fn stream_error(id: impl fmt::Display, problem: impl fmt::Display) -> String {
+    format!("stream `{id}`: {problem}")
+}
 
 /// Declare `SequenceRef`, a sequence tagged with the dtype of its points, one
 /// variant per listed dtype, or `intervals` for a timeline.
@@ -76,13 +80,10 @@ impl Serialize for StreamSystem {
             .map(|label| SequenceRef::of(self.get(label).expect("every label is held")))
             .collect();
 
-        Document {
-            format: Format,
-            body: SystemBodyRef {
-                mode: self.mode(),
-                observation_time: self.observation_time(),
-                streams,
-            },
+        SystemBodyRef {
+            mode: self.mode(),
+            observation_time: self.observation_time(),
+            streams,
         }
         .serialize(serializer)
     }
@@ -296,10 +297,7 @@ impl<'de> Deserialize<'de> for StreamSystem {
     /// or whose observation time differs from the system's, naming its label,
     /// and a label that appears twice.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Document {
-            format: Format,
-            body,
-        } = Document::<SystemBody>::deserialize(deserializer)?;
+        let body = SystemBody::deserialize(deserializer)?;
         let mut system = Self::batch();
 
         for sequence in build_streams(body.streams, body.observation_time)? {

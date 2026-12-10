@@ -415,15 +415,10 @@ fn round_trip(system: &StreamSystem) -> StreamSystem {
         .map(String::as_str)
         .collect();
     if system.observation_time().is_some() {
-        assert_eq!(
-            keys,
-            ["format", "mode", "observation_time", "streams"],
-            "{saved}"
-        );
+        assert_eq!(keys, ["mode", "observation_time", "streams"], "{saved}");
     } else {
-        assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
+        assert_eq!(keys, ["mode", "streams"], "{saved}");
     }
-    assert_eq!(saved["format"], 3);
 
     let text = serde_json::to_string(system).expect("the system serialises");
     serde_json::from_str(&text).expect("the document loads")

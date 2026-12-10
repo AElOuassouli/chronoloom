@@ -4,15 +4,12 @@ Behind the `serde` feature, which is off by default and adds the `serde`
 dependency (`cargo add chronoloom --features serde`), every type that holds data
 implements `Serialize` and `Deserialize`, for any self-describing format. The
 examples use JSON, and need the feature, so the guide does not compile them: the
-same examples run as doctests of the `serialisation` module. A
+same examples run as doctests of the `configuration` module. A
 `TimePointSequence`, a `TimeIntervalSequence` and a `StreamSystem` are
-documents that start with a format version,
-`{ "format": 3, .. }`; what is nested in them carries none, and a reader refuses
-any version it does not know. A sequence is saved with its `label` and, when it
+documents of their own, with no format version. A sequence is saved with its `label` and, when it
 has one, its `unit` (`"unit": "milliseconds"`; the key is left out when there is
 none). A system is saved as its mode (`"mode": "batch"` or `"live"`) and its
-streams, each a sequence document whose label is its key. An `Expression` is saved as its tree, with no format
-version, and reads back to the same expression (see
+streams, each a sequence document whose label is its key. An `Expression` is saved as its tree, and reads back to the same expression (see
 [Expressions](expressions.md)).
 
 ```rust,ignore
@@ -27,10 +24,6 @@ system.insert_stream(TimePointSequence::from_events("count", vec![
 let saved = serde_json::to_string(&system)?;
 let loaded: StreamSystem = serde_json::from_str(&saved)?;
 assert_eq!(loaded, system);
-
-// A reader refuses any format version it does not know.
-let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
-assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -77,5 +70,4 @@ get `serde_json` (the `json-schema` feature does, through the `serde_json` it
 adds). Without it, some values load one unit in the last place off, for
 example `3e-300` and `0.9856906946328695`.
 
-The version history and the shapes are in the `serialisation` module
-documentation.
+The shapes are in the `configuration` module documentation.

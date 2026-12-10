@@ -178,17 +178,16 @@
 - The optional `serde` feature (off by default, its only dependency `serde`,
   so the default build has none): `Serialize` and `Deserialize` for
   sequences, observation times, values, events and systems, with the
-  `chronoloom::serialisation` module documenting the format. A
+  `chronoloom::configuration` module documenting the format. A
   `TimePointSequence`, a `TimeIntervalSequence` and a `StreamSystem` are
-  documents that start with `"format": 3` (`FORMAT_VERSION`),
-  and a reader refuses any other number. A `TimePointSequence<T>` is one for
-  any serialisable `T: 'static`.
+  documents of their own, with no format version. A `TimePointSequence<T>` is
+  one for any serialisable `T: 'static`.
   - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
     `"milliseconds"`, the key left out otherwise), its `observation_time` as
     one `[start, end]` pair (the key left out when it is `None`, and a `null`
     read as a missing key) and its events or spans. A timeline document whose
     open span starts outside its observation time is refused.
-  - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
+  - A system is `{ "mode", "observation_time", "streams" }`, its
     mode `"batch"` or `"live"`, its observation time (left out when `None`),
     with its streams in label order, each a sequence document tagged with its
     type and keyed by its `label`, saved without its observation time, which

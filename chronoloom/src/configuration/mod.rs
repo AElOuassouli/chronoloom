@@ -1,13 +1,18 @@
-//! Saving and loading: the `serde` form of sequences and systems,
-//! behind the `serde` feature.
+//! Configuration: what the crate reads and writes, the `serde` form of
+//! sequences and systems, behind the `serde` feature.
 //!
 //! Every type of the crate that holds data implements `Serialize` and
 //! `Deserialize`, so any self-describing format works; JSON is the one the
-//! tests and the examples use. Three types are documents on their own and
-//! start with a format version, `{ "format": 3, .. }`: [`TimePointSequence`],
-//! [`TimeIntervalSequence`] and [`StreamSystem`] (in either mode). Everything
-//! nested inside them (observation times, events) carries no version of its own, so the version belongs to the
-//! document and a nested value is the same in every document.
+//! tests and the examples use. Three types are documents on their own:
+//! [`TimePointSequence`], [`TimeIntervalSequence`] and [`StreamSystem`] (in
+//! either mode). A document is its body alone, with no format version, and a
+//! nested value (an observation time, an event) is the same in every document.
+//! A `format` field, which older documents carry, is ignored on load, like any
+//! field the reader does not know.
+//!
+//! A plain `derive` of `Serialize`, `Deserialize` or `JsonSchema` stays on its
+//! type; a hand-written implementation of one of them, and the machinery the
+//! implementations share, live in this module.
 //!
 //! ```
 //! use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
@@ -21,10 +26,6 @@
 //! let saved = serde_json::to_string(&system)?;
 //! let loaded: StreamSystem = serde_json::from_str(&saved)?;
 //! assert_eq!(loaded, system);
-//!
-//! // A reader refuses any format version it does not know.
-//! let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
-//! assert!(serde_json::from_str::<StreamSystem>(&future).is_err());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -38,7 +39,7 @@
 //! let text = serde_json::to_string(&up).unwrap();
 //! assert_eq!(
 //!     text,
-//!     r#"{"format":3,"label":"up","observation_time":[0,10],"spans":[[0,10]]}"#
+//!     r#"{"label":"up","observation_time":[0,10],"spans":[[0,10]]}"#
 //! );
 //! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
 //! ```
@@ -132,32 +133,18 @@
 //!   kinds of document; it is never written. A timeline document whose open
 //!   span starts outside its observation time is refused, as a closed span
 //!   outside it is.
-//! - A system is `{ "format": 3, "mode": "batch", .. }`, its mode `"batch"` or
+//! - A system is `{ "mode": "batch", .. }`, its mode `"batch"` or
 //!   `"live"` ([`DatasetMode`](crate::DatasetMode)), its `observation_time`
 //!   (left out when it is `None`, and a document without it loads observed
 //!   over no instant), and its `streams` in label order:
-//!   `{ "format": 3, "mode", "observation_time", "streams" }`. A stream
+//!   `{ "mode", "observation_time", "streams" }`. A stream
 //!   is a sequence tagged with its `type`, its `label` its key in the system;
 //!   a label that appears twice is refused, naming it. A stream is saved
 //!   without its `observation_time`, the system's: a stream that leaves the
 //!   key out loads with the system's, and one that gives it must give the
 //!   system's or is refused, naming it. A document of another `mode`
-//!   is refused. A `processors` field in a system document, which earlier
-//!   formats wrote, is ignored on load.
-//!
-//! # Format versions
-//!
-//! The format number changes only when a document written by one version of the
-//! crate can no longer be read by the next, and a reader refuses any number it
-//! does not know. Fields that are added with a default do not change it.
-//!
-//! | format | change |
-//! |---|---|
-//! | 1 | the first version; a processor is one recipe (`output`, `formula`) and lists its declared `inputs`, left out when there are none; a system is its streams and processors |
-//! | 2 | a system is its `mode`, `"batch"` or `"live"`, and its streams, without processors (a `processors` field is ignored on load); processor ids; point streams and patterns tagged with their [`DType`]; no transforms, entities, records, metadata, edges or live state; open spans written with a null end; floats that are not finite written as `"NaN"`, `"Infinity"` and `"-Infinity"` |
-//! | 3 | a sequence carries its `label`, a plain string, in place of its `attribute` expression and a timeline's `transformation`, and its `unit` when it has one; a system's `streams` are sequence documents keyed by their `label`, without the `stream` id |
-//!
-//! A format 1 or 2 document is refused, as any number this version does not know.
+//!   is refused. A `processors` field, which older
+//!   documents carry, is ignored on load.
 //!
 //! [`ObservationTime`]: crate::ObservationTime
 //! [`DType`]: crate::DType
@@ -171,55 +158,8 @@
 //! [`TimeIntervalSequence::from_spans`]: crate::TimeIntervalSequence::from_spans
 //! [`TimePointSequence`]: crate::TimePointSequence
 
-use core::fmt;
-
-use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
-
 mod observation_time;
 mod point_values;
 mod sequences;
 mod stream_system;
 mod type_tag;
-
-pub(crate) use type_tag::TextTagged;
-
-/// The format number of the documents this version of the crate writes and
-/// reads. See the [module documentation](self) for what each number means.
-pub const FORMAT_VERSION: u32 = 3;
-
-/// The `"format"` field of a document: writes [`FORMAT_VERSION`], and refuses
-/// any other number as soon as it is read.
-pub(crate) struct Format;
-
-impl Serialize for Format {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u32(FORMAT_VERSION)
-    }
-}
-
-impl<'de> Deserialize<'de> for Format {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let found = u32::deserialize(deserializer)?;
-        if found == FORMAT_VERSION {
-            Ok(Self)
-        } else {
-            Err(de::Error::custom(format_args!(
-                "unsupported format version {found}: this version of chronoloom reads version \
-                 {FORMAT_VERSION}"
-            )))
-        }
-    }
-}
-
-/// A body with the format number of a document in front of it.
-#[derive(Serialize, Deserialize)]
-pub(crate) struct Document<B> {
-    pub(crate) format: Format,
-    #[serde(flatten)]
-    pub(crate) body: B,
-}
-
-/// A message for an error that names a stream of a system.
-pub(crate) fn stream_error(id: impl fmt::Display, problem: impl fmt::Display) -> String {
-    format!("stream `{id}`: {problem}")
-}

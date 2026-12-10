@@ -140,14 +140,16 @@ impl de::Visitor<'_> for KeyVisitor {
 struct TextTag(String);
 
 impl<'de> Deserialize<'de> for TextTag {
+    /// Asks for any value, not text, so that a list or a map given as the tag
+    /// is read to its end before it is refused (see [`TextTagVisitor`]).
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_str(TextTagVisitor)
+        deserializer.deserialize_any(TextTagVisitor)
     }
 }
 
 struct TextTagVisitor;
 
-impl de::Visitor<'_> for TextTagVisitor {
+impl<'de> de::Visitor<'de> for TextTagVisitor {
     type Value = TextTag;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -174,5 +176,21 @@ impl de::Visitor<'_> for TextTagVisitor {
             Ok(name) => self.visit_string(name),
             Err(error) => self.visit_bytes(error.as_bytes()),
         }
+    }
+
+    /// Reads the list to its end before refusing it, so that a document read
+    /// as it goes can still be read past it, for the label of the stream.
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut items: A) -> Result<TextTag, A::Error> {
+        while items.next_element::<de::IgnoredAny>()?.is_some() {}
+        Err(de::Error::invalid_type(de::Unexpected::Seq, &self))
+    }
+
+    /// Reads the map to its end before refusing it, as a list.
+    fn visit_map<A: de::MapAccess<'de>>(self, mut entries: A) -> Result<TextTag, A::Error> {
+        while entries
+            .next_entry::<de::IgnoredAny, de::IgnoredAny>()?
+            .is_some()
+        {}
+        Err(de::Error::invalid_type(de::Unexpected::Map, &self))
     }
 }

@@ -1,21 +1,24 @@
-//! Configuration: what the crate reads and writes, the `serde` form of
-//! sequences and systems, behind the `serde` feature.
+//! Configuration: what a sequence or a system is, without its data, in its
+//! `serde` form, behind the `serde` feature.
 //!
-//! Every type of the crate that holds data implements `Serialize` and
-//! `Deserialize`, so any self-describing format works; JSON is the one the
-//! tests and the examples use. Three types are documents on their own:
-//! [`TimePointSequence`], [`TimeIntervalSequence`] and [`StreamSystem`] (in
-//! either mode). A document is its body alone, with no format version, and a
-//! nested value (an observation time, an event) is the same in every document.
-//! A `format` field, which older documents carry, is ignored on load, like any
-//! field the reader does not know.
+//! The configuration of a sequence is its label, the dtype of its points (or
+//! that it is a timeline), its unit and its observation time: a
+//! [`SequenceDescription`]. The configuration of a system is its mode, its
+//! observation time and the descriptions of its streams: a
+//! [`SystemDescription`]. Both are saved and loaded with any self-describing
+//! format; JSON is the one the tests and the examples use. The data, the
+//! events and spans the sequences hold, is not configuration and is not
+//! saved with it: sequences and systems have no `serde` form of their own.
+//!
+//! A document is its body alone, with no format version. A field the reader
+//! does not know, such as the `format` of older documents, is ignored.
 //!
 //! A plain `derive` of `Serialize`, `Deserialize` or `JsonSchema` stays on its
 //! type; a hand-written implementation of one of them, and the machinery the
 //! implementations share, live in this module.
 //!
 //! ```
-//! use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+//! use chronoloom::{StreamSystem, SystemDescription, TimePointEvent, TimePointSequence};
 //!
 //! let mut system = StreamSystem::batch();
 //! system.insert_stream(TimePointSequence::from_events("count", vec![
@@ -23,128 +26,80 @@
 //!     TimePointEvent::new(9, 8_i64),
 //! ]))?;
 //!
-//! let saved = serde_json::to_string(&system)?;
-//! let loaded: StreamSystem = serde_json::from_str(&saved)?;
-//! assert_eq!(loaded, system);
+//! let saved = serde_json::to_string(&system.description())?;
+//! assert_eq!(
+//!     saved,
+//!     r#"{"mode":"batch","observation_time":[3,10],"streams":[{"type":"integer","label":"count"}]}"#
+//! );
+//! let loaded: SystemDescription = serde_json::from_str(&saved)?;
+//! let empty = StreamSystem::from_description(&loaded)?;
+//! assert_eq!(empty.description(), system.description());
+//! assert!(empty.get("count").is_some_and(|stream| stream.is_empty()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! A timeline, as the format writes it:
+//! # Shapes
 //!
-//! ```
-//! use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
+//! - An [`ObservationTime`] is one `[start, end]` pair. Names are lower case
+//!   with underscores, and an enum is a string when it holds nothing, as a
+//!   system's mode `"batch"`, and a one-key object when it does, as an
+//!   expression's shape `{"points": "float"}`.
+//! - A sequence description is its `label`, its `type` (see below), its
+//!   `unit` when it has one, `"seconds"` or `"milliseconds"`, and its
+//!   `observation_time` when it has one. A key left out, or `null`, reads as
+//!   `None`; `null` is never written.
+//! - A system description is its `mode`, `"batch"` or `"live"`
+//!   ([`DatasetMode`](crate::DatasetMode)), its `observation_time` (left out
+//!   when it is `None`), and its `streams`, each a sequence description
+//!   written without its `observation_time`, which is the system's: a stream
+//!   that leaves the key out reads with the system's, and one that gives it
+//!   must give the system's or is refused, naming its label. A label that
+//!   appears twice is refused, naming it.
 //!
-//! let up = TimeIntervalSequence::from_spans("up", vec![TimeIntervalEvent::span(0, 10).unwrap()]);
+//! # The closed set of types
 //!
-//! let text = serde_json::to_string(&up).unwrap();
-//! assert_eq!(
-//!     text,
-//!     r#"{"label":"up","observation_time":[0,10],"spans":[[0,10]]}"#
-//! );
-//! assert_eq!(serde_json::from_str::<TimeIntervalSequence>(&text).unwrap(), up);
-//! ```
+//! A sequence description is tagged with a `"type"`: the [`DType`] of the
+//! values of its points, written as a `DType` is saved, or `"intervals"` for
+//! a timeline. The set is closed:
+//!
+//! | tag | dtype | sequence |
+//! |---|---|---|
+//! | `"bool"` | [`DType::Bool`] | points of `bool` |
+//! | `"integer"` | [`DType::Integer`] | points of `i64` |
+//! | `"float"` | [`DType::Float`] | points of `f64` |
+//! | `"text"` | [`DType::Text`] | points of `String` |
+//! | `"intervals"` | none | a timeline |
+//!
+//! A description with another tag is an error naming the tag and the tags the
+//! format reads; a tag that is not text, a number included, is an error
+//! naming the `type` field. A tag or a key given as bytes that are valid
+//! UTF-8, as some formats write strings, reads as the same text. In a system,
+//! these errors name the stream's label too.
 //!
 //! # Validation on read
 //!
-//! A document that loads always gives values whose invariants hold, however
-//! it was written. Loading goes through the same constructors and checks as
-//! building the value in code:
+//! A document that loads gives a description that can be built: an
+//! observation time with `start >= end` is refused, and so are an unknown
+//! unit, an unknown mode and, in a system, a label given twice or a stream
+//! observed otherwise than the system. A refusal is the error of the format
+//! in use, and its message says what was wrong and, for a stream of a
+//! system, under which label.
 //!
-//! - A span or an observation time with `start >= end` is refused. Spans
-//!   that are unsorted, overlapping or touching are normalized, as
-//!   [`TimeIntervalSequence::from_spans`] does.
-//! - Point events are sorted by timestamp, events at one instant keeping the
-//!   order they were stored in.
-//! - Data lies inside the observation time of its sequence, and a document
-//!   that places a span or an event outside it is refused, bar one documented
-//!   exception: a point stamped `i64::MAX` (see [`ObservationTime`]).
-//! - No label appears twice in a system.
-//! - A system is loaded as it is built in code: its streams are inserted, each
-//!   under its label. Every stream's observation time is the system's, and a
-//!   document in which one differs is refused, naming the stream's label and
-//!   both observation times.
+//! # Other values
 //!
-//! A refusal is the error of the format in use, and its message says what was
-//! wrong and, for a stream of a system, under which label.
-//!
-//! # The closed set of value types
-//!
-//! Point sequences of a system are generic over a value type that the document
-//! cannot name by itself, so it is tagged with a `"type"`: the [`DType`] of the
-//! values, written as a `DType` is saved. The set of dtypes is closed:
-//!
-//! | tag | dtype | Rust type |
-//! |---|---|---|
-//! | `"bool"` | [`DType::Bool`] | `bool` |
-//! | `"integer"` | [`DType::Integer`] | `i64` |
-//! | `"float"` | [`DType::Float`] | `f64` |
-//! | `"text"` | [`DType::Text`] | `String` |
-//!
-//! A float is a JSON number when it is finite, `-0.0` included. JSON has no
-//! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
-//! written as the text `"NaN"`, `"Infinity"` and `"-Infinity"`, as OPC UA
-//! writes them, in the points of a system, and read back as [`f64::NAN`], [`f64::INFINITY`] and
-//! [`f64::NEG_INFINITY`]; a NaN keeps neither its sign nor its payload. Any
-//! other text where a float is read is refused, naming it.
-//!
-//! A finite float is written with the shortest digits that read back as it,
-//! and loads back bit for bit with a correctly rounded parser. The parser is
-//! the caller's: a caller reading documents with `serde_json` needs its
-//! `float_roundtrip` feature. The `serde` feature of this crate does not turn
-//! it on, so that `serde` users of other formats do not get `serde_json` (the
-//! `serde_json` that the `json-schema` feature adds, and this crate's tests,
-//! have it on). Without it, some values load one unit in the last place off,
-//! for example `3e-300` and `0.9856906946328695`.
-//!
-//! These are the [`PointValue`] types, so every point stream of a system has
-//! one of them. A document with another tag
-//! is an error naming the tag, the dtypes the format reads, and the stream; a
-//! tag that is not text, a number included, is an error naming the `type`
-//! field and the stream. A tag or a key given as bytes that are valid UTF-8, as
-//! some formats write strings, reads as the same text. A timeline stream is
-//! tagged `"intervals"`. A sequence that is a document on its own is typed by
-//! the caller, `TimePointSequence<T>` for any serialisable `T` that borrows
-//! nothing (`T: 'static`), and carries no tag.
-//! Its values are written as `serde` writes `T`, but for an `f64`, written and
-//! read as in a system, a NaN or an infinity as text. A float nested in another
-//! `T`, such as an `Option<f64>`, is written as `serde` writes it, which
+//! Every other type of the crate with a `serde` form derives it, but for
+//! [`TimeIntervalEvent`](crate::TimeIntervalEvent), whose `start` and `end`
+//! are checked on read. A float of a [`Value`](crate::Value) or an
+//! [`Event`](crate::Event) is written as `serde` writes an `f64`, which
 //! `serde_json` writes as `null` when it is not finite.
 //!
-//! # Shapes
+//! # JSON Schema
 //!
-//! - An [`ObservationTime`] is one `[start, end]` pair, and the spans of a
-//!   timeline are a list of them. The open last span of a timeline is written
-//!   with the end `null`, from the instant it was (re-)opened, and read back as
-//!   open, as a start reads it: covering the observation time past that
-//!   instant; the closed spans are cut there, and a closed
-//!   span holding that instant is recorded across it, kept when the open span
-//!   ends earlier. Every other end is a number, an end of `i64::MAX` included,
-//!   which is a closed span to the end of time. Names are lower case with
-//!   underscores, and an enum is a string when it holds nothing, as a
-//!   system's mode `"batch"`, and a one-key object when it does, as an
-//!   expression's shape `{"points": "float"}`.
-//! - A sequence is its `label`, its `unit` when it has one, `"seconds"` or
-//!   `"milliseconds"` (the key is left out when it has none, and a document
-//!   without it loads with none), its `observation_time` (left out when the
-//!   sequence was observed over no instant; a document without it loads with
-//!   the observation time its data grows, as built in code, and a stream of a
-//!   system with the system's), and its `events`
-//!   or `spans`. A `null` observation time reads as a missing key, in both
-//!   kinds of document; it is never written. A timeline document whose open
-//!   span starts outside its observation time is refused, as a closed span
-//!   outside it is.
-//! - A system is `{ "mode": "batch", .. }`, its mode `"batch"` or
-//!   `"live"` ([`DatasetMode`](crate::DatasetMode)), its `observation_time`
-//!   (left out when it is `None`, and a document without it loads observed
-//!   over no instant), and its `streams` in label order:
-//!   `{ "mode", "observation_time", "streams" }`. A stream
-//!   is a sequence tagged with its `type`, its `label` its key in the system;
-//!   a label that appears twice is refused, naming it. A stream is saved
-//!   without its `observation_time`, the system's: a stream that leaves the
-//!   key out loads with the system's, and one that gives it must give the
-//!   system's or is refused, naming it. A document of another `mode`
-//!   is refused. A `processors` field, which older
-//!   documents carry, is ignored on load.
+//! Behind the `json-schema` feature, [`sequence_description_json_schema`] and
+//! [`system_description_json_schema`] give the JSON Schema (draft 2020-12) of
+//! both documents. A schema cannot compare two values, so the system's does
+//! not check that a stream observed over an observation time is observed over
+//! the system's, nor that `start` comes before `end`; reading does.
 //!
 //! [`ObservationTime`]: crate::ObservationTime
 //! [`DType`]: crate::DType
@@ -152,14 +107,15 @@
 //! [`DType::Integer`]: crate::DType::Integer
 //! [`DType::Float`]: crate::DType::Float
 //! [`DType::Text`]: crate::DType::Text
-//! [`PointValue`]: crate::PointValue
-//! [`StreamSystem`]: crate::StreamSystem
-//! [`TimeIntervalSequence`]: crate::TimeIntervalSequence
-//! [`TimeIntervalSequence::from_spans`]: crate::TimeIntervalSequence::from_spans
-//! [`TimePointSequence`]: crate::TimePointSequence
+//! [`SequenceDescription`]: crate::SequenceDescription
+//! [`SystemDescription`]: crate::SystemDescription
 
 mod observation_time;
-mod point_values;
-mod sequences;
-mod stream_system;
+#[cfg(feature = "json-schema")]
+mod schema;
+mod sequence_description;
+mod system_description;
 mod type_tag;
+
+#[cfg(feature = "json-schema")]
+pub use schema::{sequence_description_json_schema, system_description_json_schema};

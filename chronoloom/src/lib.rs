@@ -127,10 +127,13 @@
 //!
 //! # Saving and loading
 //!
-//! With the `serde` feature, sequences and systems are saved and
-//! loaded with any self-describing format, as documents that are validated
-//! when read, so a document that loads is always a valid value. The
-//! `configuration` module (present with the feature) documents the format.
+//! A [`SequenceDescription`] or a [`SystemDescription`] is a sequence or a
+//! system without its data: its configuration. `description()` reads one off,
+//! and `from_description` builds the empty sequence or system it describes.
+//! With the `serde` feature, descriptions are saved and loaded with any
+//! self-describing format, validated when read; sequences and systems
+//! themselves have no `serde` form. The `configuration` module (present with
+//! the feature) documents the format.
 //!
 //! # Intervals are half-open
 //!
@@ -252,6 +255,9 @@ pub use primitives::{
     ValueTypeError,
 };
 pub use sequences::{
-    ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+    ObservationTime, SequenceDescription, SequenceError, TimeIntervalSequence, TimePointSequence,
+    Unit,
 };
-pub use stream_system::{DatasetMode, PointValue, RecordError, Sequence, StreamSystem};
+pub use stream_system::{
+    DatasetMode, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
+};

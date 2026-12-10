@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "DatasetMode": {
+      "oneOf": [
+        {
+          "const": "batch",
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "type": "string"
+        }
+      ]
+    },
+    "ObservationTime": {
+      "items": {
+        "format": "int64",
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "SequenceDescription": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "observation_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "enum": [
+            "bool",
+            "integer",
+            "float",
+            "text",
+            "intervals"
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "type"
+      ],
+      "type": "object"
+    },
+    "Unit": {
+      "oneOf": [
+        {
+          "const": "seconds",
+          "type": "string"
+        },
+        {
+          "const": "milliseconds",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "mode": {
+      "$ref": "#/$defs/DatasetMode"
+    },
+    "observation_time": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservationTime"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "streams": {
+      "items": {
+        "$ref": "#/$defs/SequenceDescription"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "mode",
+    "streams"
+  ],
+  "type": "object"
+}

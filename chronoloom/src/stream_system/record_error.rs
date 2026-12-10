@@ -50,6 +50,20 @@ pub enum RecordError {
         /// The observation time that was refused.
         requested: ObservationTime,
     },
+
+    /// A [`SystemDescription`] describes the stream labelled `stream`
+    /// observed otherwise than the system, whose streams are all observed
+    /// over the system's observation time.
+    ///
+    /// [`SystemDescription`]: crate::stream_system::SystemDescription
+    ObservationTimeDiffers {
+        /// The label of the stream.
+        stream: String,
+        /// The observation time the stream is described with.
+        stream_observation_time: Option<ObservationTime>,
+        /// The system's observation time.
+        system_observation_time: Option<ObservationTime>,
+    },
 }
 
 impl fmt::Display for RecordError {
@@ -68,6 +82,17 @@ impl fmt::Display for RecordError {
                  or `slice`",
                 ObservationTime::describe(Some(*requested)),
                 ObservationTime::describe(Some(*current)),
+            ),
+            Self::ObservationTimeDiffers {
+                stream,
+                stream_observation_time,
+                system_observation_time,
+            } => write!(
+                f,
+                "the stream `{stream}` is observed over {}, not over the system's observation \
+                 time {}",
+                ObservationTime::describe(*stream_observation_time),
+                ObservationTime::describe(*system_observation_time),
             ),
         }
     }

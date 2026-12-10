@@ -1,19 +1,25 @@
 # Saving and loading
 
 Behind the `serde` feature, which is off by default and adds the `serde`
-dependency (`cargo add chronoloom --features serde`), every type that holds data
-implements `Serialize` and `Deserialize`, for any self-describing format. The
-examples use JSON, and need the feature, so the guide does not compile them: the
-same examples run as doctests of the `configuration` module. A
-`TimePointSequence`, a `TimeIntervalSequence` and a `StreamSystem` are
-documents of their own, with no format version. A sequence is saved with its `label` and, when it
-has one, its `unit` (`"unit": "milliseconds"`; the key is left out when there is
-none). A system is saved as its mode (`"mode": "batch"` or `"live"`) and its
-streams, each a sequence document whose label is its key. An `Expression` is saved as its tree, and reads back to the same expression (see
+dependency (`cargo add chronoloom --features serde`), the configuration of a
+sequence or a system is saved and loaded with any self-describing format. The
+configuration is a description without the data: a `SequenceDescription` is a
+sequence's label, the `DType` of its points (or that it is a timeline), its
+unit and its observation time; a `SystemDescription` is a system's mode, its
+observation time and the descriptions of its streams. `description()` reads
+one off a `Sequence` or a `StreamSystem`, and `from_description` builds an
+empty sequence, or a system with every stream declared and empty, ready to
+record into. The data, the events and spans, is not saved with it:
+sequences and systems have no `serde` form of their own, and their data
+goes through `io`, the next part of the library to come. An `Expression` is
+saved as its tree, and reads back to the same expression (see
 [Expressions](expressions.md)).
 
+The examples use JSON, and need the feature, so the guide does not compile
+them: the same examples run as doctests of the `configuration` module.
+
 ```rust,ignore
-use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
+use chronoloom::{StreamSystem, SystemDescription, TimePointEvent, TimePointSequence};
 
 let mut system = StreamSystem::batch();
 system.insert_stream(TimePointSequence::from_events("count", vec![
@@ -21,53 +27,58 @@ system.insert_stream(TimePointSequence::from_events("count", vec![
     TimePointEvent::new(9, 8_i64),
 ]))?;
 
-let saved = serde_json::to_string(&system)?;
-let loaded: StreamSystem = serde_json::from_str(&saved)?;
-assert_eq!(loaded, system);
+let saved = serde_json::to_string(&system.description())?;
+assert_eq!(
+    saved,
+    r#"{"mode":"batch","observation_time":[3,10],"streams":[{"type":"integer","label":"count"}]}"#
+);
+let loaded: SystemDescription = serde_json::from_str(&saved)?;
+let empty = StreamSystem::from_description(&loaded)?;
+assert_eq!(empty.description(), system.description());
+assert!(empty.get("count").is_some_and(|stream| stream.is_empty()));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+A description is written with its `label`, its `type`, its `unit` when it has
+one (`"unit": "milliseconds"`) and its `observation_time` when it has one, as
+the pair `[start, end]`. A system's description is written as its mode
+(`"mode": "batch"` or `"live"`), its observation time and its streams, each
+without its observation time, which is the system's.
+
 ## Loading validates
 
-A document that loads gives values whose invariants hold, as though they had
-been built in code: spans that overlap, touch or come unsorted are normalized,
-and one that ends before it starts is refused; point events are sorted, ties
-keeping their stored order; an observation time that ends before it starts is
-refused, and so is data outside the observation time of its sequence (a point
-stamped `i64::MAX` excepted, as documented), and a sequence saved without its
-observation time loads with the one its data grows, or, as a stream of a
-system, with the system's. A refusal says what was wrong and names the stream's label, and
-a label that appears twice in a system is refused.
+A description that loads can be built: an observation time that ends before
+it starts is refused, and so are an unknown unit or mode. In a system, a
+label that appears twice is refused, and so is a stream that gives an
+observation time other than the system's; a stream that gives none reads with
+the system's. A refusal says what was wrong and names the stream's label.
+`StreamSystem::from_description` refuses the same two cases in a description
+built in code, with `RecordError::Duplicate` and
+`RecordError::ObservationTimeDiffers`.
 
-## Value types
+## Types
 
-The point streams of a system are tagged with
-the `DType` of their values, as a `DType` is saved: `"bool"`, `"integer"` (for
-`i64`), `"float"` (for `f64`) or `"text"` (for `String`): a closed set, the
-value types a system accepts, so loading a document with another tag is an
-error naming the tag and the stream's label. A tag is read as text only: a number
-(which `serde` would otherwise read as the index of a tag), or any other value
-that is not text, is an error naming the `type` field and the stream's label. A tag
-or a key given as bytes that are valid UTF-8, as some formats write strings,
-reads as the same text.
+A description is tagged with its `type`: the `DType` of the values of its
+points, as a `DType` is saved, `"bool"`, `"integer"` (for `i64`), `"float"`
+(for `f64`) or `"text"` (for `String`), or `"intervals"` for a timeline. The
+set is closed, so loading a description with another tag is an error naming
+the tag (and, in a system, the stream's label). A tag is read as text only: a
+number (which `serde` would otherwise read as the index of a tag), or any
+other value that is not text, is an error naming the `type` field. A tag or a
+key given as bytes that are valid UTF-8, as some formats write strings, reads
+as the same text.
 
-## Floats
+## A JSON Schema
 
-A float is a JSON number when it is finite; JSON has no number for the others,
-so a NaN, `inf` and `-inf` are written as the text `"NaN"`, `"Infinity"` and
-`"-Infinity"` and load back as they were saved (a NaN as `f64::NAN`). This
-holds in a system and in a `TimePointSequence<f64>`
-saved as a document of its own; a float nested in another value type of such a
-sequence, such as an `Option<f64>`, is written as `serde` writes it, which
-`serde_json` writes as `null` when it is not finite. So is the float of a
-`Value` or an `Event`: a `Value::Float` of a NaN saved with `serde_json` reads
-`{"float": null}`, and does not load back. A finite float is written with the shortest digits that read back as it, and loads back
-bit for bit when the parser rounds correctly. The parser is yours: with
-`serde_json`, turn on its `float_roundtrip` feature
-(`cargo add serde_json --features float_roundtrip`). The `serde` feature of
-this crate does not turn it on, so that `serde` users of other formats do not
-get `serde_json` (the `json-schema` feature does, through the `serde_json` it
-adds). Without it, some values load one unit in the last place off, for
-example `3e-300` and `0.9856906946328695`.
+Behind the `json-schema` feature, `sequence_description_json_schema()` and
+`system_description_json_schema()`, in the `configuration` module, give the
+JSON Schema of each description document.
+
+## Values and events
+
+A `Value` and an `Event` are saved as `serde` derives them. Their float is
+written as `serde` writes an `f64`, which `serde_json` writes as `null` when
+it is not finite: a `Value::Float` of a NaN saved with `serde_json` reads
+`{"float": null}`, and does not load back.
 
 The shapes are in the `configuration` module documentation.

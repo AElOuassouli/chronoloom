@@ -437,17 +437,21 @@ fn when_any_stream_refuses_its_batch_the_whole_system_is_unchanged() {
 mod saving {
     use serde_json::Value as Json;
 
-    use chronoloom::stream_system::StreamSystem;
+    use chronoloom::stream_system::{StreamSystem, SystemDescription};
     use chronoloom::{TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit};
 
     use super::common::{for_each_seed, property_cases, span};
     use super::{interval, random_system};
 
+    /// The system built back from the description of `system`, saved and
+    /// loaded, and the saved description.
     fn round_trip(system: &StreamSystem) -> (StreamSystem, Json) {
-        let document = serde_json::to_value(system).expect("the system serialises");
-        let text = serde_json::to_string(system).expect("the system serialises");
-        let loaded = serde_json::from_str(&text).expect("the document loads");
-        (loaded, document)
+        let description = system.description();
+        let document = serde_json::to_value(&description).expect("the description serialises");
+        let text = serde_json::to_string(&description).expect("the description serialises");
+        let loaded: SystemDescription = serde_json::from_str(&text).expect("the description loads");
+        let built = StreamSystem::from_description(&loaded).expect("the description builds");
+        (built, document)
     }
 
     /// The keys anywhere in `document` named `name`, with the path to each.
@@ -480,7 +484,7 @@ mod saving {
     }
 
     #[test]
-    fn a_system_of_every_dtype_and_a_timeline_round_trips_by_label() {
+    fn a_system_of_every_dtype_and_a_timeline_is_described_by_label() {
         let mut switch = TimePointSequence::from_events(
             "switch: on/off",
             vec![TimePointEvent::new(1, true), TimePointEvent::new(4, false)],
@@ -521,7 +525,7 @@ mod saving {
 
         let (loaded, document) = round_trip(&system);
 
-        assert_eq!(loaded, system);
+        assert_eq!(loaded.description(), system.description());
         assert!(loaded.labels().eq(system.labels()));
         for label in system.labels() {
             let (saved, held) = (loaded.get(label).unwrap(), system.get(label).unwrap());
@@ -529,13 +533,6 @@ mod saving {
             assert_eq!(saved.unit(), held.unit());
             assert_eq!(saved.dtype(), held.dtype());
         }
-        assert_eq!(
-            loaded
-                .intervals("door [front] & back")
-                .unwrap()
-                .open_start(),
-            Some(20)
-        );
         let labels: Vec<&str> = document["streams"]
             .as_array()
             .expect("the streams are a list")
@@ -547,11 +544,11 @@ mod saving {
     }
 
     #[test]
-    fn random_systems_round_trip_with_no_stream_or_attribute_field() {
+    fn random_system_descriptions_hold_no_stream_or_attribute_field() {
         for_each_seed(property_cases(), |random, _| {
             let system = random_system(random);
             let (loaded, document) = round_trip(&system);
-            assert_eq!(loaded, system);
+            assert_eq!(loaded.description(), system.description());
             assert_no_stream_or_attribute(&document);
         });
     }

@@ -215,7 +215,7 @@ impl TimeIntervalSequence {
     /// hold it, so an end past the observation time is accepted, and it covers what the
     /// start left unknown. Ending at [`Timestamp::MAX`] closes the span too, covered until the end of time.
     /// The spans recorded before it stay as they were, and so does what a
-    /// derived or loaded open span recorded past `at`.
+    /// derived open span recorded past `at`.
     ///
     /// # Errors
     ///
@@ -271,21 +271,6 @@ impl TimeIntervalSequence {
             self.insert(TimeIntervalEvent::raw(at, open.recorded_until))?;
         }
         Ok(())
-    }
-
-    /// Open the timeline's last span at `start`, read back from a saved
-    /// timeline: unchecked, and extended over the observation time past `start`,
-    /// absorbing the spans there. The closed span holding `start`, even one starting
-    /// there, is what was recorded across it.
-    #[cfg(feature = "serde")]
-    pub(crate) fn reopen(&mut self, start: Timestamp) {
-        let mut open = OpenSpan::at(start);
-        if let Some(holding) = self.at(start) {
-            open.recorded_until = holding.end();
-        }
-        self.open = Some(open);
-        self.clip();
-        self.settle_open_span();
     }
 
     /// Restore the open span's invariant after an insert: in full when the

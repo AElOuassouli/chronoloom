@@ -167,24 +167,4 @@ impl<T> TimePointSequence<T> {
         }
         sequence
     }
-
-    /// Wrap events already in time order, keeping `observation_time` as
-    /// given.
-    ///
-    /// Unlike `with_observation_time` it does not clip, because the edges of a
-    /// timeline sit on the exclusive end of its observation time. Loading a
-    /// document is its only use.
-    #[cfg(feature = "serde")]
-    pub(crate) const fn from_parts(
-        label: String,
-        events: Vec<TimePointEvent<T>>,
-        observation_time: Option<ObservationTime>,
-    ) -> Self {
-        Self {
-            events,
-            label,
-            observation_time,
-            unit: None,
-        }
-    }
 }

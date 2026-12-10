@@ -299,7 +299,7 @@ pub struct TimeIntervalSequence {
 /// recorded before. The timeline's observation time holds `since`, and the
 /// spans from `since` on are exactly the observed instants from it on.
 ///
-/// A saved or derived timeline may know the state active over
+/// A derived timeline may know the state active over
 /// `[since, recorded_until)` whatever the end: an end before `recorded_until`
 /// keeps that part. It lies inside the observation time, and is empty,
 /// `recorded_until == since`, otherwise. [`insert`] never adds to it, since it

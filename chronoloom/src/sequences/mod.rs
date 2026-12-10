@@ -75,6 +75,7 @@
 //! [`primitives`]: crate::primitives
 //! [`StreamSystem`]: crate::StreamSystem
 
+mod description;
 mod dtypes;
 mod errors;
 pub mod interval;
@@ -86,6 +87,7 @@ pub mod time_point;
 mod unit;
 
 pub use crate::primitives::{DType, PointValue};
+pub use description::SequenceDescription;
 pub(crate) use dtypes::{dtypes, Holds};
 pub use errors::{OperatorError, SequenceError};
 pub use interval::TimeIntervalSequence;

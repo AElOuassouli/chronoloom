@@ -3,7 +3,7 @@
 Set algebra over time points and intervals, in a small Rust library with no
 dependencies unless you ask for the optional `serde` or `json-schema`
 feature. Events become timelines, timelines combine with set operations, and
-formulas run over a recording held whole.
+expressions describe new timelines as data.
 
 The library is three layers, each usable on its own and each built on the one
 beneath it:

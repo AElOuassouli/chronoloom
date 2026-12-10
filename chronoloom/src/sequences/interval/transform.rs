@@ -2,9 +2,6 @@
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 
-use core::convert::Infallible;
-
-use crate::primitives::interval::spans::shift_bound;
 use crate::sequences::observation_time::ObservationTime;
 
 use super::labels;
@@ -75,17 +72,6 @@ impl TimeIntervalSequence {
     /// [transforming]: TimeIntervalSequence#transforming-a-timeline
     pub fn transform(&self, alpha: Timestamp, beta: Timestamp) -> Result<Self, IntervalError> {
         self.transform_by(alpha, beta, shifted)
-    }
-
-    /// The transform with bounds at the limits of the timestamp range read as
-    /// "without end": they stay put, and every other bound saturates, as an
-    /// observation time's do. Formulas shift timelines whose spans may reach the end of
-    /// time, so they use this and cannot fail.
-    pub(crate) fn transform_unbounded(&self, alpha: Timestamp, beta: Timestamp) -> Self {
-        let Ok(transformed) = self.transform_by(alpha, beta, |bound, shift| {
-            Ok::<_, Infallible>(shift_bound(bound, shift))
-        });
-        transformed
     }
 
     /// The transform, with `shift` moving each bound.

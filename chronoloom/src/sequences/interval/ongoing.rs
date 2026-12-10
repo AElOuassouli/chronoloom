@@ -104,18 +104,6 @@ impl TimeIntervalSequence {
         self.follow_open_start();
         self
     }
-
-    /// This timeline, its last span open since `since`.
-    ///
-    /// Crate-private and unchecked: the caller must have made it active on
-    /// every observed instant from `since` on, the invariant of an open span,
-    /// with nothing recorded across `since`. Closed, as everywhere, when the
-    /// observation time ends at or before `since`.
-    pub(crate) fn opened_at(mut self, since: Timestamp) -> Self {
-        self.open = Some(OpenSpan::at(since));
-        self.fit_open_span();
-        self
-    }
 }
 
 /// The instant the union is open since: it is ongoing while an open operand

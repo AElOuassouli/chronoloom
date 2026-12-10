@@ -394,6 +394,13 @@
   compile error rather than `None`.
 - Support for Rust older than 1.85: the crate is now on the 2024 edition, and
   its minimum supported Rust version is 1.85.
+- The processor stack, which `expression` replaces: the `processing` and
+  `processor` modules, with `Condition`, `Events`, `Formula`, `Input`,
+  `Pattern`, `ProcessError`, `Recipe`, `Processor` and `ProcessorId` at the
+  crate root, and the processor document with its JSON Schema
+  (`serialisation::processor_json_schema`). Sequence and system documents are
+  unchanged, and still format 3. Processors return later, built on
+  expressions.
 
 # 0.3.1 - 2026-10-22
 

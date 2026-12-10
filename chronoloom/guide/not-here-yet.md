@@ -6,24 +6,22 @@ What is open:
   relations (before, meets, overlaps and so on) between them.
 - An expression has five operators, `¬`, `∧`, `∨`, `shift` and `transform`:
   nothing turns points into intervals or intervals into points, nothing
-  selects points by their value, and no operator is derived. Processors do not
-  use expressions, and nothing reads the written notation back into an
-  expression.
+  selects points by their value, and no operator is derived. Nothing reads
+  the written notation back into an expression.
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole
   range), and they refuse a timeline with an open span. A subexpression
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
-- A `StreamSystem` runs no processors: each is evaluated once over the data
-  the system holds, with `Processor::evaluate`, and its output inserted by
-  hand. Nothing is re-evaluated as data arrives, in either mode: there is no
-  live processing and no incremental evaluation.
+- There are no processors: nothing derives a stream by itself. An expression
+  is evaluated once over the data a `StreamSystem` holds, with
+  `StreamSystem::evaluate`, and its result inserted by hand. Nothing is
+  re-evaluated as data arrives, in either mode: there is no live processing
+  and no incremental evaluation. The processors to come are built on
+  expressions.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
-- No formula reads a sampled value as holding until the next sample: a
-  threshold or a range over a temperature is read at the samples' instants
-  (`Occurs`, `Between`), not as a state between them.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
   queries such as the gaps or the coverage of a timeline, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
@@ -41,8 +39,8 @@ What is open:
   Kleene knows: it knows `a ∨ b` wherever either operand is known active,
   which can be several stretches with gaps between them.
 - Openness of a derived timeline is decided operation by operation, so two
-  formulas with the same spans and observation time may differ in it, and
-  `conjunctive_normal_form` may change it.
+  timelines derived differently, with the same spans and observation time, may
+  differ in it.
 
 ## Modes
 

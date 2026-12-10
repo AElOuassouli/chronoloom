@@ -5,8 +5,7 @@ leaves, such as `transform(a ∧ ¬b, 2, 5)`. Its leaves are names, bound to
 data only when it is evaluated, so an expression is a value of its own: a
 pattern over time that can be kept (saved, with its operators, behind the
 `serde` feature), compared, printed and evaluated over any data that binds
-its names. The `expression` module holds it, beside the
-processors' `Formula`, which it does not replace yet.
+its names. The `expression` module holds it.
 
 ## Writing an expression
 

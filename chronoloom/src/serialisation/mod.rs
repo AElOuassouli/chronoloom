@@ -1,19 +1,16 @@
-//! Saving and loading: the `serde` form of sequences, systems and processors,
+//! Saving and loading: the `serde` form of sequences and systems,
 //! behind the `serde` feature.
 //!
 //! Every type of the crate that holds data implements `Serialize` and
 //! `Deserialize`, so any self-describing format works; JSON is the one the
-//! tests and the examples use. Four types are documents on their own and
+//! tests and the examples use. Three types are documents on their own and
 //! start with a format version, `{ "format": 3, .. }`: [`TimePointSequence`],
-//! [`TimeIntervalSequence`], [`StreamSystem`] (in either mode) and
-//! [`Processor`]. Everything nested inside them (observation times, events,
-//! formulas) carries no version of its own, so the version belongs to the
+//! [`TimeIntervalSequence`] and [`StreamSystem`] (in either mode). Everything
+//! nested inside them (observation times, events) carries no version of its own, so the version belongs to the
 //! document and a nested value is the same in every document.
 //!
 //! ```
-//! use chronoloom::{
-//!     Condition, Formula, Pattern, Processor, StreamSystem, TimePointEvent, TimePointSequence,
-//! };
+//! use chronoloom::{StreamSystem, TimePointEvent, TimePointSequence};
 //!
 //! let mut system = StreamSystem::batch();
 //! system.insert_stream(TimePointSequence::from_events("count", vec![
@@ -24,16 +21,6 @@
 //! let saved = serde_json::to_string(&system)?;
 //! let loaded: StreamSystem = serde_json::from_str(&saved)?;
 //! assert_eq!(loaded, system);
-//!
-//! // A processor is a document of its own, and a loaded one has been checked.
-//! let processor = Processor::new(
-//!     "busy",
-//!     "busy",
-//!     Formula::occurs(Pattern::new("count", Condition::Greater(5_i64))),
-//! );
-//! let rules = serde_json::to_string(&processor)?;
-//! let rules: Processor = serde_json::from_str(&rules)?;
-//! assert_eq!(rules, processor);
 //!
 //! // A reader refuses any format version it does not know.
 //! let future = saved.replacen(r#""format":3"#, r#""format":4"#, 1);
@@ -70,8 +57,7 @@
 //! - Data lies inside the observation time of its sequence, and a document
 //!   that places a span or an event outside it is refused, bar one documented
 //!   exception: a point stamped `i64::MAX` (see [`ObservationTime`]).
-//! - A processor passes [`Processor::check`], no label appears twice in a
-//!   system, and no stream twice among the inputs a processor declares.
+//! - No label appears twice in a system.
 //! - A system is loaded as it is built in code: its streams are inserted, each
 //!   under its label. Every stream's observation time is the system's, and a
 //!   document in which one differs is refused, naming the stream's label and
@@ -82,11 +68,9 @@
 //!
 //! # The closed set of value types
 //!
-//! Point sequences of a system and the patterns of a processor are generic over
-//! a value type that the document cannot name by itself, so it is tagged with a
-//! `"type"`: the [`DType`] of the values, written as a `DType` is saved, so a
-//! declared input `{"points": "float"}` and a stream tagged `"float"` name the
-//! same dtype. The set of dtypes is closed:
+//! Point sequences of a system are generic over a value type that the document
+//! cannot name by itself, so it is tagged with a `"type"`: the [`DType`] of the
+//! values, written as a `DType` is saved. The set of dtypes is closed:
 //!
 //! | tag | dtype | Rust type |
 //! |---|---|---|
@@ -98,8 +82,7 @@
 //! A float is a JSON number when it is finite, `-0.0` included. JSON has no
 //! number for the others (RFC 8259, section 6), so a NaN, `inf` and `-inf` are
 //! written as the text `"NaN"`, `"Infinity"` and `"-Infinity"`, as OPC UA
-//! writes them, in the points of a system and the constants of a pattern
-//! alike, and read back as [`f64::NAN`], [`f64::INFINITY`] and
+//! writes them, in the points of a system, and read back as [`f64::NAN`], [`f64::INFINITY`] and
 //! [`f64::NEG_INFINITY`]; a NaN keeps neither its sign nor its payload. Any
 //! other text where a float is read is refused, naming it.
 //!
@@ -112,8 +95,8 @@
 //! have it on). Without it, some values load one unit in the last place off,
 //! for example `3e-300` and `0.9856906946328695`.
 //!
-//! These are the [`PointValue`] types, so every point stream of a system and
-//! every pattern of a processor has one of them. A document with another tag
+//! These are the [`PointValue`] types, so every point stream of a system has
+//! one of them. A document with another tag
 //! is an error naming the tag, the dtypes the format reads, and the stream; a
 //! tag that is not text, a number included, is an error naming the `type`
 //! field and the stream. A tag or a key given as bytes that are valid UTF-8, as
@@ -158,47 +141,8 @@
 //!   without its `observation_time`, the system's: a stream that leaves the
 //!   key out loads with the system's, and one that gives it must give the
 //!   system's or is refused, naming it. A document of another `mode`
-//!   is refused. A processor is not part of a system: it is a document of its
-//!   own, its `id`, its `output` id, its `formula` and, when it declares any,
-//!   its `inputs`. A system is saved without processors, and a `processors`
-//!   field in a system document is ignored on load.
-//!
-//! # JSON Schema
-//!
-//! With the `json-schema` feature, [`processor_json_schema`] returns the JSON
-//! Schema (draft 2020-12) of the processor document, so an editor or a server
-//! can check a document without knowing the types of the crate. Most schemas
-//! are derived with `schemars` from the same `serde` attributes as the JSON;
-//! [`Pattern`] and the processor document, which are written by hand, have
-//! hand-written schemas that describe what is actually written. A
-//! system document has no schema yet. The descriptions in it come from the
-//! documentation of the types.
-//!
-//! ```
-//! # #[cfg(feature = "json-schema")]
-//! # {
-//! use chronoloom::serialisation::processor_json_schema;
-//! use chronoloom::{DType, Formula, Input, Processor};
-//!
-//! let processor = Processor::new("open", "open", Formula::state("door").or(Formula::state("shut")))
-//!     .with_input("door", Input::Timeline)
-//!     .with_input("temperature", Input::Points(DType::Float));
-//!
-//! // Once inputs are declared, `shut` must be one of them.
-//! assert_eq!(processor.validate().unwrap_err().len(), 1);
-//!
-//! // The schema describes the document that is saved, `inputs` included.
-//! let schema = processor_json_schema();
-//! assert_eq!(schema["properties"]["format"]["const"], 3);
-//! assert!(schema["properties"]["inputs"].is_object());
-//! # }
-//! ```
-//!
-//! The schema is kept in `tests/fixtures/processor.schema.json`, without its
-//! descriptions, and a test fails on any difference. When a change to the
-//! format is intended, decide first whether the format number must change (see
-//! below), then run the tests with `CHRONOLOOM_UPDATE_SCHEMA=1` to rewrite the
-//! fixture and review the difference.
+//!   is refused. A `processors` field in a system document, which earlier
+//!   formats wrote, is ignored on load.
 //!
 //! # Format versions
 //!
@@ -220,10 +164,7 @@
 //! [`DType::Integer`]: crate::DType::Integer
 //! [`DType::Float`]: crate::DType::Float
 //! [`DType::Text`]: crate::DType::Text
-//! [`Pattern`]: crate::Pattern
 //! [`PointValue`]: crate::PointValue
-//! [`Processor`]: crate::Processor
-//! [`Processor::check`]: crate::Processor::check
 //! [`StreamSystem`]: crate::StreamSystem
 //! [`TimeIntervalSequence`]: crate::TimeIntervalSequence
 //! [`TimeIntervalSequence::from_spans`]: crate::TimeIntervalSequence::from_spans
@@ -235,17 +176,11 @@ use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 
 mod observation_time;
 mod point_values;
-mod processor;
-#[cfg(feature = "json-schema")]
-mod schema;
 mod sequences;
 mod stream_system;
 mod type_tag;
 
-pub(crate) use point_values::{DocumentValue, DocumentValueRef};
-#[cfg(feature = "json-schema")]
-pub use schema::processor_json_schema;
-pub(crate) use type_tag::{supported_value_types, TextTagged, TypeTag};
+pub(crate) use type_tag::TextTagged;
 
 /// The format number of the documents this version of the crate writes and
 /// reads. See the [module documentation](self) for what each number means.

@@ -1,4 +1,4 @@
-//! Every point dtype through a stream system without processors: inserted, read
+//! Every point dtype through a stream system: inserted, read
 //! back, recorded into, refused when the dtype is wrong, sliced, observed, and
 //! saved and loaded.
 //!

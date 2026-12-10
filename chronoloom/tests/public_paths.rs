@@ -15,7 +15,6 @@ use chronoloom::primitives::{
     DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,
     Value, ValueTypeError,
 };
-use chronoloom::processing::{Condition, DType, Events, Formula, Pattern, ProcessError, Recipe};
 use chronoloom::sequences::interval::operators::{
     and as and_timelines, not as not_timeline, or as or_timelines, shift as shift_timeline,
     transform as transform_timeline,
@@ -30,10 +29,7 @@ use chronoloom::sequences::{
 };
 use chronoloom::stream_system::{DatasetMode, PointValue, RecordError, Sequence};
 use chronoloom::{
-    Condition as RootCondition, DType as RootDType, DatasetMode as RootDatasetMode,
-    Events as RootEvents, Formula as RootFormula, Pattern as RootPattern,
-    ProcessError as RootProcessError, Processor as RootProcessor, Recipe as RootRecipe,
-    StreamSystem as RootStreamSystem,
+    DType as RootDType, DatasetMode as RootDatasetMode, StreamSystem as RootStreamSystem,
 };
 use chronoloom::{
     Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
@@ -54,8 +50,8 @@ fn every_public_path_resolves() {
     let _: Timestamp = 0;
 }
 
-/// The `sequences` paths are the canonical ones; the `stream_system`,
-/// `processing` and crate-root paths name the same items.
+/// The `sequences` paths are the canonical ones; the `stream_system` and
+/// crate-root paths name the same items.
 #[test]
 fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     fn same<T>(_: core::marker::PhantomData<T>, _: core::marker::PhantomData<T>) {}
@@ -89,7 +85,7 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     );
     via_sequences::<f64>();
 
-    let dtype: SequencesDType = DType::Float;
+    let dtype: SequencesDType = SequencesDType::Float;
     let root: RootDType = dtype;
     let primitives: PrimitivesDType = root;
     assert_eq!(primitives, SequencesDType::Float);

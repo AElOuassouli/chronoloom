@@ -127,10 +127,17 @@
 //!
 //! # Saving and loading
 //!
-//! With the `serde` feature, sequences and systems are saved and
-//! loaded with any self-describing format, as documents that start with a format version and
-//! are validated when read, so a document that loads is always a valid value.
-//! The `serialisation` module (present with the feature) documents the format.
+//! A [`SequenceDescription`] or a [`SystemDescription`] is a sequence or a
+//! system without its data: its configuration. `description()` reads one off,
+//! and `from_description` builds the empty sequence or system it describes.
+//! With the `serde` feature, descriptions are saved and loaded with any
+//! self-describing format, validated when read; sequences and systems
+//! themselves have no `serde` form. The `configuration` module (present with
+//! the feature) documents the format. The data goes through the [`io`]
+//! module apart: a [`Source`](io::Source) gives chunks of events by stream
+//! label, a [`Sink`](io::Sink) takes them, and
+//! [`io::import_system`] and [`io::export_system`] join them with a
+//! description, kept in memory for now.
 //!
 //! # Intervals are half-open
 //!
@@ -228,10 +235,9 @@ struct GuideStreamSystems;
 #[doc = include_str!("../guide/expressions.md")]
 struct GuideExpressions;
 
-/// Compiles the guide's chapter on saving and loading. Its examples need the
-/// `serde` feature, so they are ignored here and run as doctests of the
-/// `serialisation` module.
-#[cfg(doctest)]
+/// Runs the examples of the guide's chapter on saving and loading, which need
+/// the `serde` feature.
+#[cfg(all(doctest, feature = "serde"))]
 #[doc = include_str!("../guide/saving-and-loading.md")]
 struct GuideSavingAndLoading;
 
@@ -240,11 +246,12 @@ struct GuideSavingAndLoading;
 #[doc = include_str!("../guide/not-here-yet.md")]
 struct GuideNotHereYet;
 
+#[cfg(feature = "serde")]
+pub mod configuration;
 pub mod expression;
+pub mod io;
 pub mod primitives;
 pub mod sequences;
-#[cfg(feature = "serde")]
-pub mod serialisation;
 pub mod stream_system;
 
 pub use primitives::{
@@ -252,6 +259,9 @@ pub use primitives::{
     ValueTypeError,
 };
 pub use sequences::{
-    ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
+    ObservationTime, SequenceDescription, SequenceError, TimeIntervalSequence, TimePointSequence,
+    Unit,
 };
-pub use stream_system::{DatasetMode, PointValue, RecordError, Sequence, StreamSystem};
+pub use stream_system::{
+    DatasetMode, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
+};

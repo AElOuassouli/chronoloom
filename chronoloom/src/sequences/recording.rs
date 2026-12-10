@@ -78,9 +78,14 @@ impl Sequence {
     /// A timeline records its intervals in time order, whatever the order
     /// they come in: by start, and at one start an interval not closed (an
     /// `end` of `None`) before one with an end, each as
-    /// [`TimeIntervalSequence::record_interval`] records it. So `{5, None}`
-    /// then `{5, Some(8)}` opens a span and closes it, giving `[5, 8)`, and
-    /// `{0, Some(10)}` then `{10, None}` re-opens the span `[0, 10)` at 10.
+    /// [`TimeIntervalSequence::record_interval`] records it, except that an
+    /// interval not closed and intervals with an end starting at its instant,
+    /// in one batch, are one span open since that instant, recorded across it
+    /// up to the furthest of their ends. So `{5, None}` and `{5, Some(8)}`, in
+    /// either order, give a span open since 5 that holds `[5, 8)` whatever
+    /// its end; `{5, Some(8)}` alone is the closed span `[5, 8)`, or closes a
+    /// span opened at 5 by an earlier batch; and `{0, Some(10)}` then
+    /// `{10, None}` re-opens the span `[0, 10)` at 10.
     /// After putting them in time order, they are refused, and the whole batch
     /// with them, as `record_interval` would refuse them, so the refusal names
     /// the first instant in time order that fails, which may not be the first

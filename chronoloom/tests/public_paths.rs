@@ -6,6 +6,8 @@
 //! re-exports at the crate root.
 #![allow(unused_imports)]
 
+#[cfg(feature = "serde")]
+use chronoloom::configuration;
 use chronoloom::expression::OperatorError as ExpressionOperatorError;
 use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};

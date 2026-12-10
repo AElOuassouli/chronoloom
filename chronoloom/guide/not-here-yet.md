@@ -18,6 +18,10 @@ What is open:
   data a `StreamSystem` holds, with `StreamSystem::evaluate`, and its result
   inserted by hand. Nothing is re-evaluated as data arrives, in either mode:
   there is no live processing and no incremental evaluation.
+- Data has no file backend: `io` reads and writes chunks of events in memory
+  only, through `MemorySource` and `MemorySink`, so the data of a sequence or
+  a system is not stored anywhere outside memory. Only a description is saved,
+  with the `serde` feature.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

@@ -406,57 +406,37 @@ fn observing_a_stream_of_every_dtype_keeps_its_dtype() {
 }
 
 #[cfg(feature = "serde")]
-fn round_trip(system: &StreamSystem) -> StreamSystem {
-    let saved = serde_json::to_value(system).expect("the system serialises");
-    let keys: Vec<&str> = saved
-        .as_object()
-        .expect("a system is an object")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    if system.observation_time().is_some() {
-        assert_eq!(
-            keys,
-            ["format", "mode", "observation_time", "streams"],
-            "{saved}"
-        );
-    } else {
-        assert_eq!(keys, ["format", "mode", "streams"], "{saved}");
-    }
-    assert_eq!(saved["format"], 3);
-
-    let text = serde_json::to_string(system).expect("the system serialises");
-    serde_json::from_str(&text).expect("the document loads")
+fn description_round_trip(system: &StreamSystem) -> StreamSystem {
+    let text = serde_json::to_string(&system.description()).expect("the description serialises");
+    let description = serde_json::from_str(&text).expect("the description loads");
+    StreamSystem::from_description(&description).expect("the description builds a system")
 }
 
 #[cfg(feature = "serde")]
 #[test]
-fn a_system_of_every_dtype_saves_and_loads_unchanged() {
+fn a_system_of_every_dtype_describes_itself_and_builds_back_empty() {
     for row in rows() {
         let system = recorded(row.as_ref(), "stream");
 
-        let loaded = round_trip(&system);
+        let built = description_round_trip(&system);
 
-        assert_same_system(&loaded, &system);
-        assert_holds(&loaded, row.as_ref(), "stream", &INSTANTS);
-        row.assert_carries_every_sample(&loaded, "stream");
-
-        let mut empty = StreamSystem::batch();
-        row.insert(&mut empty, "empty");
-        let loaded = round_trip(&empty);
-        assert_same_system(&loaded, &empty);
-        assert_holds(&loaded, row.as_ref(), "empty", &[]);
+        assert_eq!(built.description(), system.description());
+        assert_eq!(
+            built.get("stream").and_then(Sequence::dtype),
+            Some(row.dtype())
+        );
+        assert_holds(&built, row.as_ref(), "stream", &[]);
     }
 }
 
 #[cfg(feature = "serde")]
 #[test]
-fn a_point_stream_of_every_dtype_is_tagged_with_the_saved_name_of_its_dtype() {
+fn a_point_stream_of_every_dtype_is_described_with_the_saved_name_of_its_dtype() {
     for row in rows() {
         let dtype = row.dtype();
         let system = recorded(row.as_ref(), "stream");
 
-        let saved = serde_json::to_value(&system).expect("the system serialises");
+        let saved = serde_json::to_value(system.description()).expect("the description serialises");
         let tag = saved["streams"][0]["type"].clone();
         assert_eq!(
             tag,
@@ -464,13 +444,6 @@ fn a_point_stream_of_every_dtype_is_tagged_with_the_saved_name_of_its_dtype() {
         );
         assert_eq!(tag, dtype.to_string());
         assert_eq!(serde_json::from_value::<DType>(tag).ok(), Some(dtype));
-
-        let loaded: StreamSystem = serde_json::from_value(saved).expect("the document loads");
-        assert_eq!(
-            loaded.get("stream").and_then(|sequence| sequence.dtype()),
-            Some(dtype)
-        );
-        assert_same_system(&loaded, &system);
     }
 }
 
@@ -581,13 +554,15 @@ fn a_system_holding_every_dtype_and_a_timeline_goes_through_every_step() {
     observed_timeline.observe(&stream_observation_time());
     assert_holds_every_dtype(&observed, &KEPT, &observed_timeline);
 
-    // Save and load.
+    // Describe and build back.
     #[cfg(feature = "serde")]
     {
-        let loaded = round_trip(&system);
-        assert_same_system(&loaded, &system);
-        assert_eq!(loaded.mode(), chronoloom::stream_system::DatasetMode::Live);
-        assert_holds_every_dtype(&loaded, &INSTANTS, &timeline);
-        assert_same_system(&round_trip(&observed), &observed);
+        let built = description_round_trip(&system);
+        assert_eq!(built.description(), system.description());
+        assert_eq!(built.mode(), chronoloom::stream_system::DatasetMode::Live);
+        assert_eq!(
+            description_round_trip(&observed).description(),
+            observed.description()
+        );
     }
 }

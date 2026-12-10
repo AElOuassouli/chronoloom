@@ -12,9 +12,12 @@ use super::Timestamp;
 /// and no validation, so an `Interval` may hold an `end` at or before its
 /// `start` (the sequence that records it refuses one).
 ///
-/// An `Interval` with `end: None` is an interval not closed yet; a later
-/// `Interval` with the same `start` and an `end` closes it. The rules of
-/// spans, open and closed, are those of [`TimeIntervalSequence`].
+/// An `Interval` with `end: None` is an interval not closed yet; an
+/// `Interval` with the same `start` and an `end`, recorded in a later batch,
+/// closes it. In the same batch, the two are a span open since `start` with
+/// what the closed one spans recorded across it (see
+/// [`Sequence::record_batch`]). The rules of spans, open and closed, are
+/// those of [`TimeIntervalSequence`].
 ///
 /// ```
 /// use chronoloom::primitives::{Event, Temporal, TimePointEvent, Value};
@@ -32,6 +35,7 @@ use super::Timestamp;
 /// holding a float that is not finite is written with `null`, which does not
 /// load back.
 ///
+/// [`Sequence::record_batch`]: crate::sequences::Sequence::record_batch
 /// [`TimeIntervalSequence`]: crate::sequences::TimeIntervalSequence
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

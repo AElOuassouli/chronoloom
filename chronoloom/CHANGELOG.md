@@ -46,8 +46,13 @@
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
   event's shape and dtype are checked first, then a timeline's intervals in
   time order (by start, and at one start an interval not closed before one with
-  an end); nothing changes on any error. Points go in through one `Extend`, so
-  a batch of in-order points costs no sort. The refusal is a `SequenceError`:
+  an end); nothing changes on any error. An interval not closed and closed
+  intervals at the same start, in one batch, are a span open since that start
+  with what they span recorded across it, up to the furthest end, whatever
+  their order: `{5, None}` and `{5, Some(8)}` give a span open since 5 that
+  holds `[5, 8)` whatever its end, while `{5, Some(8)}` alone is the closed
+  span `[5, 8)`, or closes a span an earlier batch opened at 5. Points go in
+  through one `Extend`, so a batch of in-order points costs no sort. The refusal is a `SequenceError`:
   `ShapeMismatch`, `DTypeMismatch { expected, found }` (two `DType`s, printed
   as `the sequence holds float values, not text`), or
   `Interval(IntervalError)`, naming the first instant in time order that fails.
@@ -122,10 +127,12 @@
   the set operations follow the same rule.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
-  (`record_batch`) holding both the start and the span gives, so the result
-  does not depend on how batches are cut: `IntervalError::StartBeforeLastEnd`
-  for a span starting at or before that instant, `IntervalError::AfterOpenSpan`
-  after it. `extend` skips the spans `insert` refuses.
+  (`record_batch`) holding both the start and the span gives:
+  `IntervalError::StartBeforeLastEnd` for a span starting at or before that
+  instant, `IntervalError::AfterOpenSpan` after it. The result therefore does
+  not depend on how batches are cut, but for a closed interval starting at the
+  very instant opened in the same batch, which that batch records across the
+  open instant. `extend` skips the spans `insert` refuses.
 - Open spans in derived timelines: a result is open when it is ongoing because
   an input is. `union` is open when an operand is open and neither is known
   active to the end of time, `intersection` when both are open or one is open
@@ -175,54 +182,72 @@
     the regrown stretch, and an open span started at or after the new end is
     closed, read known inactive until its end lands as a closed span.
     `ObservationTime` is `Hash`.
+- `SequenceDescription` and `SystemDescription`, a sequence or a system
+  without its data, at the crate root and in `sequences` and `stream_system`.
+  A sequence description is a `label`, a `dtype` (`None` for a timeline), a
+  `unit` and an `observation_time`; a system description is a `mode`, an
+  `observation_time` and the descriptions of its streams.
+  `Sequence::description()` and `StreamSystem::description()` (its streams in
+  label order) read one off; `Sequence::from_description` builds the empty
+  sequence described, and `StreamSystem::from_description` the system with
+  every stream declared and empty, refusing a label given twice
+  (`RecordError::Duplicate`) and a stream observed otherwise than the system
+  (the new `RecordError::ObservationTimeDiffers`).
 - The optional `serde` feature (off by default, its only dependency `serde`,
-  so the default build has none): `Serialize` and `Deserialize` for
-  sequences, observation times, values, events and systems, with the
-  `chronoloom::serialisation` module documenting the format. A
-  `TimePointSequence`, a `TimeIntervalSequence` and a `StreamSystem` are
-  documents that start with `"format": 3` (`FORMAT_VERSION`),
-  and a reader refuses any other number. A `TimePointSequence<T>` is one for
-  any serialisable `T: 'static`.
-  - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
-    `"milliseconds"`, the key left out otherwise), its `observation_time` as
-    one `[start, end]` pair (the key left out when it is `None`, and a `null`
-    read as a missing key) and its events or spans. A timeline document whose
-    open span starts outside its observation time is refused.
-  - A system is `{ "format": 3, "mode", "observation_time", "streams" }`, its
-    mode `"batch"` or `"live"`, its observation time (left out when `None`),
-    with its streams in label order, each a sequence document tagged with its
-    type and keyed by its `label`, saved without its observation time, which
-    is the system's. A stream that leaves `observation_time` out loads with
-    the system's. A label that appears twice is refused, naming it, and so is
-    a stream that gives an observation time other than the system's, naming
-    its label and both observation times.
-  - Loading validates: spans are normalized, a span or an observation time
-    that ends before it starts is refused, events are sorted, data outside
-    the observation time is refused (a point at `i64::MAX` excepted). A
-    sequence saved without its
-    observation time loads with the one its data grows.
-  - Point streams of a system are tagged with the `DType` of their values, as
-    a `DType` is saved (`bool`, `integer`, `float` or `text`); any other tag is
-    an error naming the tag and the stream's label, and a tag that is not
-    text, a number included, an error naming the `type` field and the stream's
-    label. A tag or a key given as UTF-8 bytes, as some formats write strings,
-    reads as the same text.
-  - A float is a JSON number when finite, and a NaN, `inf` or `-inf` the text
-    `"NaN"`, `"Infinity"` or `"-Infinity"`, in the points of a system and
-    the values of a `TimePointSequence<f64>`
-    saved as a document of its own alike, so such a stream saves and loads
-    unchanged; any other text where a float is read is refused, naming it. A
-    finite float is written with the shortest digits that read back as it and
-    loads back bit for bit with a correctly rounded parser: a caller parsing
-    documents with `serde_json` needs its `float_roundtrip` feature, which the
-    `serde_json` added by `json-schema` has on.
-  - The open span of a timeline is written from its start with the end `null`;
-    a closed span to `i64::MAX` writes its end as a number.
+  so the default build has none): `Serialize` and `Deserialize` for the
+  descriptions, observation times, values, events, units, dtypes, modes and
+  expressions, with the `chronoloom::configuration` module documenting the
+  format. Sequences and systems have no `serde` form: their configuration is
+  saved as a description, with no format version.
+  - A sequence description is its `label`, its `type`, its `unit` when it has
+    one (`"seconds"` or `"milliseconds"`) and its `observation_time` when it
+    has one, as one `[start, end]` pair; a key left out, or `null`, reads as
+    `None`.
+  - A system description is `{ "mode", "observation_time", "streams" }`, its
+    mode `"batch"` or `"live"`, its observation time left out when `None`, and
+    its streams, each a sequence description written without its
+    observation time, which is the system's. A stream that gives one must give
+    the system's, and a label that appears twice is refused, both naming the
+    stream's label.
+  - The `type` of a description is the `DType` of its points, as a `DType` is
+    saved (`bool`, `integer`, `float` or `text`), or `intervals` for a
+    timeline; any other tag is an error naming the tag, and a tag that is not
+    text, a number included, an error naming the `type` field, in a system
+    with the stream's label. A tag or a key given as UTF-8 bytes, as some
+    formats write strings, reads as the same text.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
   `serde_json`, the latter with `float_roundtrip` on): `schemars::JsonSchema`
-  for `DType`, `Unit` and the types of an expression (see `Expression`
-  below), such as `schemars::schema_for!(Expression)`, the schema of a saved
-  expression.
+  for `DType`, `Unit`, `DatasetMode`, `ObservationTime`, the descriptions and
+  the types of an expression (see `Expression` below), such as
+  `schemars::schema_for!(Expression)`, the schema of a saved expression, and
+  `configuration::sequence_description_json_schema()` and
+  `configuration::system_description_json_schema()`, the schemas of the
+  description documents.
+- `Sequence::events()`, the events that record the sequence again: a point
+  sequence's points as `Event::Point` in timestamp order (ties in stored
+  order), a timeline's spans as `Event::Interval`, the open span cut at the
+  instant it was (re-)opened, with what was recorded across that instant as a
+  closed interval starting there. Recorded into an empty sequence of the same
+  description, then widened to the original's observation time through a
+  stream system (as `io::import_sequence` does), they give a sequence equal to
+  it (a float NaN comes back bit for bit, but equals nothing).
+- Module `io`, data in and out of sequences and systems, with no feature and
+  no dependency: `Chunk`, events by stream label (what
+  `StreamSystem::record_batch` takes); the traits `Source` (`next_chunk`,
+  chunks until `None`) and `Sink` (`write_chunk`); `MemorySource`, over a
+  `Vec<Chunk>` or any iterator of chunks, and `MemorySink`, which keeps the
+  chunks (`chunks()`, `into_chunks()`), both never failing. `import_system`
+  and `import_sequence` build what a description describes, record every
+  chunk of a source into it, all or nothing per chunk, then widen it to the
+  description's observation time, refusing with `ImportError` (`Source` for
+  the source's error, `Record` for a `RecordError`: an undeclared label,
+  refused events, data outside the observation time, a description that
+  describes no system). `export_system` and `export_sequence` write one chunk
+  per stream holding data, in label order, as its `Sequence::events()`, so an
+  interval not closed and a closed interval at the same start, which read as
+  an open span recorded across that start only in one chunk, are never
+  separated. Exported, then imported with its own description, a system or a
+  sequence is equal to itself, a float NaN aside.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.

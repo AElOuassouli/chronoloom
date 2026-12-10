@@ -2,6 +2,7 @@
 //! order, all or nothing.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
+use crate::sequences::observation_time::ObservationTime;
 
 use super::TimeIntervalSequence;
 
@@ -10,9 +11,12 @@ use super::TimeIntervalSequence;
 pub(crate) type Bounds = (Timestamp, Option<Timestamp>);
 
 /// Put `intervals` in the time order they are recorded in: by start, and at
-/// one start an interval not closed before one with an end, so `{5, None}`
-/// then `{5, Some(8)}` opens a span and closes it. Stable, so intervals with
-/// one start and of one kind keep their order.
+/// one start an interval not closed before one with an end, so `{5, Some(8)}`
+/// follows `{5, None}`, which [`record_in_time_order`] reads as a span open
+/// since 5 with `[5, 8)` recorded across that instant. Stable, so intervals
+/// with one start and of one kind keep their order.
+///
+/// [`record_in_time_order`]: TimeIntervalSequence::record_in_time_order
 pub(crate) fn sort_intervals(intervals: &mut [Bounds]) {
     intervals.sort_by_key(|&(start, end)| (start, end.is_some()));
 }
@@ -98,9 +102,7 @@ impl TimeIntervalSequence {
             return Ok(());
         };
         let mut tail = self.reachable_tail(from);
-        intervals
-            .iter()
-            .try_for_each(|&(start, end)| tail.record_interval(start, end))
+        tail.record_in_time_order(intervals)
     }
 
     /// Record `intervals`, in the order given, accepted by
@@ -112,9 +114,73 @@ impl TimeIntervalSequence {
     ///
     /// [`check_intervals`]: TimeIntervalSequence::check_intervals
     pub(crate) fn add_intervals(&mut self, intervals: Vec<Bounds>) {
-        for (start, end) in intervals {
-            self.record_interval(start, end)
-                .expect("the intervals were checked before anything was recorded");
+        self.record_in_time_order(&intervals)
+            .expect("the intervals were checked before anything was recorded");
+    }
+
+    /// Record `intervals`, put in time order by [`sort_intervals`], each as
+    /// [`record_interval`] records it, except at an instant where an interval
+    /// not closed is followed by closed ones: the span is open since that
+    /// instant, and recorded across it up to the furthest of their ends.
+    ///
+    /// Stops at the first refusal, leaving what was recorded before it.
+    ///
+    /// [`record_interval`]: TimeIntervalSequence::record_interval
+    fn record_in_time_order(&mut self, intervals: &[Bounds]) -> Result<(), IntervalError> {
+        let mut next = 0;
+        while let Some(&(start, end)) = intervals.get(next) {
+            next += 1;
+            let across = match end {
+                None => intervals[next..]
+                    .iter()
+                    .take_while(|&&(other, end)| other == start && end.is_some())
+                    .count(),
+                Some(_) => 0,
+            };
+            if across == 0 {
+                self.record_interval(start, end)?;
+                continue;
+            }
+            let ends = intervals[next..next + across]
+                .iter()
+                .filter_map(|&(_, end)| end);
+            next += across;
+            let mut recorded_until = start;
+            for end in ends {
+                if end <= start {
+                    return Err(IntervalError::EndNotAfterStart { start, end });
+                }
+                recorded_until = recorded_until.max(end);
+            }
+            self.start_recorded_across(start, recorded_until)?;
         }
+        Ok(())
+    }
+
+    /// Open a span at `at`, as [`start_at`] does, with `[at, recorded_until)`
+    /// recorded across that instant: an end before `recorded_until` keeps
+    /// that part. The observation time grows to hold it, as an insert grows
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// As [`start_at`]. Nothing is changed then.
+    ///
+    /// [`start_at`]: TimeIntervalSequence::start_at
+    fn start_recorded_across(
+        &mut self,
+        at: Timestamp,
+        recorded_until: Timestamp,
+    ) -> Result<(), IntervalError> {
+        self.start_at(at)?;
+        self.observation_time = ObservationTime::hull(
+            self.observation_time,
+            &[TimeIntervalEvent::raw(at, recorded_until)],
+        );
+        if let Some(open) = &mut self.open {
+            open.recorded_until = recorded_until;
+        }
+        self.settle_open_span();
+        Ok(())
     }
 }

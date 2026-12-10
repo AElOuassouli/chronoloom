@@ -1,6 +1,7 @@
 //! A small validator for the subset of JSON Schema the crate emits: `$ref` to
 //! `$defs`, `type`, `const`, `enum`, `properties`, `required`,
-//! `additionalProperties`, `items`, `oneOf`, `anyOf`, `allOf` and `not`.
+//! `additionalProperties`, `items`, `minItems`, `maxItems`, `oneOf`, `anyOf`,
+//! `allOf` and `not`.
 //!
 //! A keyword it does not know panics, so a schema that starts using a new one
 //! is never checked only as far as this validator goes.
@@ -24,6 +25,8 @@ const KNOWN_KEYWORDS: &[&str] = &[
     "required",
     "additionalProperties",
     "items",
+    "minItems",
+    "maxItems",
     "oneOf",
     "anyOf",
     "allOf",
@@ -120,6 +123,19 @@ fn check(root: &Json, schema: &Json, instance: &Json, at: &str, problems: &mut V
             let property = properties.and_then(|properties| properties.get(name));
             if let Some(property) = property.or_else(|| object.get("additionalProperties")) {
                 check(root, property, value, &path, problems);
+            }
+        }
+    }
+    if let Json::Array(items) = instance {
+        let length = items.len() as u64;
+        if let Some(least) = object.get("minItems").and_then(Json::as_u64) {
+            if length < least {
+                problems.push(format!("{at}: {length} items, fewer than {least}"));
+            }
+        }
+        if let Some(most) = object.get("maxItems").and_then(Json::as_u64) {
+            if length > most {
+                problems.push(format!("{at}: {length} items, more than {most}"));
             }
         }
     }

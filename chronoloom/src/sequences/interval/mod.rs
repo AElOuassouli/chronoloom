@@ -90,8 +90,9 @@ pub(crate) use self::input::{sort_intervals, Bounds};
 ///
 /// Only the last span may be open. [`insert`] refuses a span ending after the
 /// instant the open span was opened, whether the start came in an earlier
-/// call, or in the same batch given to [`Sequence::record_batch`]; a span
-/// ending at or before it is accepted, and merges into the open span when it
+/// call, or in the same batch given to [`Sequence::record_batch`], where only
+/// closed intervals starting at that very instant are taken, as recorded
+/// across it; a span ending at or before it is accepted, and merges into the open span when it
 /// touches it. A start at the end of the last span re-opens it: the two read
 /// as one span, but [`end_at`] refuses an end at or before the start, so the
 /// span recorded before is never cut.
@@ -299,7 +300,7 @@ pub struct TimeIntervalSequence {
 /// recorded before. The timeline's observation time holds `since`, and the
 /// spans from `since` on are exactly the observed instants from it on.
 ///
-/// A saved or derived timeline may know the state active over
+/// A derived timeline may know the state active over
 /// `[since, recorded_until)` whatever the end: an end before `recorded_until`
 /// keeps that part. It lies inside the observation time, and is empty,
 /// `recorded_until == since`, otherwise. [`insert`] never adds to it, since it

@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "ObservationTime": {
+      "items": {
+        "format": "int64",
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "Unit": {
+      "oneOf": [
+        {
+          "const": "seconds",
+          "type": "string"
+        },
+        {
+          "const": "milliseconds",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "label": {
+      "type": "string"
+    },
+    "observation_time": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ObservationTime"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "type": {
+      "enum": [
+        "bool",
+        "integer",
+        "float",
+        "text",
+        "intervals"
+      ]
+    },
+    "unit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Unit"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "label",
+    "type"
+  ],
+  "type": "object"
+}

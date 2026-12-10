@@ -1,6 +1,7 @@
 //! Data in and out through `io`: a system or a sequence exported to a memory
 //! sink and imported back with its own description, however its events are
-//! cut into chunks, and what an import refuses.
+//! cut into chunks, and what an import refuses. With the `json-schema`
+//! feature, the full path too: the description saved as JSON and read back.
 
 #[path = "common/random.rs"]
 mod common;
@@ -8,6 +9,9 @@ mod common;
 mod events;
 #[path = "common/open_spans.rs"]
 mod open_spans;
+#[cfg(feature = "json-schema")]
+#[path = "common/schema_validator.rs"]
+mod validator;
 
 use std::error::Error as _;
 use std::fmt;
@@ -582,4 +586,95 @@ fn a_memory_source_gives_its_chunks_in_order_then_none() {
     assert_eq!(source.next_chunk(), Ok(Some(second)));
     assert_eq!(source.next_chunk(), Ok(None));
     assert_eq!(source.next_chunk(), Ok(None));
+}
+
+// The full path: description through JSON, data through memory
+
+/// The system `system` gives back when its description is saved as JSON and
+/// read back, and its data exported to memory and imported with the read
+/// description; checks on the way that the JSON holds the description only
+/// and validates against the system description schema.
+#[cfg(feature = "json-schema")]
+fn through_json_and_memory(system: &StreamSystem, context: &str) -> StreamSystem {
+    const SYSTEM_KEYS: [&str; 3] = ["mode", "observation_time", "streams"];
+    const STREAM_KEYS: [&str; 4] = ["type", "label", "unit", "observation_time"];
+
+    let text = serde_json::to_string(&system.description()).expect("a description serialises");
+    let document: serde_json::Value = serde_json::from_str(&text).expect("the text is JSON");
+    let problems = validator::validate(
+        &chronoloom::configuration::system_description_json_schema(),
+        &document,
+    );
+    assert!(problems.is_empty(), "{context}: {problems:?} in {text}");
+    let keys = |object: &serde_json::Value| -> Vec<String> {
+        object
+            .as_object()
+            .expect("a description is a JSON object")
+            .keys()
+            .cloned()
+            .collect()
+    };
+    for key in keys(&document) {
+        assert!(
+            SYSTEM_KEYS.contains(&key.as_str()),
+            "{context}: `{key}` in {text}"
+        );
+    }
+    for stream in document["streams"]
+        .as_array()
+        .expect("the streams are a list")
+    {
+        for key in keys(stream) {
+            assert!(
+                STREAM_KEYS.contains(&key.as_str()),
+                "{context}: `{key}` in {text}"
+            );
+        }
+    }
+
+    let description: SystemDescription = serde_json::from_str(&text).expect("the text loads");
+    assert_eq!(description, system.description(), "{context}");
+    imported(&description, exported(system))
+        .unwrap_or_else(|error| panic!("{context}: {error} for {system:?}"))
+}
+
+#[cfg(feature = "json-schema")]
+#[test]
+fn a_system_round_trips_through_a_json_description_and_memory() {
+    for_each_seed(property_cases(), |random, seed| {
+        let system = drawn_system(random);
+        let back = through_json_and_memory(&system, &format!("seed {seed}"));
+        assert_eq!(back, system, "seed {seed}");
+        let up = back.intervals("up").expect("the timeline is imported");
+        assert_open_span_observed(up, &format!("seed {seed}"));
+    });
+}
+
+#[cfg(feature = "json-schema")]
+#[test]
+fn an_empty_or_never_observed_system_round_trips_through_a_json_description_and_memory() {
+    let empty = StreamSystem::live();
+    let back = through_json_and_memory(&empty, "empty");
+    assert_eq!(back, empty);
+    assert_eq!(back.mode(), DatasetMode::Live);
+
+    let mut observed_empty = StreamSystem::batch();
+    observed_empty
+        .set_observation_time(ObservationTime::new(-3, 8).unwrap())
+        .unwrap();
+    assert_eq!(
+        through_json_and_memory(&observed_empty, "observed, empty"),
+        observed_empty
+    );
+
+    let mut never_observed = StreamSystem::batch();
+    let mut up = TimeIntervalSequence::new("up");
+    up.set_unit(Some(Unit::Seconds));
+    never_observed.insert_stream(up).unwrap();
+    never_observed
+        .insert_stream(TimePointSequence::<String>::new("name"))
+        .unwrap();
+    let back = through_json_and_memory(&never_observed, "never observed");
+    assert_eq!(back, never_observed);
+    assert_eq!(back.observation_time(), None);
 }

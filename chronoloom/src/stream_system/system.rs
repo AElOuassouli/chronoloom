@@ -306,8 +306,7 @@ impl StreamSystem {
     /// it is, it widens every stream to the whole range, so instants nobody
     /// recorded read known inactive and an open span is stored up to the end
     /// of time. Narrow it to your own window first, with
-    /// [`TimeIntervalSequence::with_observation_time`] or
-    /// [`TimePointSequence::with_observation_time`].
+    /// [`Sequence::with_observation_time`].
     ///
     /// # Errors
     ///

@@ -219,8 +219,10 @@
   - The open span of a timeline is written from its start with the end `null`;
     a closed span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
-  `serde_json`): `schemars::JsonSchema` for `DType`, `Unit` and the types of
-  an expression (see `Expression` below).
+  `serde_json`, the latter with `float_roundtrip` on): `schemars::JsonSchema`
+  for `DType`, `Unit` and the types of an expression (see `Expression`
+  below), such as `schemars::schema_for!(Expression)`, the schema of a saved
+  expression.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.

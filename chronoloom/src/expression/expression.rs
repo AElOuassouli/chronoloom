@@ -111,6 +111,19 @@ use crate::primitives::Timestamp;
 /// Behind the `serde` feature, an expression is saved as its tree, each leaf
 /// `{"leaf": name}` and each node `{"apply": {"operator": .., "arguments":
 /// [..]}}`, and reads back to the same tree, so it writes the same notation.
+/// Behind the `json-schema` feature, `schemars` gives the JSON Schema of
+/// that document, which another program can check a saved expression
+/// against:
+///
+/// ```
+/// # #[cfg(feature = "json-schema")]
+/// # {
+/// use chronoloom::expression::Expression;
+///
+/// let schema = serde_json::to_value(schemars::schema_for!(Expression)).unwrap();
+/// assert_eq!(schema["title"], "Expression");
+/// # }
+/// ```
 ///
 /// [`StreamSystem::evaluate`]: crate::StreamSystem::evaluate
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

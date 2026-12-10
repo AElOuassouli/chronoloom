@@ -42,10 +42,117 @@ fn chunk<const N: usize>(entries: [(&str, Vec<Event>); N]) -> Chunk {
         .collect()
 }
 
+/// The non-finite floats [`with_edge_values`] draws.
+const NON_FINITE: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+
+/// `events` for a stream of `shape`, with the values import must carry
+/// through a stream system: for a point stream, one time in four a point
+/// stamped `i64::MAX` (`Timestamp::MAX`), which no observation time covers;
+/// for a float stream, each value one time in six `NaN` or an infinity.
+fn with_edge_values(
+    random: &mut Random,
+    shape: Option<DType>,
+    mut events: Vec<Event>,
+) -> Vec<Event> {
+    let Some(dtype) = shape else {
+        return events;
+    };
+    if random.chance(1, 4) {
+        events.push(point(i64::MAX, events::value(random, dtype)));
+    }
+    if dtype == DType::Float {
+        for event in &mut events {
+            if let Event::Point(drawn) = event {
+                if random.chance(1, 6) {
+                    let value = NON_FINITE[random.below(3) as usize];
+                    *drawn = TimePointEvent::new(drawn.timestamp(), Value::from(value));
+                }
+            }
+        }
+    }
+    events
+}
+
+/// Whether `events` holds a point stamped `i64::MAX`, or a float not finite.
+fn holds_edge_values(events: &[Event]) -> (bool, bool) {
+    let at_end = events
+        .iter()
+        .any(|event| matches!(event, Event::Point(point) if point.timestamp() == i64::MAX));
+    let not_finite = events.iter().any(
+        |event| matches!(event, Event::Point(point) if matches!(point.value(), Value::Float(value) if !value.is_finite())),
+    );
+    (at_end, not_finite)
+}
+
+/// Whether `sequence` holds a `NaN`, which equality never finds equal.
+fn holds_nan(sequence: &Sequence) -> bool {
+    sequence.events().iter().any(
+        |event| matches!(event, Event::Point(point) if matches!(point.value(), Value::Float(value) if value.is_nan())),
+    )
+}
+
+/// Whether two values are the same, a float by its bits, so that `NaN` is
+/// the same as itself where equality says it is not.
+fn same_value(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Float(left), Value::Float(right)) => left.to_bits() == right.to_bits(),
+        _ => left == right,
+    }
+}
+
+/// Whether two lists of events are the same, values compared by
+/// [`same_value`].
+fn same_events(left: &[Event], right: &[Event]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|pair| match pair {
+            (Event::Point(left), Event::Point(right)) => {
+                left.timestamp() == right.timestamp() && same_value(left.value(), right.value())
+            }
+            (left, right) => left == right,
+        })
+}
+
+/// Asserts `back` equals `sequence`; when `sequence` holds a `NaN`, which
+/// equality never finds equal, that their descriptions are equal and their
+/// events the same by [`same_events`], which together rebuild a sequence.
+fn assert_same_sequence(back: &Sequence, sequence: &Sequence, context: &str) {
+    if !holds_nan(sequence) {
+        assert_eq!(back, sequence, "{context}");
+    } else {
+        assert_eq!(back.description(), sequence.description(), "{context}");
+        assert!(
+            same_events(&back.events(), &sequence.events()),
+            "{context}: {back:?} is not {sequence:?}"
+        );
+    }
+}
+
+/// Asserts `back` equals `system`, its streams compared by
+/// [`assert_same_sequence`] when one holds a `NaN`.
+fn assert_same_system(back: &StreamSystem, system: &StreamSystem, context: &str) {
+    let nan = system
+        .labels()
+        .any(|label| holds_nan(system.get(label).expect("a listed label is held")));
+    if !nan {
+        assert_eq!(back, system, "{context}");
+    } else {
+        assert_eq!(back.description(), system.description(), "{context}");
+        for label in system.labels() {
+            let sequence = system.get(label).expect("a listed label is held");
+            let imported = back
+                .get(label)
+                .unwrap_or_else(|| panic!("{context}: `{label}` is imported"));
+            assert_same_sequence(imported, sequence, &format!("{context}, `{label}`"));
+        }
+    }
+}
+
 /// A random system: a stream of every dtype and a timeline, each with a unit
 /// one time in two and its last span sometimes open, and a timeline that may
-/// be open with something recorded across its open instant; its observation
-/// time widened at random, or never observed when nothing was recorded.
+/// be open with something recorded across its open instant; the point streams
+/// sometimes with a point stamped `i64::MAX`, the float one with `NaN` and
+/// infinities (see [`with_edge_values`]); its observation time widened at
+/// random, or never observed when nothing was recorded.
 fn drawn_system(random: &mut Random) -> StreamSystem {
     let mut system = if random.chance(1, 2) {
         StreamSystem::batch()
@@ -55,13 +162,9 @@ fn drawn_system(random: &mut Random) -> StreamSystem {
     let shapes = events::DTYPES.iter().copied().map(Some).chain([None]);
     for (index, shape) in shapes.enumerate() {
         let mut sequence = events::empty_sequence(random, &format!("stream {index}"), shape);
+        let drawn = events::accepted(random, shape, common::DOMAIN_START, common::DOMAIN_END);
         sequence
-            .record_batch(events::accepted(
-                random,
-                shape,
-                common::DOMAIN_START,
-                common::DOMAIN_END,
-            ))
+            .record_batch(with_edge_values(random, shape, drawn))
             .expect("events drawn for the sequence's shape and dtype are accepted");
         system
             .insert_stream(sequence)
@@ -106,7 +209,7 @@ fn imported(
 
 #[test]
 fn a_system_round_trips_through_memory() {
-    let mut open_spans = 0;
+    let (mut open_spans, mut at_end, mut not_finite) = (0, 0, 0);
     for_each_seed(property_cases(), |random, seed| {
         let system = drawn_system(random);
         open_spans += u64::from(
@@ -114,9 +217,18 @@ fn a_system_round_trips_through_memory() {
                 .intervals("up")
                 .is_some_and(|up| up.open_start().is_some()),
         );
+        let (ends, floats) = system
+            .labels()
+            .fold((false, false), |(ends, floats), label| {
+                let events = system.get(label).expect("a listed label is held").events();
+                let (end, float) = holds_edge_values(&events);
+                (ends || end, floats || float)
+            });
+        at_end += u64::from(ends);
+        not_finite += u64::from(floats);
         let back = imported(&system.description(), exported(&system))
             .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
-        assert_eq!(back, system, "seed {seed}");
+        assert_same_system(&back, &system, &format!("seed {seed}"));
         assert_eq!(back.description(), system.description(), "seed {seed}");
         let up = back.intervals("up").expect("the timeline is imported");
         assert_open_span_observed(up, &format!("seed {seed}"));
@@ -124,6 +236,14 @@ fn a_system_round_trips_through_memory() {
     assert!(
         open_spans * 4 > property_cases(),
         "some systems hold an open span: {open_spans} did"
+    );
+    assert!(
+        at_end * 4 > property_cases(),
+        "some systems hold a point stamped `i64::MAX`: {at_end} did"
+    );
+    assert!(
+        not_finite * 4 > property_cases(),
+        "some systems hold a float not finite: {not_finite} did"
     );
 }
 
@@ -138,7 +258,7 @@ fn every_sequence_round_trips_through_memory() {
             let mut source = MemorySource::from(sink.into_chunks());
             let back = io::import_sequence(&sequence.description(), &mut source)
                 .unwrap_or_else(|error| panic!("seed {seed}, `{label}`: {error}"));
-            assert_eq!(&back, sequence, "seed {seed}, `{label}`");
+            assert_same_sequence(&back, sequence, &format!("seed {seed}, `{label}`"));
         }
     });
 }
@@ -298,7 +418,7 @@ fn imports_do_not_depend_on_how_the_events_are_cut_into_chunks() {
         ] {
             let back = imported(&description, chunks.clone())
                 .unwrap_or_else(|error| panic!("seed {seed}, {how}: {error} for {chunks:?}"));
-            assert_eq!(back, system, "seed {seed}, {how}: {chunks:?}");
+            assert_same_system(&back, &system, &format!("seed {seed}, {how}: {chunks:?}"));
         }
     });
     assert!(
@@ -644,7 +764,7 @@ fn a_system_round_trips_through_a_json_description_and_memory() {
     for_each_seed(property_cases(), |random, seed| {
         let system = drawn_system(random);
         let back = through_json_and_memory(&system, &format!("seed {seed}"));
-        assert_eq!(back, system, "seed {seed}");
+        assert_same_system(&back, &system, &format!("seed {seed}"));
         let up = back.intervals("up").expect("the timeline is imported");
         assert_open_span_observed(up, &format!("seed {seed}"));
     });

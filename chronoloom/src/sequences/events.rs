@@ -16,9 +16,15 @@ impl Sequence {
     /// Recording them with [`record_batch`] into an empty sequence of the same
     /// shape, dtype, label and unit, then widening its observation time to
     /// this sequence's, gives a sequence equal to this one, and the events of
-    /// that sequence equal these.
+    /// that sequence equal these. The widening goes through a
+    /// [`StreamSystem`] (as [`io::import_sequence`] does), since a standalone
+    /// [`with_observation_time`] drops the points stamped [`Timestamp::MAX`].
     ///
     /// [`record_batch`]: Sequence::record_batch
+    /// [`StreamSystem`]: crate::stream_system::StreamSystem
+    /// [`io::import_sequence`]: crate::io::import_sequence
+    /// [`with_observation_time`]: Sequence::with_observation_time
+    /// [`Timestamp::MAX`]: crate::Timestamp
     #[must_use]
     pub fn events(&self) -> Vec<Event> {
         match_sequence!(

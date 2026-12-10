@@ -228,8 +228,9 @@
   order), a timeline's spans as `Event::Interval`, the open span cut at the
   instant it was (re-)opened, with what was recorded across that instant as a
   closed interval starting there. Recorded into an empty sequence of the same
-  description, then widened to the original's observation time, they give a
-  sequence equal to it.
+  description, then widened to the original's observation time through a
+  stream system (as `io::import_sequence` does), they give a sequence equal to
+  it.
 - Module `io`, data in and out of sequences and systems, with no feature and
   no dependency: `Chunk`, events by stream label (what
   `StreamSystem::record_batch` takes); the traits `Source` (`next_chunk`,

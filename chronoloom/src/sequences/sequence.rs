@@ -187,6 +187,41 @@ impl Sequence {
         )
     }
 
+    /// This sequence observed over `observation_time` instead, as the
+    /// sequence inside sets it: [`TimePointSequence::with_observation_time`]
+    /// drops the events outside it, [`TimeIntervalSequence::with_observation_time`]
+    /// clips the spans to it and settles an open span.
+    ///
+    /// An operator's result is observed over [`ObservationTime::everything`],
+    /// so this narrows it to a window of your own without matching on its
+    /// variant first:
+    ///
+    /// ```
+    /// use chronoloom::expression::Expression;
+    /// use chronoloom::primitives::TimeIntervalEvent;
+    /// use chronoloom::{ObservationTime, StreamSystem, TimeIntervalSequence};
+    ///
+    /// let mut room = StreamSystem::batch();
+    /// room.insert_stream(TimeIntervalSequence::from_spans("a", vec![TimeIntervalEvent::span(0, 10)?]))?;
+    /// room.insert_stream(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(5, 30)?]))?;
+    /// let result = room.evaluate(&Expression::leaf("a").and(Expression::leaf("b")))?;
+    /// assert_eq!(result.observation_time(), Some(ObservationTime::everything()));
+    ///
+    /// let window = ObservationTime::new(0, 100)?;
+    /// let narrowed = result.with_observation_time(window);
+    /// assert_eq!(narrowed.observation_time(), Some(window));
+    /// assert_eq!(narrowed.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_observation_time(self, observation_time: ObservationTime) -> Self {
+        match_sequence!(
+            self,
+            points => Self::from(points.with_observation_time(observation_time)),
+            timeline => Self::Interval(timeline.with_observation_time(observation_time))
+        )
+    }
+
     /// Widen the observation time to `observation_time`, which covers it,
     /// cutting nothing; an open span is extended to the new end.
     pub(crate) fn widen_observation_time(&mut self, observation_time: ObservationTime) {

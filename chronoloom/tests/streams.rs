@@ -738,6 +738,70 @@ fn a_sequence_reports_its_shape_and_size() -> Result<(), IntervalError> {
 }
 
 #[test]
+fn with_observation_time_narrows_a_point_sequence_of_every_dtype() {
+    let window = ObservationTime::new(0, 20).unwrap();
+    for (dtype, mut sequence) in one_stream_of_each_dtype() {
+        let Event::Point(recorded) = one_point_of(dtype) else {
+            unreachable!("one_point_of gives a point");
+        };
+        let events = [-5, 0, 10, 19, 20, 50].map(|timestamp| {
+            Event::Point(TimePointEvent::new(timestamp, recorded.value().clone()))
+        });
+        sequence.record_batch(events).unwrap();
+
+        let narrowed = sequence.clone().with_observation_time(window);
+
+        assert_eq!(narrowed.dtype(), Some(dtype));
+        assert_eq!(narrowed.label(), "reading");
+        assert_eq!(narrowed.observation_time(), Some(window));
+        assert_eq!(narrowed.len(), 3, "{dtype:?}: 0, 10 and 19 stay");
+        let expected = match sequence {
+            Sequence::Bool(points) => Sequence::from(points.with_observation_time(window)),
+            Sequence::Integer(points) => Sequence::from(points.with_observation_time(window)),
+            Sequence::Float(points) => Sequence::from(points.with_observation_time(window)),
+            Sequence::Text(points) => Sequence::from(points.with_observation_time(window)),
+            other => unreachable!("{} is a point sequence", other.label()),
+        };
+        assert_eq!(narrowed, expected);
+    }
+}
+
+#[test]
+fn with_observation_time_narrows_a_timeline_and_settles_its_open_span() {
+    let mut up = Sequence::from(TimeIntervalSequence::new("up"));
+    up.record_batch([
+        interval(-10, Some(5)),
+        interval(8, Some(12)),
+        interval(15, None),
+    ])
+    .unwrap();
+
+    // The window ends after the open span starts: it stays open.
+    let narrowed = up
+        .clone()
+        .with_observation_time(ObservationTime::new(0, 20).unwrap());
+    assert_eq!(
+        narrowed.observation_time(),
+        ObservationTime::new(0, 20).ok()
+    );
+    assert_eq!(
+        Some(&narrowed),
+        up.as_time_interval()
+            .cloned()
+            .map(|timeline| Sequence::Interval(
+                timeline.with_observation_time(ObservationTime::new(0, 20).unwrap())
+            ))
+            .as_ref()
+    );
+    assert_eq!(narrowed.as_time_interval().unwrap().open_start(), Some(15));
+
+    // The window ends before the open span starts: it is closed and cut.
+    let closed = up.with_observation_time(ObservationTime::new(0, 10).unwrap());
+    assert_eq!(sequence_bounds(&closed), [(0, 5), (8, 10)]);
+    assert!(!closed.as_time_interval().unwrap().is_open());
+}
+
+#[test]
 fn a_system_can_move_between_threads() {
     fn assert_send_and_sync<T: Send + Sync>() {}
 

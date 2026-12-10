@@ -199,13 +199,13 @@ Since a result is observed everywhere, `StreamSystem::insert_stream` given
 it as it is widens every stream of the system to the whole range: instants
 nobody recorded then read known inactive, and an open span is stored up to
 `i64::MAX`. Narrow the result to your own window first, with
-`with_observation_time` on the timeline or point sequence inside it:
+`Sequence::with_observation_time`:
 
 ```rust
 use std::collections::BTreeMap;
 
 use chronoloom::expression::Expression;
-use chronoloom::{Event, ObservationTime, Sequence, StreamSystem, TimeIntervalSequence};
+use chronoloom::{Event, ObservationTime, StreamSystem, TimeIntervalSequence};
 
 let mut room = StreamSystem::batch();
 room.insert_stream(TimeIntervalSequence::new("a")).unwrap();
@@ -226,7 +226,6 @@ widened.insert_stream(both.clone()).unwrap();
 assert_eq!(widened.observation_time(), Some(ObservationTime::everything()));
 
 // Narrowed to the room's window first, the room keeps its own.
-let Sequence::Interval(both) = both else { unreachable!("a ∧ b is a timeline") };
 room.insert_stream(both.with_observation_time(window)).unwrap();
 assert_eq!(room.observation_time(), Some(window));
 ```

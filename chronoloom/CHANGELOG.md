@@ -309,6 +309,10 @@
   over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
   also re-exported from `expression`.
+- `Sequence::with_observation_time(observation_time)`, the sequence inside
+  observed over `observation_time` instead, as its own
+  `with_observation_time` sets it: an operator's result, observed
+  everywhere, narrows to a window without a match on its variant.
 
 ## Changed
 

@@ -1002,11 +1002,8 @@ fn inserting_a_result_widens_the_system_unless_it_is_narrowed_first() {
     assert!(a.is_observed(500) && !a.contains(500));
 
     // Narrowed to the system's window first: the system keeps its own.
-    let Sequence::Interval(timeline) = result else {
-        panic!("a ∧ b is a timeline");
-    };
     system
-        .insert_stream(timeline.with_observation_time(window))
+        .insert_stream(result.with_observation_time(window))
         .unwrap();
     assert_observed_over(&system, Some(window));
     assert_eq!(system.intervals("a ∧ b").unwrap()[0].bounds(), (5, 10));

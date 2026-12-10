@@ -3,7 +3,7 @@
 Set algebra over time points and intervals, in a small Rust library with no
 dependencies unless you ask for the optional `serde` or `json-schema`
 feature. Events become timelines, timelines combine with set operations, and
-formulas run over a recording held whole.
+expressions describe new timelines as data.
 
 The library is three layers, each usable on its own and each built on the one
 beneath it:
@@ -19,9 +19,8 @@ beneath it:
 
 Over any of the first two layers, an `Expression` is a tree of operators
 over named leaves (`transform(a ∧ ¬b, 2, 5)`), evaluated over events or over
-sequences, a stream system's included. Over a stream system, a `Processor` is
-a formula that turns points into timelines and timelines into new ones. Behind features, systems and processors
-save and load, and a processor has a JSON Schema.
+sequences, a stream system's included. Behind the `serde` feature, sequences
+and systems save and load.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
 intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
@@ -32,8 +31,7 @@ The guide follows the layers: [primitives](primitives.md);
 [what was observed](what-was-observed.md) (and the datasets a stream system
 describes), [open spans](open-spans.md) and
 [recording events](recording-events.md); [stream systems](stream-systems.md);
-then [expressions](expressions.md), the [processors](processors.md) evaluated over a system,
-[cleaning a stream](cleaning-a-stream.md), and
+then [expressions](expressions.md) and
 [saving and loading](saving-and-loading.md). What the library does not do yet
 is in [not here yet](not-here-yet.md), with the modes of a stream system.
 

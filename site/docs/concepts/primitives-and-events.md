@@ -71,7 +71,7 @@ end.</figcaption>
 
 ## Event
 
-An event is a time point or an interval that carries data: an attribute and a value. The attribute says what is
-measured or which state is described, such as the temperature or "door open"; the value is the measurement, such
-as 21.5 degrees. A time point event is a pair $(t, v)$, an interval event a pair $([s, e), v)$, both under their
-attribute. In a stream system the values of time points are of four types: boolean, integer, float and text.
+An event is a time point or an interval that carries a value: the measurement, such as 21.5 degrees. A time
+point event is a pair $(t, v)$, an interval event a pair $([s, e), v)$. What is measured or which state is
+described, such as the temperature or "door open", is not part of the event: it is the label of the sequence that
+holds it. In a stream system the values of time points are of four types: boolean, integer, float and text.

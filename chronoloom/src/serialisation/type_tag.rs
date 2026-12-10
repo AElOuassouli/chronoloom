@@ -1,5 +1,5 @@
-//! The `"type"` tag of a stream or a pattern, the name of a [`DType`]: read as
-//! text only (UTF-8 bytes included), and read for the error that names it.
+//! The `"type"` tag of a stream, the name of a [`DType`](crate::DType): read
+//! as text only (UTF-8 bytes included).
 
 use core::fmt;
 use core::marker::PhantomData;
@@ -7,9 +7,7 @@ use core::marker::PhantomData;
 use serde::de::{self, value, DeserializeSeed, IntoDeserializer, MapAccess};
 use serde::{Deserialize, Deserializer};
 
-use crate::primitives::DType;
-
-/// The name of the field that tags a stream's sequence or a pattern.
+/// The name of the field that tags a stream's sequence.
 const TAG: &str = "type";
 
 /// A body tagged by its `"type"` field, read by `T`'s own tagged reading,
@@ -176,47 +174,5 @@ impl de::Visitor<'_> for TextTagVisitor {
             Ok(name) => self.visit_string(name),
             Err(error) => self.visit_bytes(error.as_bytes()),
         }
-    }
-}
-
-/// The `"type"` field of a body, read as text next to the tagged body it also
-/// selects, so a body whose tag names no reader is refused naming the tag.
-///
-/// It is read with `#[serde(flatten)]` after the tagged body: the body reads
-/// the field without taking it, and this takes it. A pattern is small, so
-/// reading it twice costs little; a point stream is not read this way.
-#[derive(Deserialize)]
-pub(crate) struct TypeTag {
-    #[serde(rename = "type")]
-    name: String,
-}
-
-impl TypeTag {
-    /// Why the tag names no dtype: the error of the deserialisation of [`DType`],
-    /// which names the tag and the dtypes it expects.
-    pub(crate) fn unknown_dtype(&self) -> String {
-        let read: Result<DType, value::Error> =
-            DType::deserialize(self.name.as_str().into_deserializer());
-        match read {
-            Err(error) => error.to_string(),
-            Ok(dtype) => format!("the dtype `{dtype}` has no reader"),
-        }
-    }
-}
-
-/// The value types of the listed dtypes, by their Rust names.
-macro_rules! value_types_with {
-    ([] $($variant:ident($type:ty),)*) => {
-        &[$(stringify!($type),)*]
-    };
-}
-
-/// The value types of the dtypes, `bool, i64, f64 and String`, for a message.
-pub(crate) fn supported_value_types() -> String {
-    let types: &[&str] = crate::sequences::dtypes!(value_types_with,);
-    match types.split_last() {
-        Some((last, [])) => (*last).to_owned(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
     }
 }

@@ -2,12 +2,12 @@
 //!
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
-//! half-open intervals, the operations that combine them, and processors that
-//! derive timelines from events over a recording held whole. This page names
+//! half-open intervals, the operations that combine them, and expressions that
+//! derive timelines from events. This page names
 //! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
 //! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
-//! pages, and the full guide, processors and saving included, is in the
+//! pages, and the full guide, saving included, is in the
 //! [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).
 //!
 //! The library is three layers, each usable alone and each built on the one
@@ -102,23 +102,12 @@
 //! names it as data. Live mode is a placeholder for now, behaving exactly as
 //! batch mode. [`StreamSystem::record_batch`] records into the streams by
 //! label, all or nothing across them, refusing with a [`RecordError`]. A
-//! recorded stream is never rewritten: cleaning one is evaluating a processor
-//! and inserting its output as a new stream. The system's observation time,
+//! recorded stream is never rewritten: cleaning one is evaluating an expression
+//! and inserting its result as a new stream. The system's observation time,
 //! when it was recording, is every stream's: recording and inserting grow it,
 //! [`StreamSystem::set_observation_time`] widens it, and, as a dataset,
 //! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow it and every
 //! stream to an observation time or a window of time at once.
-//!
-//! # Processors
-//!
-//! A [`Formula`] describes a state as data: active between one kind of event
-//! and the next, held for a duration after an event, or wherever other states
-//! are. A [`Processor`] is one recipe: its
-//! id, the inputs it reads, a formula over them, and the one output it
-//! produces; it is how point sequences become timelines, and timelines become
-//! new ones. [`Processor::evaluate`] runs one over the data a [`StreamSystem`]
-//! holds. [`Processor::with_input`] declares what a processor expects of its
-//! inputs, and [`Processor::validate`] lists every problem without a system.
 //!
 //! # Expressions
 //!
@@ -138,12 +127,10 @@
 //!
 //! # Saving and loading
 //!
-//! With the `serde` feature, sequences, systems and processors are saved and
+//! With the `serde` feature, sequences and systems are saved and
 //! loaded with any self-describing format, as documents that start with a format version and
 //! are validated when read, so a document that loads is always a valid value.
-//! The `serialisation` module (present with the feature) documents the format,
-//! and with the `json-schema` feature it also gives the JSON Schema of a
-//! processor.
+//! The `serialisation` module (present with the feature) documents the format.
 //!
 //! # Intervals are half-open
 //!
@@ -241,16 +228,6 @@ struct GuideStreamSystems;
 #[doc = include_str!("../guide/expressions.md")]
 struct GuideExpressions;
 
-/// Runs the examples of the guide's chapter on processors.
-#[cfg(doctest)]
-#[doc = include_str!("../guide/processors.md")]
-struct GuideProcessors;
-
-/// Runs the examples of the guide's chapter on cleaning a stream.
-#[cfg(doctest)]
-#[doc = include_str!("../guide/cleaning-a-stream.md")]
-struct GuideCleaningAStream;
-
 /// Compiles the guide's chapter on saving and loading. Its examples need the
 /// `serde` feature, so they are ignored here and run as doctests of the
 /// `serialisation` module.
@@ -264,10 +241,7 @@ struct GuideSavingAndLoading;
 struct GuideNotHereYet;
 
 pub mod expression;
-mod operator;
 pub mod primitives;
-pub mod processing;
-pub mod processor;
 pub mod sequences;
 #[cfg(feature = "serde")]
 pub mod serialisation;
@@ -277,8 +251,6 @@ pub use primitives::{
     DType, Event, IntervalError, Temporal, TimeIntervalEvent, TimePointEvent, Timestamp, Value,
     ValueTypeError,
 };
-pub use processing::{Condition, Events, Formula, Input, Pattern, ProcessError, Recipe};
-pub use processor::{Processor, ProcessorId};
 pub use sequences::{
     ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence, Unit,
 };

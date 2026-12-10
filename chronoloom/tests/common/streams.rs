@@ -1,7 +1,6 @@
-//! The determinism generator of the stream system tests: random processors
-//! (step values, text patterns and chains), and random streams of
-//! events, recorded in time order a few at a time, over the empty streams the
-//! processors read.
+//! The determinism generator of the stream system tests: random streams of
+//! events, recorded in time order a few at a time, over a set of empty
+//! streams.
 
 #![allow(dead_code, reason = "each test file uses some of these")]
 
@@ -9,8 +8,7 @@ use std::collections::BTreeMap;
 
 use chronoloom::stream_system::StreamSystem;
 use chronoloom::{
-    Condition, Event, Events, Formula, Pattern, Processor, Recipe, TimeIntervalEvent,
-    TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
+    Event, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
 use super::common::{observation_time, spans, Random, DOMAIN_END, DOMAIN_START};
@@ -20,140 +18,14 @@ pub type Batch = BTreeMap<String, Vec<Event>>;
 
 const STEPS: u64 = 36;
 
-/// The inputs a random processor may read.
+/// The streams of the generator, by what they hold.
 pub const POINT_INPUTS: [&str; 2] = ["p", "q"];
 pub const STATE_INPUTS: [&str; 2] = ["s", "t"];
 pub const TEXT_INPUTS: [&str; 1] = ["r"];
 
-/// The streams a formula may read, by what they hold.
-struct Pools {
-    states: Vec<String>,
-    numbers: Vec<String>,
-    texts: Vec<String>,
-}
-
 /// A text value the way a sensor message looks: one of a few words.
 fn word(random: &mut Random) -> String {
     ["idle", "open", "shut"][random.below(3) as usize].to_owned()
-}
-
-fn text_condition(random: &mut Random) -> Condition<String> {
-    match random.below(4) {
-        0 => Condition::Equals(word(random)),
-        1 => Condition::NotEquals(word(random)),
-        2 => Condition::In(vec![word(random), word(random)]),
-        _ => Condition::Any,
-    }
-}
-
-fn number_condition(random: &mut Random) -> Condition<i64> {
-    let bound = random.between(0, 4);
-    match random.below(5) {
-        0 => Condition::Equals(bound),
-        1 => Condition::Less(bound),
-        2 => Condition::GreaterOrEqual(bound),
-        3 => Condition::Not(Box::new(Condition::Equals(bound))),
-        _ => Condition::Any,
-    }
-}
-
-fn pick(random: &mut Random, ids: &[String]) -> String {
-    ids[random.below(ids.len() as u64) as usize].clone()
-}
-
-fn pattern(random: &mut Random, pools: &Pools) -> Pattern {
-    if random.chance(1, 4) {
-        Pattern::new(pick(random, &pools.texts), text_condition(random))
-    } else {
-        Pattern::new(pick(random, &pools.numbers), number_condition(random))
-    }
-}
-
-fn leaf(random: &mut Random, pools: &Pools) -> Formula {
-    match random.below(5) {
-        0 => Formula::state(pick(random, &pools.states)),
-        1 => Formula::occurs(pattern(random, pools)),
-        2 => Formula::hold(pattern(random, pools), random.between(1, 5)),
-        _ => Formula::between(pattern(random, pools), pattern(random, pools)),
-    }
-}
-
-fn formula(random: &mut Random, pools: &Pools, depth: u32) -> Formula {
-    if depth == 0 || random.chance(1, 3) {
-        return leaf(random, pools);
-    }
-
-    match random.below(4) {
-        0 => !formula(random, pools, depth - 1),
-        1 => {
-            let (alpha, beta) = (random.between(-3, 4), random.between(-3, 4));
-            formula(random, pools, depth - 1).shift(alpha, beta)
-        }
-        choice => {
-            let parts = (0..random.between(2, 4))
-                .map(|_| formula(random, pools, depth - 1))
-                .collect();
-            if choice == 2 {
-                Formula::And(parts)
-            } else {
-                Formula::Or(parts)
-            }
-        }
-    }
-}
-
-/// Up to four processors, each of which may read the outputs of the ones
-/// before it, with no two of the same formula. Their ids run against the order
-/// they read each other in: the first is `p4`, the last `p1`.
-pub fn processors(random: &mut Random) -> Vec<Processor> {
-    let mut pools = Pools {
-        states: STATE_INPUTS.map(String::from).to_vec(),
-        numbers: POINT_INPUTS.map(String::from).to_vec(),
-        texts: TEXT_INPUTS.map(String::from).to_vec(),
-    };
-    let mut processors: Vec<Processor> = Vec::new();
-
-    for index in 0..random.between(1, 5) {
-        let id = format!("x{index}");
-        let (recipe, pool): (Recipe, _) = match random.below(5) {
-            0 | 1 => (formula(random, &pools, 3).into(), &mut pools.states),
-            4 => {
-                // The repeats of numbers or of texts, whatever reads them.
-                let numbers = random.chance(1, 2);
-                let pool = if numbers {
-                    &mut pools.numbers
-                } else {
-                    &mut pools.texts
-                };
-                let from = pick(random, pool);
-                (Events::changes(from).into(), pool)
-            }
-            3 => {
-                let read = Pattern::new(pick(random, &pools.texts), text_condition(random));
-                (Events::Matching(read).into(), &mut pools.texts)
-            }
-            _ => {
-                let read = Pattern::new(pick(random, &pools.numbers), number_condition(random));
-                (Events::Matching(read).into(), &mut pools.numbers)
-            }
-        };
-        // Labels are unique among derived streams: a repeated formula is left out.
-        let label = recipe.to_string();
-        if processors
-            .iter()
-            .any(|other| other.recipe().to_string() == label)
-        {
-            continue;
-        }
-        processors.push(Processor::new(
-            format!("p{}", 4 - index),
-            id.as_str(),
-            recipe,
-        ));
-        pool.push(id);
-    }
-
-    processors
 }
 
 // Random streams
@@ -254,7 +126,7 @@ pub fn stream(random: &mut Random) -> Stream {
     Stream { from, ops, horizon }
 }
 
-/// The streams the generator's processors read, empty.
+/// The streams of the generator, empty.
 pub fn empty_streams() -> StreamSystem {
     let mut streams = StreamSystem::batch();
     for id in POINT_INPUTS {

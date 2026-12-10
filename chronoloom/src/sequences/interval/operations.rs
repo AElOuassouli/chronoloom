@@ -9,7 +9,6 @@
 //! they have the same one, and has none otherwise. It is observed over the
 //! instants both operands are observed over, and its spans are cut to them.
 
-use crate::primitives::TimeIntervalEvent;
 use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::Unit;
 
@@ -18,7 +17,7 @@ use super::ongoing::{
     difference_since, intersection_since, symmetric_difference_since, union_since,
 };
 use super::TimeIntervalSequence;
-use crate::primitives::interval::spans::{intersection_spans, union_spans};
+use crate::primitives::interval::spans::{difference_spans, intersection_spans, union_spans};
 
 impl TimeIntervalSequence {
     /// The instants covered by **either** timeline.
@@ -227,62 +226,4 @@ impl TimeIntervalSequence {
             None
         }
     }
-}
-
-/// The part of `first` not covered by `second`, normalized, in one pass.
-pub(crate) fn difference_spans(
-    first: &[TimeIntervalEvent<()>],
-    second: &[TimeIntervalEvent<()>],
-) -> Vec<TimeIntervalEvent<()>> {
-    // `cursor` is the first instant of the current span not yet accounted
-    // for. Starting it needs a first span, so an empty timeline is done
-    // before the loop begins.
-    let Some(head) = first.first() else {
-        return Vec::new();
-    };
-
-    let mut spans = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    let mut cursor = head.start();
-
-    while let Some(mine) = first.get(i) {
-        match second.get(j) {
-            // Nothing of `second` reaches into what is left of this span.
-            Some(theirs) if theirs.start() < mine.end() => {
-                if theirs.end() <= cursor {
-                    // Already behind the cursor, so it covers nothing new.
-                    j += 1;
-                    continue;
-                }
-
-                if cursor < theirs.start() {
-                    spans.push(TimeIntervalEvent::raw(cursor, theirs.start()));
-                }
-                // The guard above established `theirs.end() > cursor`, so
-                // this only ever moves the cursor forward.
-                cursor = theirs.end();
-
-                if cursor >= mine.end() {
-                    // This span is fully accounted for, but `theirs` may
-                    // still reach into the next one.
-                    i += 1;
-                } else {
-                    j += 1;
-                }
-            }
-            _ => {
-                if cursor < mine.end() {
-                    spans.push(TimeIntervalEvent::raw(cursor, mine.end()));
-                }
-                i += 1;
-            }
-        }
-
-        // Every new span starts uncovered.
-        if let Some(next) = first.get(i) {
-            cursor = cursor.max(next.start());
-        }
-    }
-
-    spans
 }

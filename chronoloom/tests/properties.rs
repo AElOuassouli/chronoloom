@@ -9,18 +9,18 @@ mod open_spans;
 mod streams;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
+use chronoloom::expression::Expression;
 use chronoloom::{
-    Condition, Event, Formula, IntervalError, ObservationTime, Pattern, Processor, Sequence,
-    StreamSystem, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
-    Value,
+    Event, IntervalError, ObservationTime, Sequence, StreamSystem, TimeIntervalEvent,
+    TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
 use common::{
-    assert_knows, between_states, bounds, for_each_seed, instants, observation_time,
-    observed_instants, point_events, property_cases, span, spans, spans_in_time_order, InstantSet,
-    Knowledge, ObservedOver, Random, Truth, Window, CHECK_END, CHECK_START, DOMAIN_END,
-    DOMAIN_START,
+    assert_knows, bounds, for_each_seed, instants, observation_time, observed_instants,
+    point_events, property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge,
+    ObservedOver, Random, Truth, Window, CHECK_END, DOMAIN_END, DOMAIN_START,
 };
 use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
@@ -619,12 +619,12 @@ fn events_sharing_an_instant_keep_their_arrival_order_however_they_are_recorded(
     );
 }
 
-/// A random system for formulas to read: two point members of small numbers
-/// and two timelines, each observed over a random observation time, with what the oracle
-/// knows of the timelines.
+/// A random system for trees to read: two point members of small numbers
+/// and two timelines, each observed over a random observation time, with what
+/// the oracle knows of the timelines. The point members only widen the
+/// observation time the members share.
 struct World {
     system: StreamSystem,
-    points: [TimePointSequence<i64>; 2],
     states: [Knowledge; 2],
 }
 
@@ -632,34 +632,18 @@ const POINT_KEYS: [&str; 2] = ["p", "q"];
 const STATE_KEYS: [&str; 2] = ["s", "t"];
 
 fn world(random: &mut Random) -> World {
-    drawn_world(random, false)
-}
-
-/// A world whose timelines are open two times in three, at or after the end
-/// of their last span. The knowledge of an open timeline is not the oracle's,
-/// so only properties that do not read it use this world.
-fn world_with_open_timelines(random: &mut Random) -> World {
-    drawn_world(random, true)
-}
-
-fn drawn_world(random: &mut Random, open: bool) -> World {
     let mut system = StreamSystem::batch();
-    let points = POINT_KEYS.map(|id| {
+    for id in POINT_KEYS {
         let drawn = random.below(SPAN_COUNT + 1);
         let events = (0..drawn)
             .map(|_| TimePointEvent::new(random.between(0, DOMAIN_END), random.between(0, 4)))
             .collect();
-        let sequence =
-            TimePointSequence::from_events(id, events).with_observed_over(observation_time(random));
-        system.insert_stream(sequence.clone()).unwrap();
-        sequence
-    });
+        let sequence = TimePointSequence::<i64>::from_events(id, events)
+            .with_observed_over(observation_time(random));
+        system.insert_stream(sequence).unwrap();
+    }
     let states = STATE_KEYS.map(|id| {
-        let (mut timeline, knowledge) = observed_timeline(random, id);
-        if open && random.chance(2, 3) {
-            let after = timeline.last().map_or(DOMAIN_START, |last| last.end());
-            timeline.start_at(after + random.between(0, 8)).unwrap();
-        }
+        let (timeline, knowledge) = observed_timeline(random, id);
         system.insert_stream(timeline).unwrap();
         knowledge
     });
@@ -667,211 +651,130 @@ fn drawn_world(random: &mut Random, open: bool) -> World {
     // Every member shares the system's observation time, the hull of the
     // drawn ones, and widening it adds no active instant.
     let observed = observed_instants(system.observation_time());
-    let points = points.map(|sequence| system.points::<i64>(sequence.label()).unwrap().clone());
     let states = states.map(|knowledge| Knowledge::new(observed.clone(), &knowledge.active));
 
-    World {
-        system,
-        points,
-        states,
-    }
+    World { system, states }
 }
 
-/// A random condition on the small numbers, with its meaning as a closure.
-fn condition(random: &mut Random) -> (Condition<i64>, Box<dyn Fn(i64) -> bool>) {
-    let bound = random.between(0, 4);
-    match random.below(5) {
-        0 => (Condition::Equals(bound), Box::new(move |v| v == bound)),
-        1 => (Condition::Less(bound), Box::new(move |v| v < bound)),
-        2 => (
-            Condition::GreaterOrEqual(bound),
-            Box::new(move |v| v >= bound),
-        ),
-        3 => (
-            Condition::Not(Box::new(Condition::Equals(bound))),
-            Box::new(move |v| v != bound),
-        ),
-        _ => (Condition::Any, Box::new(|_| true)),
-    }
+/// The instants a transform in a [`Tree`] reads: far wider than the instants
+/// checked and the windows of nested transforms, and narrow enough that no
+/// bound moved by a transform leaves the timestamp range.
+const REACH: Range<i64> = (DOMAIN_START - 1000)..(DOMAIN_END + 1000);
+
+/// A tree of the sequence operations a timeline is derived by, its leaves
+/// the timelines of a system labelled with the key they hold.
+#[derive(Debug, Clone)]
+enum Tree {
+    Leaf(&'static str),
+    Complement(Box<Tree>),
+    /// The inner timeline sliced to [`REACH`], then transformed.
+    Transform(Box<Tree>, i64, i64),
+    /// Empty, active and observed everywhere.
+    Intersection(Vec<Tree>),
+    /// Empty, active nowhere and observed everywhere.
+    Union(Vec<Tree>),
 }
 
-fn truth(known: Option<bool>) -> Truth {
-    match known {
-        Some(true) => Truth::Active,
-        Some(false) => Truth::Inactive,
-        None => Truth::Unknown,
-    }
-}
-
-/// A random leaf and what the oracle knows of it, from the leaf's definition
-/// at each instant.
-fn leaf(random: &mut Random, world: &World) -> (Formula, Knowledge) {
-    let first = random.below(2) as usize;
-    let second = random.below(2) as usize;
-    match random.below(4) {
-        0 => (
-            Formula::state(STATE_KEYS[first]),
-            world.states[first].clone(),
-        ),
-        1 => {
-            let points = &world.points[first];
-            let (condition, test) = condition(random);
-            let formula = Formula::occurs(Pattern::new(POINT_KEYS[first], condition));
-            let knowledge = Knowledge::from_states(|instant| {
-                truth(
-                    points
-                        .is_observed(instant)
-                        .then(|| points.get(instant).iter().any(|event| test(*event.value()))),
-                )
-            });
-            (formula, knowledge)
-        }
-        _ => {
-            let (start_condition, starts) = condition(random);
-            let (end_condition, ends) = condition(random);
-            let (opening, closing) = (&world.points[first], &world.points[second]);
-            let same_member = first == second;
-            let formula = Formula::between(
-                Pattern::new(POINT_KEYS[first], start_condition),
-                Pattern::new(POINT_KEYS[second], end_condition),
-            );
-            let oracle = between_states(
-                opening,
-                closing,
-                same_member,
-                &starts,
-                &ends,
-                CHECK_START..CHECK_END,
-            );
-            let knowledge = Knowledge::from_states(|instant| truth(oracle.state(instant)));
-            (formula, knowledge)
+impl Tree {
+    /// The timeline the tree derives from the timelines of `system`.
+    fn evaluate(&self, system: &StreamSystem) -> TimeIntervalSequence {
+        match self {
+            Self::Leaf(key) => system
+                .intervals(key)
+                .expect("a tree reads only timelines of its system")
+                .clone(),
+            Self::Complement(inner) => inner.evaluate(system).complement(),
+            Self::Transform(inner, alpha, beta) => inner
+                .evaluate(system)
+                .slice(REACH)
+                .transform(*alpha, *beta)
+                .expect("a small transform of a timeline inside REACH stays in the range"),
+            Self::Intersection(parts) => match parts.split_first() {
+                None => TimeIntervalSequence::from_spans("⊤", vec![span(i64::MIN, i64::MAX)])
+                    .with_observation_time(ObservationTime::everything()),
+                Some((first, rest)) => rest.iter().fold(first.evaluate(system), |all, next| {
+                    all.intersection(&next.evaluate(system))
+                }),
+            },
+            Self::Union(parts) => match parts.split_first() {
+                None => TimeIntervalSequence::new("⊥")
+                    .with_observation_time(ObservationTime::everything()),
+                Some((first, rest)) => rest.iter().fold(first.evaluate(system), |all, next| {
+                    all.union(&next.evaluate(system))
+                }),
+            },
         }
     }
 }
 
-/// A random formula of at most `depth` levels above its leaves, and what the
-/// oracle knows of it.
-fn formula(random: &mut Random, world: &World, depth: u32) -> (Formula, Knowledge) {
+/// A random tree of at most `depth` levels above its leaves, the world's
+/// timelines, and what the oracle knows of the timeline it derives.
+fn tree(random: &mut Random, world: &World, depth: u32) -> (Tree, Knowledge) {
     if depth == 0 || random.chance(1, 3) {
-        return leaf(random, world);
+        let index = random.below(2) as usize;
+        return (Tree::Leaf(STATE_KEYS[index]), world.states[index].clone());
     }
 
     match random.below(4) {
         0 => {
-            let (inner, known) = formula(random, world, depth - 1);
-            (!inner, known.complement())
+            let (inner, known) = tree(random, world, depth - 1);
+            (Tree::Complement(Box::new(inner)), known.complement())
         }
         1 => {
             let (alpha, beta) = (random.between(-3, 4), random.between(-3, 4));
-            let (inner, known) = formula(random, world, depth - 1);
-            (inner.shift(alpha, beta), known.transform(alpha, beta))
+            let (inner, known) = tree(random, world, depth - 1);
+            (
+                Tree::Transform(Box::new(inner), alpha, beta),
+                known.transform(alpha, beta),
+            )
         }
         choice => {
-            // Now and then no part: an empty `And` is `⊤` and an empty `Or`
-            // is `⊥`, both known everywhere.
+            // Now and then no part: an empty intersection is active
+            // everywhere and an empty union nowhere, both known everywhere.
             let count = if random.chance(1, 4) {
                 0
             } else {
                 random.between(2, 4)
             };
-            let parts: Vec<(Formula, Knowledge)> = (0..count)
-                .map(|_| formula(random, world, depth - 1))
-                .collect();
-            let (formulas, known): (Vec<Formula>, Vec<Knowledge>) = parts.into_iter().unzip();
+            let (trees, known): (Vec<Tree>, Vec<Knowledge>) =
+                (0..count).map(|_| tree(random, world, depth - 1)).unzip();
             if choice == 2 {
                 let everything = Knowledge::from_states(|_| Truth::Active);
                 let combined = known
                     .iter()
                     .fold(everything, |all, next| all.intersection(next));
-                (Formula::And(formulas), combined)
+                (Tree::Intersection(trees), combined)
             } else {
                 let nothing = Knowledge::from_states(|_| Truth::Inactive);
                 let combined = known.iter().fold(nothing, |all, next| all.union(next));
-                (Formula::Or(formulas), combined)
+                (Tree::Union(trees), combined)
             }
         }
     }
 }
 
-/// Evaluate `formula`, which never fails over a world's members.
-fn evaluate(formula: &Formula, world: &World) -> TimeIntervalSequence {
-    Processor::new("evaluated", "evaluated", formula.clone())
-        .evaluate(&world.system)
-        .expect("a random formula reads only members of its world")
-        .as_time_interval()
-        .expect("a formula derives a timeline")
-        .clone()
-}
-
 #[test]
-fn random_formulas_match_the_three_valued_oracle() {
+fn random_operation_trees_match_the_three_valued_oracle() {
     for_each_seed(property_cases(), |random, _| {
         let world = world(random);
-        let (formula, expected) = formula(random, &world, 3);
-        let timeline = evaluate(&formula, &world);
+        let (tree, expected) = tree(random, &world, 3);
+        let timeline = tree.evaluate(&world.system);
 
         // Far enough inside the range the oracle knows that the windows of
-        // nested shifts never reach past it.
+        // nested transforms never reach past it.
         for instant in (DOMAIN_START - 8)..(DOMAIN_END + 8) {
             let state = expected.state(instant);
             assert_eq!(
                 timeline.is_observed(instant),
                 state != Truth::Unknown,
-                "is_observed({instant}), {formula}"
+                "is_observed({instant}), {tree:?}"
             );
             assert_eq!(
                 timeline.contains(instant),
                 state == Truth::Active,
-                "contains({instant}), {formula}"
+                "contains({instant}), {tree:?}"
             );
         }
-        assert_eq!(timeline.label(), formula.to_string());
-    });
-}
-
-/// Whether `formula` is an `And` of `Or`s of literals.
-fn is_conjunctive_normal_form(formula: &Formula) -> bool {
-    let atom = |formula: &Formula| match formula {
-        Formula::State(_) | Formula::Between { .. } | Formula::Occurs(_) => true,
-        Formula::Shift { formula, .. } => is_conjunctive_normal_form(formula),
-        _ => false,
-    };
-    // `⊤`, an empty `And`, stays in a clause it would otherwise absorb: the
-    // clause is observed where its other literals are.
-    let literal = |formula: &Formula| match formula {
-        Formula::Not(inner) => atom(inner),
-        Formula::And(parts) => parts.is_empty(),
-        other => atom(other),
-    };
-
-    match formula {
-        Formula::And(clauses) => clauses.iter().all(|clause| match clause {
-            Formula::Or(literals) => literals.iter().all(literal),
-            _ => false,
-        }),
-        _ => false,
-    }
-}
-
-#[test]
-fn the_conjunctive_normal_form_denotes_the_same_spans_and_observation_time() {
-    for_each_seed(property_cases(), |random, _| {
-        // Over open timelines too: openness may differ, spans and observation time not.
-        let world = world_with_open_timelines(random);
-        let (formula, _) = formula(random, &world, 3);
-        let normal = formula.conjunctive_normal_form();
-
-        assert!(is_conjunctive_normal_form(&normal), "{normal}");
-        assert_eq!(normal.conjunctive_normal_form(), normal, "{normal}");
-
-        let original = evaluate(&formula, &world);
-        let rewritten = evaluate(&normal, &world);
-        assert!(rewritten.covers_same(&original), "{formula} vs {normal}");
-        assert_eq!(
-            rewritten.observation_time(),
-            original.observation_time(),
-            "{formula}"
-        );
     });
 }
 
@@ -1063,37 +966,26 @@ fn ongoing_input(
     (timeline, None)
 }
 
-/// A random `And`/`Or` formula over the ongoing inputs, negated at the leaves
-/// only, and whether it holds a negation.
-fn ongoing_formula(random: &mut Random, depth: u32) -> (Formula, bool) {
+/// A random tree of intersections and unions over the ongoing inputs,
+/// complemented at the leaves only, and whether it holds a complement.
+fn ongoing_tree(random: &mut Random, depth: u32) -> (Tree, bool) {
     if depth == 0 || random.chance(1, 3) {
-        let leaf = Formula::state(ONGOING_KEYS[random.below(3) as usize]);
+        let leaf = Tree::Leaf(ONGOING_KEYS[random.below(3) as usize]);
         return if random.chance(1, 6) {
-            (!leaf, true)
+            (Tree::Complement(Box::new(leaf)), true)
         } else {
             (leaf, false)
         };
     }
     let count = random.between(2, 4);
-    let (parts, negated): (Vec<Formula>, Vec<bool>) = (0..count)
-        .map(|_| ongoing_formula(random, depth - 1))
-        .unzip();
+    let (parts, negated): (Vec<Tree>, Vec<bool>) =
+        (0..count).map(|_| ongoing_tree(random, depth - 1)).unzip();
     let negated = negated.contains(&true);
     if random.chance(1, 2) {
-        (Formula::And(parts), negated)
+        (Tree::Intersection(parts), negated)
     } else {
-        (Formula::Or(parts), negated)
+        (Tree::Union(parts), negated)
     }
-}
-
-/// The timeline `formula` evaluates to over `system`.
-fn evaluate_over(formula: &Formula, system: &StreamSystem) -> TimeIntervalSequence {
-    Processor::new("evaluated", "evaluated", formula.clone())
-        .evaluate(system)
-        .expect("a formula over the ongoing inputs reads only them")
-        .as_time_interval()
-        .expect("a formula derives a timeline")
-        .clone()
 }
 
 /// Closing every open input at `end` then evaluating against evaluating then
@@ -1104,14 +996,14 @@ fn evaluate_over(formula: &Formula, system: &StreamSystem) -> TimeIntervalSequen
 /// common instant to a common end and opened after that instant, every closed
 /// input is observed to the end of time, and every closed span starts before
 /// the common instant, so what each input says from the common end on is
-/// already its last word. Negations sit at the leaves.
+/// already its last word. Complements sit at the leaves.
 ///
 /// Past the common end, the spans agree, and what the result knows the closed
-/// evaluation knows too; with no negation and an open result the timelines are
+/// evaluation knows too; with no complement and an open result the timelines are
 /// equal. A closed result is not ended, so it does not grow its observation time as
 /// the closed inputs do. Before it, closing removes rather than reveals: the
-/// spans agree, and a negated open input changes them, so only formulas
-/// without negation are compared there. A result opened after `end` refuses
+/// spans agree, and a complemented open input changes them, so only trees
+/// without complement are compared there. A result opened after `end` refuses
 /// the end, as documented.
 #[test]
 fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
@@ -1125,7 +1017,7 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
         // ends past it are checked.
         let all_open = random.chance(1, 2);
         let inputs = ONGOING_KEYS.map(|id| ongoing_input(random, id, common, horizon, all_open));
-        let (formula, negated) = ongoing_formula(random, 3);
+        let (tree, negated) = ongoing_tree(random, 3);
         let latest = inputs
             .iter()
             .filter_map(|(_, opened)| *opened)
@@ -1148,7 +1040,7 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
         if common_end < i64::MAX {
             bounded += 1;
         }
-        let result = evaluate_over(&formula, &system);
+        let result = tree.evaluate(&system);
 
         // Two ends inside the observation times where there is room, and two past them.
         let inside = (latest + 1 < horizon).then(|| random.between(latest + 1, horizon));
@@ -1159,7 +1051,7 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
             .into_iter()
             .flatten()
         {
-            check_closing(&formula, negated, &inputs, &result, end, common_end);
+            check_closing(&tree, negated, &inputs, &result, end, common_end);
         }
     });
     assert!(
@@ -1170,7 +1062,7 @@ fn closing_the_open_inputs_then_evaluating_is_closing_the_result() {
 
 /// One end of the closing property.
 fn check_closing(
-    formula: &Formula,
+    tree: &Tree,
     negated: bool,
     inputs: &[(TimeIntervalSequence, Option<i64>)],
     result: &TimeIntervalSequence,
@@ -1185,20 +1077,20 @@ fn check_closing(
         }
         closed_system.insert_stream(closed).unwrap();
     }
-    let evaluated_closed = evaluate_over(formula, &closed_system);
-    assert!(!evaluated_closed.is_open(), "{formula}");
+    let evaluated_closed = tree.evaluate(&closed_system);
+    assert!(!evaluated_closed.is_open(), "{tree:?}");
 
     let mut closed_result = result.clone();
     if closed_result.is_open() && closed_result.end_at(end).is_err() {
         // Opened after `end`: refused, and left as it was, and what is known
         // before it opened is what closing the inputs gives.
-        assert_eq!(&closed_result, result, "{formula}");
+        assert_eq!(&closed_result, result, "{tree:?}");
         let opened = result.open_start().expect("only an open result refuses");
         assert!(
             evaluated_closed
                 .slice(..opened)
                 .covers_same(&result.slice(..opened)),
-            "{formula}, ended at {end} before {opened}"
+            "{tree:?}, ended at {end} before {opened}"
         );
         return;
     }
@@ -1214,7 +1106,7 @@ fn check_closing(
     }
     assert!(
         seen.covers_same(&closed_result),
-        "{formula}, ended at {end}: {:?} vs {:?}",
+        "{tree:?}, ended at {end}: {:?} vs {:?}",
         bounds(&seen),
         bounds(&closed_result)
     );
@@ -1226,12 +1118,12 @@ fn check_closing(
             if closed_result.is_observed(instant) {
                 assert!(
                     evaluated_closed.is_observed(instant),
-                    "{formula} at {instant}"
+                    "{tree:?} at {instant}"
                 );
             }
         }
     } else {
-        assert_eq!(evaluated_closed, closed_result, "{formula}");
+        assert_eq!(evaluated_closed, closed_result, "{tree:?}");
     }
 }
 
@@ -1460,7 +1352,7 @@ fn transform_overflows_exactly_when_a_shifted_bound_leaves_the_range() {
 }
 
 #[test]
-fn a_shift_in_a_formula_saturates_at_the_ends_of_the_range() {
+fn a_transform_in_an_expression_saturates_at_the_ends_of_the_range() {
     for_each_seed(property_cases(), |random, _| {
         let window = Window::draw(random);
         let (timeline, offsets) = timeline_at(random, window, "a");
@@ -1470,12 +1362,12 @@ fn a_shift_in_a_formula_saturates_at_the_ends_of_the_range() {
 
         let mut system = StreamSystem::batch();
         system.insert_stream(timeline).unwrap();
-        let formula = Formula::state("a").shift(alpha, beta);
-        let shifted = Processor::new("shifted", "shifted", formula)
-            .evaluate(&system)
-            .expect("the formula reads the one member of the system")
+        let expression = Expression::leaf("a").transform(alpha, beta);
+        let shifted = system
+            .evaluate(&expression)
+            .expect("the expression reads the one closed timeline of the system")
             .as_time_interval()
-            .expect("a formula derives a timeline")
+            .expect("a transform derives a timeline")
             .clone();
 
         // A bound at a limit of the range means "without end", so it stays;

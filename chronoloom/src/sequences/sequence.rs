@@ -224,16 +224,6 @@ impl Sequence {
         self.len() == 0
     }
 
-    /// The point sequence without the points equal to the sample before them,
-    /// the first sample of the observation time kept; `None` for a timeline.
-    pub(crate) fn changes(&self) -> Option<Self> {
-        match_sequence!(
-            self,
-            points => Some(Self::from(points.changes())),
-            _ => None
-        )
-    }
-
     /// The point sequence, if this is one and its events carry values of type
     /// `T`.
     ///

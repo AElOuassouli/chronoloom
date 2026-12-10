@@ -88,8 +88,8 @@ use super::{DatasetMode, RecordError};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// A processor reads a system without changing it: its result can be
-/// inserted as a new stream.
+/// Recording names each stream by its label, and a batch that names a stream
+/// the system does not hold changes nothing.
 ///
 /// ```
 /// use std::collections::BTreeMap;
@@ -471,10 +471,5 @@ impl StreamSystem {
     pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
         // The streams are keyed by their label, so no label is given twice.
         expression.evaluate(&SequenceBindings::new(self.streams.values())?)
-    }
-
-    /// The streams, as the map processors read.
-    pub(crate) const fn stream_map(&self) -> &BTreeMap<String, Sequence> {
-        &self.streams
     }
 }

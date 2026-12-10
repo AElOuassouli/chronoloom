@@ -3,13 +3,12 @@
 ## Added
 
 - `DType`, the type of a value as data (`Bool`, `Integer`, `Float`, `Text`,
-  for `bool`, `i64`, `f64` and `String`), in modules `primitives`,
-  `sequences` and `processing` and at the crate root, the same type
-  everywhere: `PointValue::DTYPE` for a value type, `Value::dtype()` for a
-  value, `Sequence::dtype()` for a sequence (`None` for a timeline), and what
-  `Input::Points` declares. It is `#[non_exhaustive]`, so more dtypes can be
-  added without a breaking change. The JSON Schema of a processor names its
-  definition `DType`.
+  for `bool`, `i64`, `f64` and `String`), in modules `primitives` and
+  `sequences` and at the crate root, the same type everywhere:
+  `PointValue::DTYPE` for a value type, `Value::dtype()` for a value,
+  `Sequence::dtype()` for a sequence (`None` for a timeline), and the dtype of
+  an expression's `Shape::Points`. It is `#[non_exhaustive]`, so more dtypes
+  can be added without a breaking change.
 - `Value`, a value of any dtype (`Bool(bool)`, `Integer(i64)`, `Float(f64)`,
   `Text(String)`), with `dtype()`, `From` a `bool`, `i64`, `f64`, `String` or
   `&str`, and `TryFrom` back to those types, failing with `ValueTypeError`
@@ -138,11 +137,7 @@
   its operands' and refuses an end before its own start. Openness is decided
   operation by operation, so results with the same spans and observation time may differ
   in it (`a ∪ (a ∪ b)` may be open where `a ∪ b` is closed). `complement`,
-  `transform` and a closed span reaching `i64::MAX` are closed. The formulas
-  follow: `State` keeps the stream's open span, `And` and `Or` are the set
-  operations, `Not`, `Shift` and `Occurs` are closed, and `Between`
-  gives an open span for a start that no end follows, read as a start on a
-  timeline is: known up to the end of the observation time.
+  `transform` and a closed span reaching `i64::MAX` are closed.
 - `StreamSystem`, in module `stream_system` and at the crate root, replacing
   `SequenceSystem`: a `DatasetMode` and its streams by label.
   - `StreamSystem::batch()` and `live()` make an empty system in either mode
@@ -180,48 +175,12 @@
     the regrown stretch, and an open span started at or after the new end is
     closed, read known inactive until its end lands as a closed span.
     `ObservationTime` is `Hash`.
-  - The system runs no processors, and a recorded stream stays as it was
-    recorded: deriving or cleaning one is evaluating a processor
-    (`Processor::evaluate`) and inserting its output as a new stream.
-- The `processing` module, re-exported at the crate root. A `Formula` is data
-  that describes a state (`State`, `Between`, `Occurs`, `Not`, `And`,
-  `Or`, `Shift`), read from the streams of a `StreamSystem` through `Pattern`s,
-  a stream's label and a `Condition` on the values of that stream, and evaluated
-  three-valued with an observation time. A `Shift` never fails, keeping bounds at the
-  ends of time and saturating the others. A `Between` span that no end event
-  closes is open (see open spans in derived timelines).
-  `Formula::hold(pattern, ticks)` is `Occurs` held for `ticks` ticks, as a
-  `Shift` rather than a variant, and panics unless `ticks` is at least one.
-  `Formula::conjunctive_normal_form` rewrites a formula as an `And` of `Or`s of
-  literals denoting the same spans and observation time, its openness aside,
-  keeping `⊤` as a literal of its clause rather than letting it absorb the
-  clause, since `⊤ ∨ x` is observed only where `x` is. `Events` (`Matching`,
-  `Changes`) are the formulas whose result is points.
-- Step values, with no new sequence shape: a step is a point sequence of its
-  changes. `Events::changes(stream)` is the
-  points of a stream of any value type with each repeat dropped, keeping the
-  first sample of the observation time.
-- `Processor`, in module `processor` and at the crate root: one recipe with an
-  id of its own (`ProcessorId`, a string newtype), a `Recipe`
-  (a `Timeline` formula or `Points` events) and the name of the one output
-  it produces. `Processor::new(id, output, recipe)` builds one; `id`, `output`,
-  `recipe` and `inputs` read it. A formula may read another processor's
-  output, and one reading its own output is `ProcessError::Cycle { streams }`.
-  `Processor::evaluate` gives the output over a `StreamSystem` once, storing
-  nothing.
-- Declared inputs and validation: `Processor::with_input(stream, Input)` says
-  what a processor expects of a stream it reads (a timeline, or points of a
-  value type); without declarations a processor reads each stream as its
-  formula reads it. `Processor::validate` lists every problem without a
-  system, in a stable order, with `ProcessError::{InOutput, InputIsOutput}`,
-  `check` reports the first, and `Processor::evaluate` holds the streams of a
-  `StreamSystem` to the declarations.
 - The optional `serde` feature (off by default, its only dependency `serde`,
   so the default build has none): `Serialize` and `Deserialize` for
-  sequences, observation times, formulas, processors and systems, with the
+  sequences, observation times, values, events and systems, with the
   `chronoloom::serialisation` module documenting the format. A
-  `TimePointSequence`, a `TimeIntervalSequence`, a `StreamSystem` and a
-  `Processor` are documents that start with `"format": 3` (`FORMAT_VERSION`),
+  `TimePointSequence`, a `TimeIntervalSequence` and a `StreamSystem` are
+  documents that start with `"format": 3` (`FORMAT_VERSION`),
   and a reader refuses any other number. A `TimePointSequence<T>` is one for
   any serialisable `T: 'static`.
   - A sequence is its `label`, its `unit` when it has one (`"seconds"` or
@@ -236,27 +195,21 @@
     is the system's. A stream that leaves `observation_time` out loads with
     the system's. A label that appears twice is refused, naming it, and so is
     a stream that gives an observation time other than the system's, naming
-    its label and both observation times. A system is saved without
-    processors, and a `processors` field in a system document is ignored on
-    load. A pattern and a declared input name the stream they read under
-    `stream`.
-  - A processor is its `id`, `output`, `formula` (with the variants `state` and
-    `events`) and, when it declares any, `inputs`.
+    its label and both observation times.
   - Loading validates: spans are normalized, a span or an observation time
     that ends before it starts is refused, events are sorted, data outside
-    the observation time is refused (a point at `i64::MAX` excepted), and a
-    processor must pass `Processor::check`. A sequence saved without its
+    the observation time is refused (a point at `i64::MAX` excepted). A
+    sequence saved without its
     observation time loads with the one its data grows.
-  - Point streams of a system and the patterns of a processor are tagged with
-    the `DType` of their values, as a `DType` is saved (`bool`, `integer`,
-    `float` or `text`), the same names a declared input uses; any other tag is
+  - Point streams of a system are tagged with the `DType` of their values, as
+    a `DType` is saved (`bool`, `integer`, `float` or `text`); any other tag is
     an error naming the tag and the stream's label, and a tag that is not
     text, a number included, an error naming the `type` field and the stream's
     label. A tag or a key given as UTF-8 bytes, as some formats write strings,
     reads as the same text.
   - A float is a JSON number when finite, and a NaN, `inf` or `-inf` the text
-    `"NaN"`, `"Infinity"` or `"-Infinity"`, in the points of a system, the
-    constants of a float pattern and the values of a `TimePointSequence<f64>`
+    `"NaN"`, `"Infinity"` or `"-Infinity"`, in the points of a system and
+    the values of a `TimePointSequence<f64>`
     saved as a document of its own alike, so such a stream saves and loads
     unchanged; any other text where a float is read is refused, naming it. A
     finite float is written with the shortest digits that read back as it and
@@ -266,8 +219,8 @@
   - The open span of a timeline is written from its start with the end `null`;
     a closed span to `i64::MAX` writes its end as a number.
 - The optional `json-schema` feature (implies `serde`; adds `schemars` and
-  `serde_json`): `serialisation::processor_json_schema()` returns the JSON
-  Schema of the processor document.
+  `serde_json`): `schemars::JsonSchema` for `DType`, `Unit` and the types of
+  an expression (see `Expression` below).
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two timelines recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
@@ -282,7 +235,7 @@
   released (the README and the guide link it there, not to the repository's
   main branch), and links to the API reference of the latest release on docs.rs,
   to `chronoloompy` on PyPI and to the changelogs. The full guide is in
-  `guide/`, one chapter per topic, set algebra, processors and saving
+  `guide/`, one chapter per topic, set algebra, expressions and saving
   included, and its examples run as doctests. Its logo is a pixel stopwatch,
   with the full wordmark across the top of the home page.
 - Two-valued operators, one function per operator. Over lists of events, in
@@ -385,8 +338,7 @@
   `StreamSystem::record_batch`.
 - The `attribute` field of every `RecordError` variant, replaced by `stream`.
 - `PointValue` for any value type but `bool`, `i64`, `f64` and `String`: the
-  trait is sealed, so a point sequence in a `StreamSystem` (and a `Pattern`)
-  carries one of those four basic types, and `&str` values become `String`. A
+  trait is sealed, so a point sequence in a `StreamSystem` carries one of those four basic types, and `&str` values become `String`. A
   `TimePointSequence` on its own still takes any value type.
 - Reading points back as a type that is not a `PointValue`:
   `StreamSystem::points`, `Sequence::as_time_point` and

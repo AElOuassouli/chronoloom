@@ -3,7 +3,7 @@
 Set algebra over time points and intervals, in a small Rust library with no
 dependencies unless you ask for the optional `serde` or `json-schema`
 feature. Events become timelines, timelines combine with set operations, and
-formulas run over a recording held whole.
+expressions describe new timelines as data.
 
 The library is three layers, each usable on its own and each built on the one
 beneath it:
@@ -19,7 +19,7 @@ beneath it:
 
 Over those layers, an **expression** is a tree of operators over named leaves,
 such as `transform(a ∧ ¬b, 2, 5)`: a value of its own, written out in a stable
-notation and evaluated over events, over sequences or over a stream system.
+notation and evaluated over events or over sequences, a stream system's included.
 
 Intervals are **half-open**: `start` is included and `end` excluded, so
 `[0, 5)` and `[5, 9)` touch and share no instant.

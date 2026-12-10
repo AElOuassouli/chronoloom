@@ -12,7 +12,7 @@ use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
 /// `[t, t + 1)` and the observation time ends after the last event, not at it.
 ///
 /// A timeline with no span after `t` reads as "inactive after `t`", whether the
-/// dataset stopped, the sensor was offline, or the data has not arrived yet.
+/// recording stopped, the sensor was offline, or the data has not arrived yet.
 /// The observation time says which, so an instant takes one of three values:
 ///
 /// - **active**: the sequence holds an event there;

@@ -1,5 +1,5 @@
 //! Saving and loading, behind the `serde` feature: lossless round trips of
-//! sequences, systems and processors, and the refusals of a document that would
+//! sequences and systems, and the refusals of a document that would
 //! break an invariant.
 #![cfg(feature = "serde")]
 
@@ -20,8 +20,8 @@ use serde_json::{json, Value as Json};
 use chronoloom::serialisation::FORMAT_VERSION;
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::{
-    Condition, DType, Event, Formula, Input, IntervalError, ObservationTime, Pattern, Processor,
-    TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit,
+    DType, Event, IntervalError, ObservationTime, TimeIntervalEvent, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence, Unit,
 };
 
 use common::{
@@ -779,15 +779,13 @@ fn every_document_refuses_another_format_version() {
             json!({"format": 7, "mode": "batch", "streams": []}),
             "system",
         ),
-        (json!({"format": 4, "outputs": []}), "processor"),
     ];
 
     for (document, kind) in documents {
         let message = match kind {
             "interval" => refusal::<TimeIntervalSequence>(&document),
             "point" => refusal::<TimePointSequence<i64>>(&document),
-            "system" => refusal::<StreamSystem>(&document),
-            _ => refusal::<Processor>(&document),
+            _ => refusal::<StreamSystem>(&document),
         };
         assert!(
             message.contains("unsupported format version"),
@@ -822,8 +820,10 @@ fn a_stream_of_an_unknown_value_type_is_refused_by_label_and_tag() {
         stream("odd", points("complex", json!([]))),
     ]));
 
+    // Of several streams, only the refused one is named.
     assert!(
         message.contains("`odd`")
+            && !message.contains("`good`")
             && message.contains("`complex`")
             && message.contains("`integer`")
             && message.contains("`intervals`"),
@@ -1110,7 +1110,7 @@ fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
     let loaded: TimePointSequence<f64> = load(&document(json!(3))).expect("the document loads");
     assert_eq!(loaded.as_slice(), [TimePointEvent::new(1, 3.0)]);
 
-    for value in ["nan", "inf", "+Infinity", ""] {
+    for value in ["nan", "inf", "Inf", "+Infinity", ""] {
         let message = refusal::<TimePointSequence<f64>>(&document(json!(value)));
         assert!(
             message.contains(&format!("unknown float `{value}`")),
@@ -1146,7 +1146,7 @@ fn a_standalone_sequence_reads_the_text_of_a_float_only_for_f64_values() {
 
 #[test]
 fn a_float_written_as_unknown_text_or_null_is_refused() {
-    for value in ["nan", "inf", "+Infinity", ""] {
+    for value in ["nan", "inf", "Inf", "+Infinity", ""] {
         let message = refusal::<StreamSystem>(&system_of(vec![stream(
             "temperature",
             points("float", json!([{"timestamp": 1, "value": value}])),
@@ -1170,71 +1170,10 @@ fn a_float_written_as_unknown_text_or_null_is_refused() {
         points("integer", json!([{"timestamp": 1, "value": "NaN"}])),
     )]));
     assert!(message.contains("`count`"), "{message}");
-
-    let pattern = |value: Json| {
-        processor_of(
-            "hot",
-            json!({"state": {"occurs": {
-                "stream": "temperature", "type": "float", "condition": {"equals": value}
-            }}}),
-        )
-    };
-    let message = refusal::<Processor>(&pattern(json!("Inf")));
-    assert!(
-        message.contains("unknown float `Inf`") && message.contains("`temperature`"),
-        "{message}"
-    );
-    refusal::<Processor>(&pattern(json!(null)));
-
-    // An integer constant reads as a float.
-    let loaded: Processor = load(&pattern(json!(3))).expect("the document loads");
-    let expected = Processor::new(
-        "hot",
-        "hot",
-        Formula::occurs(Pattern::new("temperature", Condition::Equals(3.0_f64))),
-    );
-    assert_eq!(loaded, expected);
 }
 
 #[test]
-fn the_constants_of_a_float_pattern_that_are_not_finite_are_written_as_text() {
-    let condition = Condition::Or(vec![
-        Condition::Equals(f64::NAN),
-        Condition::Within {
-            low: f64::NEG_INFINITY,
-            high: f64::INFINITY,
-        },
-        Condition::In(vec![-0.0, f64::INFINITY]),
-        Condition::Not(Box::new(Condition::Less(f64::NEG_INFINITY))),
-    ]);
-    let processor = Processor::new(
-        "hot",
-        "hot",
-        Formula::occurs(Pattern::new("temperature", condition)),
-    );
-
-    let saved = serde_json::to_value(&processor).expect("the processor serialises");
-    assert_eq!(
-        saved["formula"]["state"]["occurs"]["condition"],
-        json!({"or": [
-            {"equals": "NaN"},
-            {"within": {"low": "-Infinity", "high": "Infinity"}},
-            {"in": [-0.0, "Infinity"]},
-            {"not": {"less": "-Infinity"}}
-        ]}),
-        "{saved}"
-    );
-
-    let loaded: Processor = round_trip(&processor);
-    let text = |processor: &Processor| serde_json::to_string(processor).expect("it serialises");
-    assert_eq!(text(&loaded), text(&processor));
-    assert!(text(&loaded).contains(r#"{"in":[-0.0,"Infinity"]}"#));
-    #[cfg(feature = "json-schema")]
-    assert_matches_schema(&processor);
-}
-
-#[test]
-fn a_stream_or_pattern_without_a_text_tag_is_refused() {
+fn a_stream_without_a_text_tag_is_refused() {
     let untagged = |tag: Option<Json>| {
         let mut sequence = points("integer", json!([]));
         match tag {
@@ -1258,30 +1197,15 @@ fn a_stream_or_pattern_without_a_text_tag_is_refused() {
             message.contains("`p`") && message.contains("`type`") && message.contains("text"),
             "{tag}: {message}"
         );
-    }
-
-    let pattern = |tag: Option<Json>| {
-        let mut base = json!({"stream": "k", "condition": "any"});
-        if let Some(tag) = tag {
-            base["type"] = tag;
-        }
-        processor_of("a", json!({"state": {"occurs": base}}))
-    };
-    let message = refusal::<Processor>(&pattern(None));
-    assert!(
-        message.contains("`k`") && message.contains("missing field `type`"),
-        "{message}"
-    );
-    for tag in not_text_tags() {
-        let message = refusal::<Processor>(&pattern(Some(tag.clone())));
-        assert!(
-            message.contains("`k`") && message.contains("`type`") && message.contains("text"),
-            "{tag}: {message}"
+        // The stream is named wherever its label comes in it.
+        let text = format!(
+            r#"{{"format": 3, "mode": "batch", "streams": [{{"type": {tag}, "events": [], "label": "p"}}]}}"#
         );
-        // The stream is named wherever it comes in the pattern.
-        let message = refusal::<Pattern>(&json!({"type": tag, "condition": "any", "stream": "k"}));
+        let message = serde_json::from_str::<StreamSystem>(&text)
+            .unwrap_err()
+            .to_string();
         assert!(
-            message.contains("`k`") && message.contains("`type`") && message.contains("text"),
+            message.contains("`p`") && message.contains("`type`") && message.contains("text"),
             "{tag}: {message}"
         );
     }
@@ -1420,20 +1344,6 @@ fn tags_and_keys_given_as_utf_8_bytes_load_as_text() {
         load_from_bytes::<StreamSystem>(&document).unwrap(),
         load::<StreamSystem>(&document).unwrap()
     );
-
-    let pattern = json!({"condition": {"less": 3}, "type": "integer", "stream": "k"});
-    assert_eq!(
-        load_from_bytes::<Pattern>(&pattern).unwrap(),
-        Pattern::new("k", Condition::Less(3_i64))
-    );
-    let processor = processor_of(
-        "a",
-        json!({"state": {"occurs": {"stream": "k", "type": "integer", "condition": {"less": 3}}}}),
-    );
-    assert_eq!(
-        load_from_bytes::<Processor>(&processor).unwrap(),
-        load::<Processor>(&processor).unwrap()
-    );
 }
 
 #[test]
@@ -1442,13 +1352,6 @@ fn a_tag_given_as_bytes_that_are_not_utf_8_is_refused_as_not_text() {
     let message = load_from_bytes::<StreamSystem>(&document).unwrap_err();
     assert!(
         message.contains("`p`") && message.contains("`type`") && message.contains("text"),
-        "{message}"
-    );
-
-    let pattern = json!({"type": NOT_UTF_8, "condition": "any", "stream": "k"});
-    let message = load_from_bytes::<Pattern>(&pattern).unwrap_err();
-    assert!(
-        message.contains("`k`") && message.contains("`type`") && message.contains("text"),
         "{message}"
     );
 }
@@ -1465,18 +1368,6 @@ fn a_text_tag_that_looks_like_an_index_is_refused_by_name() {
     };
     let message = refusal::<StreamSystem>(&system_of(vec![stream("p", points("0", json!([])))]));
     assert!(named(&message, "p"), "{message}");
-
-    let pattern = json!({"stream": "k", "type": "0", "condition": "any"});
-    let message = refusal::<Pattern>(&pattern);
-    assert!(
-        named(&message, "k") && message.contains("unsupported"),
-        "{message}"
-    );
-    let message = refusal::<Processor>(&processor_of("a", json!({"state": {"occurs": pattern}})));
-    assert!(
-        named(&message, "k") && message.contains("unsupported"),
-        "{message}"
-    );
 }
 
 #[test]
@@ -1486,12 +1377,6 @@ fn a_text_tag_next_to_other_fields_in_any_order_loads() {
          "observation_time": [1, 2]}]}"#;
     let system = serde_json::from_str::<StreamSystem>(text).unwrap();
     assert_eq!(system.get("p").unwrap().dtype(), Some(DType::Integer));
-
-    let text = r#"{"condition": {"less": 3}, "type": "integer", "stream": "k"}"#;
-    assert_eq!(
-        serde_json::from_str::<Pattern>(text).unwrap(),
-        Pattern::new("k", Condition::Less(3_i64))
-    );
 }
 
 #[test]
@@ -1545,15 +1430,18 @@ fn a_processors_field_of_a_system_document_is_ignored() {
 
 #[test]
 fn a_stream_of_record_values_is_refused_by_label() {
-    let message = refusal::<StreamSystem>(&system_of(vec![stream(
-        "records",
-        points("value", json!([{"timestamp": 1, "value": {"n": 1}}])),
-    )]));
+    let records = points("value", json!([{"timestamp": 1, "value": {"n": 1}}]));
+    let mut with_path = records.clone();
+    with_path["path"] = json!("n");
 
-    assert!(
-        message.contains("`records`") && message.contains("unknown variant `value`"),
-        "{message}"
-    );
+    // Record values were removed, with or without a path into them.
+    for sequence in [records, with_path] {
+        let message = refusal::<StreamSystem>(&system_of(vec![stream("records", sequence)]));
+        assert!(
+            message.contains("`records`") && message.contains("unknown variant `value`"),
+            "{message}"
+        );
+    }
 }
 
 #[test]
@@ -1602,22 +1490,11 @@ fn a_system_round_trips_with_its_mode() {
 }
 
 #[test]
-fn a_stream_pattern_or_input_named_under_key_is_refused() {
+fn a_stream_named_under_key_is_refused() {
     let system = json!({"format": 3, "mode": "batch",
         "streams": [{"key": "p", "type": "integer", "events": []}]});
     let message = refusal::<StreamSystem>(&system);
     assert!(message.contains("missing field `label`"), "{message}");
-
-    let pattern = json!({"key": "p", "type": "integer", "condition": "any"});
-    let message = serde_json::from_value::<Pattern>(pattern)
-        .unwrap_err()
-        .to_string();
-    assert!(message.contains("missing field `stream`"), "{message}");
-
-    let processor = json!({"format": 3, "id": "a", "output": "a",
-        "formula": {"state": {"state": "b"}}, "inputs": [{"key": "b", "input": "timeline"}]});
-    let message = refusal::<Processor>(&processor);
-    assert!(message.contains("missing field `stream`"), "{message}");
 }
 
 #[test]
@@ -1877,330 +1754,6 @@ fn a_stream_without_an_observation_time_takes_the_systems() {
     assert_eq!(loaded.get("up").unwrap().observation_time(), None);
 }
 
-// ------------------------------------------------------------ processors
-
-#[cfg(feature = "json-schema")]
-fn condition(random: &mut Random) -> Condition<i64> {
-    let bound = random.between(0, 4);
-    match random.below(7) {
-        0 => Condition::Equals(bound),
-        1 => Condition::Less(bound),
-        2 => Condition::GreaterOrEqual(bound),
-        3 => Condition::Within {
-            low: bound,
-            high: bound + 2,
-        },
-        4 => Condition::In(vec![bound, bound + 1]),
-        5 => Condition::Not(Box::new(Condition::Equals(bound))),
-        _ => Condition::Or(vec![
-            Condition::Less(1),
-            Condition::And(vec![Condition::Any, Condition::Equals(bound)]),
-        ]),
-    }
-}
-
-#[cfg(feature = "json-schema")]
-fn pattern(random: &mut Random) -> Pattern {
-    let id = if random.chance(1, 2) { "p" } else { "q" };
-    Pattern::new(id, condition(random))
-}
-
-#[cfg(feature = "json-schema")]
-fn leaf(random: &mut Random) -> Formula {
-    match random.below(4) {
-        0 => Formula::state(if random.chance(1, 2) { "s" } else { "t" }),
-        1 => Formula::occurs(pattern(random)),
-        2 => Formula::hold(pattern(random), random.between(1, 5)),
-        _ => Formula::between(pattern(random), pattern(random)),
-    }
-}
-
-#[cfg(feature = "json-schema")]
-fn formula(random: &mut Random, depth: u32) -> Formula {
-    if depth == 0 || random.chance(1, 3) {
-        return leaf(random);
-    }
-    match random.below(5) {
-        0 => !formula(random, depth - 1),
-        1 => formula(random, depth - 1).and(formula(random, depth - 1)),
-        2 => formula(random, depth - 1).or(formula(random, depth - 1)),
-        3 => formula(random, depth - 1).shift(random.between(-3, 3), random.between(-3, 3)),
-        _ => formula(random, depth - 1).conjunctive_normal_form(),
-    }
-}
-
-/// A processor for a pattern of every value type and for an output of every
-/// kind.
-fn every_kind(patterns: &[Pattern]) -> Vec<Processor> {
-    let mut processors = Vec::new();
-    for (index, pattern) in patterns.iter().enumerate() {
-        processors.push(Processor::new(
-            format!("occurs {index}"),
-            format!("occurs {index}"),
-            Formula::occurs(pattern.clone()),
-        ));
-    }
-    processors.extend([
-        Processor::new(
-            "matching",
-            "matching",
-            chronoloom::Events::Matching(patterns[0].clone()),
-        ),
-        Processor::new("changes", "changes", chronoloom::Events::changes("i")),
-    ]);
-
-    processors
-}
-
-fn every_pattern() -> [Pattern; 4] {
-    [
-        Pattern::new(
-            "f",
-            Condition::Within {
-                low: 0.5,
-                high: 2.5,
-            },
-        ),
-        Pattern::new("i", Condition::In(vec![1_i64, 2])),
-        Pattern::new("b", Condition::Equals(true)),
-        Pattern::new("t", Condition::NotEquals(String::from("off"))),
-    ]
-}
-
-#[test]
-fn every_pattern_type_and_output_kind_round_trips() {
-    let patterns = every_pattern();
-    let processors = every_kind(&patterns);
-
-    for processor in &processors {
-        assert_eq!(&round_trip(processor), processor);
-    }
-    let value_types: Vec<&str> = patterns.iter().map(Pattern::value_type_name).collect();
-    assert_eq!(
-        value_types,
-        ["f64", "i64", "bool", "alloc::string::String",]
-    );
-}
-
-#[test]
-fn a_pattern_is_tagged_with_the_saved_name_of_its_dtype() {
-    let dtype_of = |value_type: &str| match value_type {
-        "bool" => DType::Bool,
-        "i64" => DType::Integer,
-        "f64" => DType::Float,
-        "alloc::string::String" => DType::Text,
-        other => panic!("no dtype reads `{other}` values"),
-    };
-
-    for pattern in every_pattern() {
-        let dtype = dtype_of(pattern.value_type_name());
-        let saved = serde_json::to_value(&pattern).unwrap();
-        assert_eq!(saved["type"], serde_json::to_value(dtype).unwrap());
-        assert_eq!(saved["type"], dtype.to_string());
-        assert_eq!(
-            serde_json::from_value::<DType>(saved["type"].clone()).unwrap(),
-            dtype
-        );
-        assert_eq!(serde_json::from_value::<Pattern>(saved).unwrap(), pattern);
-    }
-}
-
-#[test]
-fn a_processor_document_has_a_stable_shape() {
-    let processor = Processor::new(
-        "detector",
-        "motion",
-        Formula::between(
-            Pattern::new("door", Condition::Equals(String::from("open"))),
-            Pattern::new("count", Condition::Less(3_i64)),
-        ),
-    );
-
-    assert_eq!(
-        serde_json::to_value(&processor).unwrap(),
-        json!({
-            "format": 3,
-            "id": "detector",
-            "output": "motion",
-            "formula": {"state": {"between": {
-                "start": {"stream": "door", "type": "text", "condition": {"equals": "open"}},
-                "end": {"stream": "count", "type": "integer", "condition": {"less": 3}}
-            }}}
-        })
-    );
-}
-
-fn processor_of(output: &str, formula: Json) -> Json {
-    json!({"format": 3, "id": output, "output": output, "formula": formula})
-}
-
-#[test]
-fn a_processor_that_reads_its_own_output_is_a_cycle_and_is_refused() {
-    let message = refusal::<Processor>(&processor_of("a", json!({"state": {"state": "a"}})));
-    assert!(message.contains("circle"), "{message}");
-
-    let chain: Processor = load(&processor_of("a", json!({"state": {"state": "b"}}))).unwrap();
-    assert!(chain.check().is_ok());
-}
-
-#[test]
-fn a_formula_of_a_kind_that_was_removed_is_refused() {
-    let by = json!({"stream": "r", "path": "id"});
-    for kind in ["per_entity", "any_entity", "count_entities"] {
-        let document = processor_of("a", json!({kind: {"by": by, "formula": {"state": "b"}}}));
-        let message = refusal::<Processor>(&document);
-        assert!(message.contains(kind), "{message}");
-    }
-}
-
-#[test]
-fn a_pattern_of_an_unknown_or_removed_value_type_is_refused() {
-    let pattern = |extra: Json| {
-        let mut base = json!({"stream": "k", "type": "float", "condition": "any"});
-        for (name, value) in extra.as_object().unwrap() {
-            base[name] = value.clone();
-        }
-        processor_of("a", json!({"state": {"occurs": base}}))
-    };
-
-    let unknown = refusal::<Processor>(&pattern(json!({"type": "decimal"})));
-    assert!(
-        unknown.contains("`k`")
-            && unknown.contains("`type`")
-            && unknown.contains("unsupported")
-            && unknown.contains("`decimal`")
-            && unknown.contains("`float`"),
-        "{unknown}"
-    );
-    // Of several patterns, the refused one is named, wherever its stream
-    // comes in it.
-    let between = processor_of(
-        "a",
-        json!({"state": {"between": {
-            "start": {"stream": "k", "type": "integer", "condition": "any"},
-            "end": {"type": "decimal", "condition": "any", "stream": "late"}
-        }}}),
-    );
-    let message = refusal::<Processor>(&between);
-    assert!(
-        message.contains("`late`")
-            && !message.contains("`k`")
-            && message.contains("`type`")
-            && message.contains("`decimal`"),
-        "{message}"
-    );
-    // The Rust names of the value types are not tags: the dtypes are.
-    for old in ["f64", "i64", "String"] {
-        let message = refusal::<Processor>(&pattern(json!({"type": old})));
-        assert!(message.contains(&format!("`{old}`")), "{message}");
-    }
-    // Record values were removed: a pattern on them, with or without a path,
-    // is a value type the format no longer supports.
-    for removed in [
-        json!({"type": "value"}),
-        json!({"type": "value", "path": "a"}),
-    ] {
-        let message = refusal::<Processor>(&pattern(removed));
-        assert!(message.contains("unsupported"), "{message}");
-    }
-}
-
-#[test]
-fn a_while_formula_is_refused() {
-    // `While` is parked until the operator rework: no formula is written so.
-    let document = processor_of(
-        "a",
-        json!({"state": {"while": {
-            "pattern": {"stream": "k", "type": "integer", "condition": "any"}
-        }}}),
-    );
-    assert!(refusal::<Processor>(&document).contains("while"));
-}
-
-// ------------------------------------------------------- declared inputs
-
-fn with_inputs(processor: Processor) -> Processor {
-    processor
-        .with_input("timeline", Input::Timeline)
-        .with_input("floats", Input::Points(DType::Float))
-        .with_input("log", Input::Points(DType::Text))
-}
-
-#[test]
-fn declared_inputs_round_trip_and_are_left_out_when_there_are_none() {
-    let processor = with_inputs(Processor::new("a", "a", Formula::state("timeline")));
-    let document = serde_json::to_value(&processor).unwrap();
-
-    assert_eq!(
-        document["inputs"],
-        json!([
-            {"stream": "floats", "input": {"points": "float"}},
-            {"stream": "log", "input": {"points": "text"}},
-            {"stream": "timeline", "input": "timeline"},
-        ])
-    );
-    assert_eq!(round_trip(&processor), processor);
-    assert_eq!(round_trip(&processor).inputs(), processor.inputs());
-
-    let plain = serde_json::to_value(Processor::new("a", "a", Formula::state("b"))).unwrap();
-    assert!(plain.get("inputs").is_none());
-}
-
-#[test]
-fn an_input_declared_twice_is_refused() {
-    let message = refusal::<Processor>(&json!({
-        "format": 3,
-        "inputs": [
-            {"stream": "a", "input": "timeline"},
-            {"stream": "a", "input": {"points": "bool"}},
-        ],
-        "id": "o",
-        "output": "o",
-        "formula": {"state": {"state": "x"}},
-    }));
-    assert!(
-        message.contains("`a`") && message.contains("twice"),
-        "{message}"
-    );
-}
-
-#[test]
-fn a_document_without_declared_inputs_loads() {
-    let loaded: Processor = load(&processor_of("a", json!({"state": {"state": "b"}}))).unwrap();
-    assert!(loaded.declared("b").is_none());
-}
-
-// ----------------------------------------------------------- JSON Schema
-
-#[cfg(feature = "json-schema")]
-fn assert_matches_schema(processor: &Processor) {
-    let schema = chronoloom::serialisation::processor_json_schema();
-    let document = serde_json::to_value(processor).unwrap();
-    let problems = validator::validate(&schema, &document);
-
-    assert!(problems.is_empty(), "{problems:#?}\nin {document}");
-}
-
-#[cfg(feature = "json-schema")]
-#[test]
-fn the_schema_accepts_the_documents_of_random_processors() {
-    for_each_seed(property_cases(), |random, _| {
-        let mut processor = Processor::new("o0", "o0", formula(random, 3));
-        if random.chance(1, 2) {
-            processor = with_inputs(processor);
-        }
-        assert_matches_schema(&processor);
-    });
-}
-
-#[cfg(feature = "json-schema")]
-#[test]
-fn the_schema_accepts_every_pattern_type_and_output_kind() {
-    for processor in every_kind(&every_pattern()) {
-        assert_matches_schema(&with_inputs(processor));
-    }
-}
-
 // -------------------------------------------------------------- the guide
 
 /// The lines of the first code block after `heading`, without the fences.
@@ -2226,7 +1779,7 @@ fn the_guide_example_is_the_doctest_of_the_serialisation_module() {
     let documented = first_block(guide, "# Saving and loading", "```rust,ignore");
     let tested = first_block(
         module,
-        "Saving and loading: the `serde` form of sequences, systems and processors,",
+        "Saving and loading: the `serde` form of sequences and systems,",
         "```",
     );
 

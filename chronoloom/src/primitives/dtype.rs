@@ -11,15 +11,14 @@ use core::fmt;
 /// parameter. Each [`PointValue`] type has its dtype as
 /// [`PointValue::DTYPE`], [`Value::dtype`] reads the dtype of a value,
 /// [`Sequence::dtype`] that of a sequence, each point variant of
-/// [`Sequence`] is named after one,
-/// [`Input::Points`] declares the dtype a processor expects, and
+/// [`Sequence`] is named after one, and
 /// [`SequenceError::DTypeMismatch`] names the dtype a sequence holds and the
 /// one it was brought.
 ///
 /// Saved, a dtype is its variant name in snake case: `"bool"`, `"integer"`,
 /// `"float"` or `"text"`, which is also how it prints. The same names tag the
-/// point streams of a saved system and the patterns of a saved processor (see
-/// the `serialisation` module, behind the `serde` feature).
+/// point streams of a saved system (see the `serialisation` module, behind the
+/// `serde` feature).
 ///
 /// ```
 /// use chronoloom::primitives::{DType, PointValue, Value};
@@ -43,7 +42,6 @@ use core::fmt;
 /// [`Value`]: crate::primitives::Value
 /// [`Value::dtype`]: crate::primitives::Value::dtype
 /// [`SequenceError::DTypeMismatch`]: crate::SequenceError::DTypeMismatch
-/// [`Input::Points`]: crate::processing::Input::Points
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

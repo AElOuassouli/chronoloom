@@ -8,7 +8,7 @@ use super::dtype::DType;
 /// basic types `bool`, `i64`, `f64` and `String`.
 ///
 /// Every point the system holds, records or derives has one of these types,
-/// so a processor, a saved document and a binding always know what they read.
+/// so an expression, a saved document and a binding always know what they read.
 /// The trait is sealed: it is implemented for those types only, and cannot be
 /// implemented outside the crate. A [`TimePointSequence`] on its own may carry
 /// any value type; joining a system asks for a `PointValue`, and so does

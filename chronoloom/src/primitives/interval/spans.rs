@@ -109,6 +109,64 @@ pub(crate) fn intersection_spans(
     spans
 }
 
+/// The part of `first` not covered by `second`, normalized, in one pass.
+pub(crate) fn difference_spans(
+    first: &[TimeIntervalEvent<()>],
+    second: &[TimeIntervalEvent<()>],
+) -> Vec<TimeIntervalEvent<()>> {
+    // `cursor` is the first instant of the current span not yet accounted
+    // for. Starting it needs a first span, so an empty timeline is done
+    // before the loop begins.
+    let Some(head) = first.first() else {
+        return Vec::new();
+    };
+
+    let mut spans = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    let mut cursor = head.start();
+
+    while let Some(mine) = first.get(i) {
+        match second.get(j) {
+            // Nothing of `second` reaches into what is left of this span.
+            Some(theirs) if theirs.start() < mine.end() => {
+                if theirs.end() <= cursor {
+                    // Already behind the cursor, so it covers nothing new.
+                    j += 1;
+                    continue;
+                }
+
+                if cursor < theirs.start() {
+                    spans.push(TimeIntervalEvent::raw(cursor, theirs.start()));
+                }
+                // The guard above established `theirs.end() > cursor`, so
+                // this only ever moves the cursor forward.
+                cursor = theirs.end();
+
+                if cursor >= mine.end() {
+                    // This span is fully accounted for, but `theirs` may
+                    // still reach into the next one.
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+            _ => {
+                if cursor < mine.end() {
+                    spans.push(TimeIntervalEvent::raw(cursor, mine.end()));
+                }
+                i += 1;
+            }
+        }
+
+        // Every new span starts uncovered.
+        if let Some(next) = first.get(i) {
+            cursor = cursor.max(next.start());
+        }
+    }
+
+    spans
+}
+
 /// Move `bound` by `shift`, clamped to the timestamp range, except that the
 /// limits of the range stay where they are.
 pub(crate) fn shift_bound(bound: Timestamp, shift: Timestamp) -> Timestamp {

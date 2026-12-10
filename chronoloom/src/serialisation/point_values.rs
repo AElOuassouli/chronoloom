@@ -1,4 +1,4 @@
-//! The values of the points and patterns of a document, written as `serde`
+//! The values of the points of a document, written as `serde`
 //! writes them but for the floats that are not finite.
 
 use core::any::Any;
@@ -22,10 +22,6 @@ pub(crate) trait DocumentForm: Sized {
 
     /// Read a value written by [`write`](DocumentForm::write).
     fn read<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error>;
-
-    /// The schema of what [`write`](DocumentForm::write) writes.
-    #[cfg(feature = "json-schema")]
-    fn schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema;
 }
 
 /// Implement [`DocumentForm`] as `serde` writes and reads the listed types.
@@ -38,11 +34,6 @@ macro_rules! written_as_serde_writes {
 
             fn read<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 Self::deserialize(deserializer)
-            }
-
-            #[cfg(feature = "json-schema")]
-            fn schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-                generator.subschema_for::<Self>()
             }
         }
     )*};
@@ -65,16 +56,6 @@ impl DocumentForm for f64 {
 
     fn read<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(FloatVisitor)
-    }
-
-    #[cfg(feature = "json-schema")]
-    fn schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        let number = generator.subschema_for::<Self>();
-        schemars::json_schema!({
-            "description": "A number, or a float that is not finite: \"NaN\", \"Infinity\" or \
-                            \"-Infinity\"",
-            "oneOf": [number, {"enum": NOT_FINITE}]
-        })
     }
 }
 
@@ -136,21 +117,6 @@ impl<T: DocumentForm> Serialize for DocumentValueRef<'_, T> {
 impl<'de, T: DocumentForm> Deserialize<'de> for DocumentValue<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         T::read(deserializer).map(Self)
-    }
-}
-
-#[cfg(feature = "json-schema")]
-impl<T: DocumentForm + schemars::JsonSchema> schemars::JsonSchema for DocumentValue<T> {
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        T::schema_name()
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        T::schema(generator)
     }
 }
 

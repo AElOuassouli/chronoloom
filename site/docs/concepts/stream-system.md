@@ -1,11 +1,10 @@
 # Stream system
 
-## Streams under names
+## Streams under labels
 
-A stream system is a set of streams. Each stream is a sequence with a name that is unique in the system, such as
-`Sensor1` or `Sensor2`. The name and the attribute differ: the name says which stream it is, the attribute what
-it records, so several streams may share an attribute. `Sensor1` and `Sensor2` can both measure the temperature.
+A stream system is a set of streams: it maps labels to sequences. Each stream is a sequence under its label,
+which is unique in the system, such as `temperature` or `door open`. The label says what the stream records and
+which stream it is, so a system holds a label once.
 
 The streams of a system may differ in primitive and in value type, such as the temperature as time points beside a
-sequence of intervals for when a door was open. In the crate, a stream's name is its label; with one stream per
-attribute, the guide's examples name each stream after its attribute, such as `temperature`.
+sequence of intervals for when a door was open.

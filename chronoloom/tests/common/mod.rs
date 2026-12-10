@@ -11,15 +11,13 @@ use std::collections::BTreeSet;
 
 use chronoloom::{TimeIntervalEvent, TimePointEvent};
 
-mod between;
 mod knowledge;
 mod observed_over;
 mod random;
 mod range_ends;
 mod time_order;
 
-pub use between::between_states;
-pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END, CHECK_START};
+pub use knowledge::{assert_knows, observed_instants, Knowledge, Truth, CHECK_END};
 pub use observed_over::ObservedOver;
 pub use random::{
     bounds, for_each_seed, observation_time, property_cases, span, spans, Random, DOMAIN_END,

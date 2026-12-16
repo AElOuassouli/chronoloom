@@ -33,13 +33,7 @@ pub fn import_system<S: Source + ?Sized>(
     description: &SystemDescription,
     source: &mut S,
 ) -> Result<StreamSystem, ImportError<S::Error>> {
-    StreamSystem::from_description(description)?;
-    let unobserved = SystemDescription::new(
-        description.mode(),
-        None,
-        description.streams().iter().map(unobserved).collect(),
-    );
-    let mut system = StreamSystem::from_description(&unobserved)?;
+    let mut system = StreamSystem::from_description_unobserved(description)?;
     while let Some(chunk) = source.next_chunk().map_err(ImportError::Source)? {
         system.record_batch(chunk)?;
     }
@@ -123,14 +117,4 @@ pub fn export_sequence<S: Sink + ?Sized>(
         return Ok(());
     }
     sink.write_chunk(Chunk::from([(sequence.label().to_owned(), events)]))
-}
-
-/// `description` observed over no instant.
-fn unobserved(description: &SequenceDescription) -> SequenceDescription {
-    SequenceDescription::new(
-        description.label(),
-        description.dtype(),
-        description.unit(),
-        None,
-    )
 }

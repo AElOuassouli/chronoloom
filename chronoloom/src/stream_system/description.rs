@@ -106,6 +106,25 @@ impl StreamSystem {
     ///   order given, observed otherwise than the system;
     /// - [`RecordError::Duplicate`] for the first label given twice.
     pub fn from_description(description: &SystemDescription) -> Result<Self, RecordError> {
+        let mut system = Self::from_description_unobserved(description)?;
+        if let Some(observation_time) = description.observation_time() {
+            system.set_observation_time(observation_time)?;
+        }
+        Ok(system)
+    }
+
+    /// The system `description` describes, refused as
+    /// [`from_description`](Self::from_description) refuses it, but observed
+    /// over no instant: every stream declared, empty and unobserved, so that
+    /// data can be recorded before the system is widened to the description's
+    /// observation time.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_description`](Self::from_description).
+    pub(crate) fn from_description_unobserved(
+        description: &SystemDescription,
+    ) -> Result<Self, RecordError> {
         let mut system = Self::batch();
         for stream in description.streams() {
             if stream.observation_time() != description.observation_time() {
@@ -115,10 +134,12 @@ impl StreamSystem {
                     system_observation_time: description.observation_time(),
                 });
             }
-            system.insert_stream(Sequence::from_description(stream))?;
-        }
-        if let Some(observation_time) = description.observation_time() {
-            system.set_observation_time(observation_time)?;
+            system.insert_stream(Sequence::from_description(&SequenceDescription::new(
+                stream.label(),
+                stream.dtype(),
+                stream.unit(),
+                None,
+            )))?;
         }
         system.set_mode(description.mode());
         Ok(system)

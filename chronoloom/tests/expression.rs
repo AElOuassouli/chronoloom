@@ -12,8 +12,6 @@ mod common;
 mod expressions;
 #[path = "common/notation.rs"]
 mod notation;
-#[path = "common/state_active_between.rs"]
-mod state_active_between_oracle;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -30,6 +28,7 @@ use chronoloom::{
 };
 
 use common::{for_each_seed, property_cases, span, spans};
+use expressions::state_active_between as state_active_between_oracle;
 use expressions::{interval_tree, Oracle, TransformDefinition, INTERVAL_NAMES};
 use notation::{fully_parenthesised, parse, tokens, tree, Token};
 

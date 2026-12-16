@@ -3,6 +3,8 @@
 //! property with `for_each_seed` narrowed to that one seed.
 
 mod common;
+#[path = "common/expressions.rs"]
+mod expressions;
 #[path = "common/open_spans.rs"]
 mod open_spans;
 #[path = "common/streams.rs"]
@@ -11,7 +13,7 @@ mod streams;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use chronoloom::expression::Expression;
+use chronoloom::expression::{EvaluationError, Expression, Operator};
 use chronoloom::{
     Event, IntervalError, ObservationTime, Sequence, StreamSystem, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
@@ -21,6 +23,10 @@ use common::{
     assert_knows, bounds, for_each_seed, instants, observation_time, observed_instants,
     point_events, property_cases, span, spans, spans_in_time_order, InstantSet, Knowledge,
     ObservedOver, Random, Truth, Window, CHECK_END, DOMAIN_END, DOMAIN_START,
+};
+use expressions::{
+    any_points, mixed_tree, point_tree, singleton_points, Leaves, Oracle, PointShifts,
+    INTERVAL_NAMES,
 };
 use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
@@ -1586,5 +1592,154 @@ fn an_open_timeline_is_observed_over_its_open_instant() {
     assert!(
         stayed_open * 4 > property_cases(),
         "some results stay open: {stayed_open} did"
+    );
+}
+
+// Expressions over points and intervals against the brute-force oracle
+
+/// The depth of the random trees over points and intervals.
+const MIXED_DEPTH: u64 = 4;
+
+/// Whether `expression` holds a node of `operator`.
+fn holds_operator(expression: &Expression, operator: &dyn Fn(&Operator) -> bool) -> bool {
+    match expression {
+        Expression::Apply {
+            operator: node,
+            arguments,
+        } => {
+            operator(node)
+                || arguments
+                    .iter()
+                    .any(|argument| holds_operator(argument, operator))
+        }
+        _ => false,
+    }
+}
+
+/// Random trees of the singleton case, of intervals and of points, over
+/// intervals and the points of one sequence with one value per instant and
+/// no `shift` under a `∧` or `∨` of points, give at the events layer what
+/// the oracle gives; between them they hold point leaves, value operators,
+/// set operators over points and `state_active_between`.
+#[test]
+fn random_trees_over_points_and_intervals_agree_with_the_oracle() {
+    let oracle = Oracle::for_depth(MIXED_DEPTH);
+    let (mut value, mut set, mut between) = (0, 0, 0);
+    for_each_seed(property_cases(), |random, seed| {
+        let points = singleton_points(random, 10);
+        let leaves = Leaves::random(random, &INTERVAL_NAMES, points);
+        let bindings = leaves.events();
+        let trees = [
+            mixed_tree(
+                random,
+                MIXED_DEPTH,
+                &INTERVAL_NAMES,
+                PointShifts::OutsideSetOperators,
+            ),
+            point_tree(random, MIXED_DEPTH, PointShifts::OutsideSetOperators),
+        ];
+        for tree in trees {
+            value += u64::from(holds_operator(&tree, &|operator| {
+                matches!(
+                    operator,
+                    Operator::Equals { .. } | Operator::Less { .. } | Operator::Greater { .. }
+                )
+            }));
+            between += u64::from(holds_operator(&tree, &|operator| {
+                *operator == Operator::StateActiveBetween
+            }));
+            let expected = oracle.evaluate(&tree, &leaves).unwrap_or_else(|several| {
+                panic!("seed {seed}: {tree} is in the singleton case: {several:?}")
+            });
+            set += u64::from(
+                matches!(expected, expressions::OracleValue::Points(_))
+                    && holds_operator(&tree, &|operator| {
+                        matches!(operator, Operator::And | Operator::Or)
+                    }),
+            );
+            let result = tree
+                .evaluate(&bindings)
+                .unwrap_or_else(|error| panic!("seed {seed}: {tree}: {error}"));
+            assert_eq!(result, oracle.expected(&expected), "seed {seed}: {tree}");
+        }
+    });
+    for (count, what) in [
+        (value, "a value operator"),
+        (set, "a set operator over points"),
+        (between, "state_active_between"),
+    ] {
+        assert!(
+            count * 4 > property_cases(),
+            "some trees hold {what}: {count} did"
+        );
+    }
+}
+
+/// Outside the singleton case (two values at one instant, a `shift` under a
+/// `∧` or `∨` of points), a tree gives what the oracle gives where every
+/// instant of a set operator over points has one value, and
+/// `EvaluationError::NotImplemented` for the operator, never a wrong result,
+/// where one has several.
+#[test]
+fn random_trees_outside_the_singleton_case_report_not_implemented() {
+    let oracle = Oracle::for_depth(MIXED_DEPTH);
+    let (mut agreed, mut refused) = (0, 0);
+    for_each_seed(property_cases(), |random, seed| {
+        let points = if random.chance(1, 2) {
+            any_points(random, 16)
+        } else {
+            singleton_points(random, 16)
+        };
+        let leaves = Leaves::random(random, &INTERVAL_NAMES, points);
+        let bindings = leaves.events();
+        // A set operator over a tree and a shifted tree meets two values
+        // often, the random trees now and then.
+        let operator = if random.chance(1, 2) {
+            Operator::And
+        } else {
+            Operator::Or
+        };
+        let shifted = Expression::apply(
+            operator,
+            vec![
+                point_tree(random, 2, PointShifts::Anywhere),
+                point_tree(random, 2, PointShifts::Anywhere).shift(random.between(-2, 3)),
+            ],
+        );
+        let trees = [
+            mixed_tree(random, MIXED_DEPTH, &INTERVAL_NAMES, PointShifts::Anywhere),
+            point_tree(random, MIXED_DEPTH, PointShifts::Anywhere),
+            shifted,
+        ];
+        for tree in trees {
+            match (oracle.evaluate(&tree, &leaves), tree.evaluate(&bindings)) {
+                (Ok(expected), Ok(result)) => {
+                    agreed += 1;
+                    assert_eq!(result, oracle.expected(&expected), "seed {seed}: {tree}");
+                }
+                (
+                    Err(_),
+                    Err(EvaluationError::NotImplemented {
+                        operator, layer, ..
+                    }),
+                ) => {
+                    refused += 1;
+                    assert!(
+                        matches!(operator, Operator::And | Operator::Or),
+                        "seed {seed}: {tree}: {operator:?}"
+                    );
+                    assert_eq!(layer, "events", "seed {seed}: {tree}");
+                }
+                (expected, result) => {
+                    panic!(
+                        "seed {seed}: {tree}: the oracle gives {expected:?}, the engine {result:?}"
+                    )
+                }
+            }
+        }
+    });
+    assert!(
+        refused * 4 > property_cases() && agreed * 4 > property_cases(),
+        "{agreed} agreed, {refused} refused"
     );
 }

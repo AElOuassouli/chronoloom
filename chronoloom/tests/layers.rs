@@ -1,11 +1,15 @@
 //! The three layers, each used alone: primitives with no sequence, a sequence
 //! with no system, and a system built on both, which records by delegating to
-//! its sequences, all or nothing across them, and saves and loads them.
+//! its sequences, all or nothing across them, and saves and loads them. And
+//! expressions over points and intervals give the same at the layer of events
+//! and the layer of sequences.
 
 #[path = "common/random.rs"]
 mod common;
 #[path = "common/events.rs"]
 mod events;
+#[path = "common/expressions.rs"]
+mod expressions;
 
 use std::collections::BTreeMap;
 
@@ -15,6 +19,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
+use chronoloom::expression::{Expression, SequenceBindings};
 use common::{bounds, for_each_seed, observation_time, property_cases, span, spans, Random};
 
 fn point(timestamp: i64, value: impl Into<Value>) -> Event {
@@ -436,6 +441,42 @@ fn when_any_stream_refuses_its_batch_the_whole_system_is_unchanged() {
         accepted > 0 && refused > 0,
         "{accepted} accepted, {refused} refused"
     );
+}
+
+// ------------------------------------------------------------- the two layers of expressions
+
+/// `expression` at the events layer and at the sequences layer over the
+/// same `leaves`: the same events, the sequence labelled with the expression.
+fn assert_layers_agree(expression: &Expression, leaves: &expressions::Leaves, context: &str) {
+    let over_events = expression
+        .evaluate(&leaves.events())
+        .unwrap_or_else(|error| panic!("{context}: {expression} over events: {error}"));
+    let sequences = leaves.sequences();
+    let bindings = SequenceBindings::new(&sequences).expect("the leaves have distinct names");
+    let over_sequences = expression
+        .evaluate(&bindings)
+        .unwrap_or_else(|error| panic!("{context}: {expression} over sequences: {error}"));
+    assert_eq!(over_sequences.label(), expression.to_string(), "{context}");
+    assert_eq!(
+        expressions::event_list(&over_sequences),
+        over_events,
+        "{context}: {expression}"
+    );
+}
+
+#[test]
+fn random_expressions_over_points_and_intervals_agree_at_both_layers() {
+    use expressions::{mixed_tree, point_tree, singleton_points, Leaves, PointShifts};
+
+    for_each_seed(property_cases(), |random, seed| {
+        let points = singleton_points(random, 10);
+        let leaves = Leaves::random(random, &expressions::INTERVAL_NAMES, points);
+        let shifts = PointShifts::OutsideSetOperators;
+        let intervals = mixed_tree(random, 4, &expressions::INTERVAL_NAMES, shifts);
+        assert_layers_agree(&intervals, &leaves, &format!("seed {seed}"));
+        let points = point_tree(random, 4, shifts);
+        assert_layers_agree(&points, &leaves, &format!("seed {seed}"));
+    });
 }
 
 // ------------------------------------------------------------- saving

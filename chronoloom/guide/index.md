@@ -2,18 +2,18 @@
 
 Set algebra over time points and intervals, in a small Rust library with no
 dependencies unless you ask for the optional `serde` or `json-schema`
-feature. Events become timelines, timelines combine with set operations, and
-expressions describe new timelines as data.
+feature. Events become interval sequences, which combine with set
+operations, and expressions describe new sequences as data.
 
 The library is three layers, each usable on its own and each built on the one
 beneath it:
 
 - **Primitives**: events at an instant or over a span, and values of a few
   basic types. Two intervals intersect or unite with no sequence around them.
-- **Sequences**: a point sequence or a timeline, under a label, with the
-  instants it was observed over, so that "inactive" and "unknown" differ.
-  Timelines combine with set operations, and a sequence records events all or
-  nothing.
+- **Sequences**: a point sequence or an interval sequence, under a label,
+  with the instants it was observed over, so that "inactive" and "unknown"
+  differ. Interval sequences combine with set operations, and a sequence
+  records events all or nothing.
 - **Stream systems**: a `StreamSystem` holds sequences under their labels as
   one dataset, and records events into them by label.
 

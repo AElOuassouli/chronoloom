@@ -12,9 +12,9 @@ use crate::primitives::{Timestamp, Value};
 ///
 /// A leaf is a **name** ([`Expression::leaf`]); an inner node is an operator
 /// applied to argument expressions. Everything is an operator: value (`=`,
-/// `<`, `>`), time (`shift`, `transform`), set (`¬`, `∧`, `∨`) and shape
-/// (`state_active_between`) today, more later, each with a signature, a category and a causality (see
-/// [`Operator`]).
+/// `<`, `>`), set (`¬`, `∧`, `∨`), time (`shift`, `transform`) and shape
+/// (`state_active_between`) today, more later, each with a signature, a
+/// category and a causality (see [`Operator`]).
 ///
 /// ```
 /// use chronoloom::expression::{Causality, Expression, Shape};
@@ -73,9 +73,9 @@ use crate::primitives::{Timestamp, Value};
 /// let b = Sequence::from(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6)?]));
 /// let sequences = SequenceBindings::new([&a, &b]).expect("the labels differ");
 /// let sequence = pattern.evaluate(&sequences).expect("a and b are sequences");
-/// let timeline = sequence.as_time_interval().expect("the result is an interval sequence");
-/// assert_eq!(timeline.as_slice(), expected);
-/// assert_eq!(timeline.label(), "shift(a ∧ ¬b, 1)");
+/// let intervals = sequence.as_time_interval().expect("the result is an interval sequence");
+/// assert_eq!(intervals.as_slice(), expected);
+/// assert_eq!(intervals.label(), "shift(a ∧ ¬b, 1)");
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
 /// ```
 ///

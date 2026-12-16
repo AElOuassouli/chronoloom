@@ -5,29 +5,28 @@ What is open:
 - Two intervals intersect and unite, and nothing more: there are no Allen
   relations (before, meets, overlaps and so on) between them.
 - An expression has nine operators, `=`, `<`, `>`, `¬`, `∧`, `∨`, `shift`,
-  `transform` and `state_active_between`: points become intervals only from a
-  start to the next end, with `state_active_between`, which drops a span never
-  closed; nothing gives the instants where points occur as intervals, holds a
-  value until the next point, or turns intervals into points. `¬` takes
-  intervals only, `∧` and `∨` over points refuse an
-  instant holding two or more values (points holding a set of values are not
-  implemented), a value operator compares
-  only with a constant of the dtype of its points (an integer is not compared
-  with a float), and no operator is derived: the comparisons beyond `=`, `<`
-  and `>` (`less_or_equal`, `greater_or_equal`, `not_equals`, `within`,
-  `is_in`) are builders that expand into the value and set operators, not
-  operators of their own. Nothing reads
-  the written notation back into an expression.
+  `transform` and `state_active_between`, and no operator is derived: the
+  comparisons beyond `=`, `<` and `>` (`less_or_equal`, `greater_or_equal`,
+  `not_equals`, `within`, `is_in`) are builders that expand into the value and
+  set operators. Nothing reads the written notation back into an expression.
+- Points become intervals only from a start to the next end, with
+  `state_active_between`, which drops a span never closed. Nothing gives the
+  instants where points occur as intervals, holds a value until the next
+  point, or turns intervals into points.
+- `¬` takes intervals only. `∧` and `∨` over points refuse an instant holding
+  two or more values: points holding a set of values are not implemented. A
+  value operator compares only with a constant of the dtype of its points (an
+  integer is not compared with a float).
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole
   range), and they refuse an interval sequence with an open span. A subexpression
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
-- Nothing derives a stream by itself: `StreamSystem::derive` evaluates
-  expressions once over the data a `StreamSystem` holds and inserts their
-  results, and nothing is re-evaluated as data arrives, in either mode: there
-  is no live processing and no incremental evaluation.
+- `StreamSystem::derive` evaluates expressions once over the data a
+  `StreamSystem` holds and inserts their results: nothing is re-evaluated as
+  data arrives, in either mode, so there is no live processing and no
+  incremental evaluation.
 - Data has no file backend: `io` reads and writes chunks of events in memory
   only, through `MemorySource` and `MemorySink`, so the data of a sequence or
   a system is not stored anywhere outside memory. Only a description is saved,
@@ -35,8 +34,10 @@ What is open:
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
-  queries such as the gaps or the coverage of an interval sequence, and the set algebra
-  is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
+  queries such as the gaps or the coverage of an interval sequence. The
+  three-valued set methods (`union`, `intersection`, `complement` and the
+  others) are defined for `TimeIntervalSequence` only: points combine only
+  through the two-valued `∧` and `∨` of an expression.
 - The complement of an open span, inactive until an end that is not known yet,
   is closed, known up to the end of the observation time: nested negations of an open
   interval sequence lose that it is ongoing.

@@ -1,6 +1,6 @@
 # Expressions
 
-An `Expression` describes an interval sequence as data: a tree of operators over named
+An `Expression` describes a sequence as data: a tree of operators over named
 leaves, such as `transform(a ∧ ¬b, 2, 5)`. Its leaves are names, bound to
 data only when it is evaluated, so an expression is a value of its own: a
 pattern over time that can be kept (saved, with its operators, behind the
@@ -59,37 +59,17 @@ The categories are the four families of operators, named after what they
 read: **value** operators read the values of points and never their time,
 **time** operators read time and never values, **set** operators read a
 sequence as a set (the instants an interval sequence covers), and **shape**
-operators change the shape, such as points to intervals: `state_active_between`
-is the first.
+operators change the shape, such as points to intervals. The sections below
+take them in that order: value, set, time, shape.
 
 A **shape** is what a node gives: `Points(dtype)`, instants each with a value
 of a dtype, or `Intervals`, the maximal spans over which something is true
 (overlapping and touching intervals merge, and carry no value: coalescing, in
 the temporal-database sense of Böhlen, Snodgrass and Soo, 1996).
-`shift(alpha)` moves everything by `alpha`; `transform(alpha, beta)` moves the
-start of each interval by `alpha` and its end by `beta`, and drops an interval
-whose bounds cross. A point has a single instant, so `transform` takes
-intervals only.
 
-Instant by instant, over integer ticks, `transform(p, alpha, beta)` holds at
-`t` when, for `alpha ≤ beta`, some instant of `[t − beta, t − alpha]` holds in
-`p`, and, for `alpha > beta`, when every instant of `[t − alpha, t − beta]`
-does. That is the bounded temporal operator of signal temporal logic (Maler
-and Ničković, FORMATS 2004):
+### Value operators
 
-| Temporal logic, `0 ≤ a ≤ b` | Expression |
-|---|---|
-| eventually within `[a, b]` | `transform(p, −b, −a)` |
-| once within `[a, b]` | `transform(p, a, b)` |
-| always within `[a, b]`, `a < b` | `transform(p, −a, −b)` |
-| historically within `[a, b]`, `a < b` | `transform(p, b, a)` |
-
-At the ends of the range, an interval bound at `i64::MIN` or `i64::MAX` means
-"without end" and stays where it is, and any other bound saturates, so a
-finite bound moved past an end becomes "without end". A point at an end moves
-with a saturating add.
-
-The **value operators** are filters: `X > 10.0` keeps the points of `X`
+Value operators are filters: `X > 10.0` keeps the points of `X`
 whose value is above 10, values and order kept. Each compares by the natural
 ordering of the dtype: `false < true`, integers and floats by their numeric
 order, text lexicographically. A NaN is never `=`, `<` or `>` anything, so a
@@ -120,7 +100,9 @@ let error = temperature.greater(30).evaluate(&bindings).unwrap_err();
 assert!(matches!(&error, EvaluationError::Shape(errors) if matches!(&errors[..], [ShapeError::NotImplemented { .. }])));
 ```
 
-The **set operators** read a sequence as an attribute present or absent at
+### Set operators
+
+Set operators read a sequence as an attribute present or absent at
 each instant: `a ∧ b` is present where both are, `a ∨ b` where either is, and
 the value there is the set of the values present. Over intervals that set is
 always `{true}`, so `∧` is the intersection and `∨` the union. Over points,
@@ -163,7 +145,34 @@ let error = temperature.clone().shift(-2).or(temperature).evaluate(&bindings).un
 assert!(matches!(error, EvaluationError::NotImplemented { .. }));
 ```
 
-The **shape operator** `state_active_between(start, end)` turns two point
+### Time operators
+
+`shift(alpha)` moves everything by `alpha`; `transform(alpha, beta)` moves the
+start of each interval by `alpha` and its end by `beta`, and drops an interval
+whose bounds cross. A point has a single instant, so `transform` takes
+intervals only.
+
+Instant by instant, over integer ticks, `transform(p, alpha, beta)` holds at
+`t` when, for `alpha ≤ beta`, some instant of `[t − beta, t − alpha]` holds in
+`p`, and, for `alpha > beta`, when every instant of `[t − alpha, t − beta]`
+does. That is the bounded temporal operator of signal temporal logic (Maler
+and Ničković, FORMATS 2004):
+
+| Temporal logic, `0 ≤ a ≤ b` | Expression |
+|---|---|
+| eventually within `[a, b]` | `transform(p, −b, −a)` |
+| once within `[a, b]` | `transform(p, a, b)` |
+| always within `[a, b]`, `a < b` | `transform(p, −a, −b)` |
+| historically within `[a, b]`, `a < b` | `transform(p, b, a)` |
+
+At the ends of the range, an interval bound at `i64::MIN` or `i64::MAX` means
+"without end" and stays where it is, and any other bound saturates, so a
+finite bound moved past an end becomes "without end". A point at an end moves
+with a saturating add.
+
+### Shape operators
+
+`state_active_between(start, end)`, the one shape operator, turns two point
 sequences, of any dtypes, possibly different, into the interval sequence
 active from a start to the next end. The two are merged by time, the points
 of `start` before those of `end` at a shared instant. A start opens a span
@@ -201,19 +210,26 @@ assert_eq!(each.as_intervals().map(|spans| spans.len()), Some(5));
 # Ok::<(), chronoloom::primitives::IntervalError>(())
 ```
 
-**Causality** says how far past an instant an operator reads to decide it:
-the value and set operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
-and `transform(alpha, beta)` reads `-min(alpha, beta)` ahead when that is
-positive, and `state_active_between` reads an unbounded future, since a span
-holds at an instant only when an end comes after. Over an expression the lookaheads add along each path to a leaf,
-each operator counting a negative lookahead as zero, so the result is an upper
-bound: `shift(shift(a, -3), 5)` reads only the past, and reports 3 ticks
-ahead. Nothing reads causality yet; it is declared for a live mode.
+### Causality
 
-Some later operators will be **derived** (the Allen relations, holding for a
+Causality says how far past an instant an operator reads to decide it: the
+value and set operators read nothing after it, `shift(a, -3)` reads 3 ticks
+ahead, `transform(alpha, beta)` reads `-min(alpha, beta)` ahead when that is
+positive, and `state_active_between` reads an unbounded future, since a span
+holds at an instant only when an end comes after. Over an expression the
+lookaheads add along each path to a leaf, each operator counting a negative
+lookahead as zero, so the result is an upper bound: `shift(shift(a, -3), 5)`
+reads only the past, and reports 3 ticks ahead. Nothing reads causality yet;
+it is declared for a live mode.
+
+### Derived operators
+
+Some later operators will be derived (the Allen relations, holding for a
 minimum duration): they will keep their name in an expression and expand into
 other operators before evaluation, through `Operator::expand`. None exists
 yet, so `expand` gives `None` for every operator.
+
+### Trees that do not fit
 
 A tree whose shapes do not fit is refused before anything is evaluated, with
 every error listed, each naming its node:

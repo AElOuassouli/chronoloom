@@ -18,8 +18,12 @@ beneath it:
   one dataset, and records events into them by label.
 
 Over those layers, an **expression** is a tree of operators over named leaves,
-such as `transform(a ∧ ¬b, 2, 5)`: a value of its own, written out in a stable
-notation and evaluated over events or over sequences, a stream system's included.
+such as `transform(a ∧ ¬b, 2, 5)` or
+`state_active_between(motion = "start", motion = "end")`: a value of its own,
+written out in a stable notation and evaluated over events or over sequences.
+Its operators select points by their value, combine sequences as sets, move
+them in time and turn points into intervals, and a stream system derives new
+streams from its own with them.
 The description of a sequence or a system, its configuration without its data,
 saves and loads behind the `serde` feature, and the data goes in and out in
 chunks of events through the `io` module.

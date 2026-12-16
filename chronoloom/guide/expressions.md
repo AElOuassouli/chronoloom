@@ -450,3 +450,8 @@ assert_eq!(
 );
 assert_eq!(room, before);
 ```
+
+The `processing` example, in `examples/processing.rs`, derives four streams
+from motion and temperature readings and prints each with its notation, its
+JSON form and its points or spans: `cargo run --features serde --example
+processing`.

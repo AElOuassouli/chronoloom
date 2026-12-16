@@ -34,9 +34,11 @@ test: ## Run all tests, doc tests included, with all features, then run the exam
 	@# with default features doubled the check for little gain.
 	cargo test --all-features
 	@# `cargo test` only builds the examples. Run them: their assertions check
-	@# the values the site shows (home.rs feeds the home page's figure).
+	@# the values they print (home.rs feeds the home page's figure; home and
+	@# overview are on the site).
 	cargo run --quiet --all-features --example home
 	cargo run --quiet --all-features --example overview
+	cargo run --quiet --all-features --example processing
 
 check: fmt lint test ## Format, lint and test
 

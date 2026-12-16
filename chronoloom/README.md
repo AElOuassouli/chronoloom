@@ -56,6 +56,9 @@ assert_eq!(both.label(), "running ∩ watched");
 - The Rust API is on [docs.rs](https://docs.rs/chronoloom).
 - The [`overview` example](https://aelouassouli.github.io/chronoloom/examples/overview/), on the
   site as released, runs with `cargo run --example overview`.
+- The [`processing` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/processing.rs)
+  derives streams with expressions and prints them; it runs with
+  `cargo run --features serde --example processing`.
 
 ## Python
 

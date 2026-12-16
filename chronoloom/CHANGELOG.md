@@ -386,6 +386,10 @@
   `stream_system` and at the crate root): `Duplicate { label }` for an output
   name a stream already carries, `Evaluation(EvaluationError)` for any error
   of compiling (a name given twice among them) or evaluating.
+- The `processing` example (`cargo run --features serde --example
+  processing`): a stream system of motion and temperature readings, four
+  streams derived from it (`state_active_between`, `within`, `∧`), each
+  printed with its notation, its JSON form and its points or spans.
 
 ## Changed
 

@@ -19,14 +19,14 @@ impl Sequence {
     /// that sequence equal these. The widening goes through a
     /// [`StreamSystem`] (as [`io::import_sequence`] does), since a standalone
     /// [`with_observation_time`] drops the points stamped [`Timestamp::MAX`].
-    /// A float NaN is rebuilt bit for bit, but is equal to nothing, so a
-    /// sequence holding one is not equal even to itself.
+    /// A float NaN is rebuilt bit for bit; the sequence holding it is not
+    /// equal even to itself, as [`Sequence`] equality says.
     ///
     /// [`record_batch`]: Sequence::record_batch
     /// [`StreamSystem`]: crate::stream_system::StreamSystem
     /// [`io::import_sequence`]: crate::io::import_sequence
     /// [`with_observation_time`]: Sequence::with_observation_time
-    /// [`Timestamp::MAX`]: crate::Timestamp
+    /// [`Timestamp::MAX`]: i64::MAX
     #[must_use]
     pub fn events(&self) -> Vec<Event> {
         match_sequence!(

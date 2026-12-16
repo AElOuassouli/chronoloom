@@ -131,8 +131,9 @@ and the closed interval's chunk first is refused, with
 chunk, so it never separates them.
 
 Exported, then imported with its own description, a system or a sequence is
-equal to itself, with one caveat: a float NaN comes back bit for bit, but a
-NaN equals nothing, so a stream holding one is not equal even to itself.
+equal to itself, and a float NaN comes back bit for bit. A stream holding a
+NaN is not equal even to itself, saved or not: that is how `Sequence`
+equality treats a NaN (see its type documentation), not a loss in saving.
 
 An import refuses, with `io::ImportError`, a chunk naming a label the
 description does not declare (`RecordError::Unknown`), events a stream does

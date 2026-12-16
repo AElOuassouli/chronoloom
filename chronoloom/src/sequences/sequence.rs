@@ -94,7 +94,8 @@ crate::sequences::dtypes!(
     /// Two sequences are equal when they are the same variant and the
     /// sequences inside are equal: sequences of different dtypes are never
     /// equal, even when both are empty. Only `PartialEq`: an `f64` reading of
-    /// `NaN` is not equal even to itself.
+    /// `NaN` equals nothing, so a sequence holding one is not equal even to
+    /// itself, nor a [`StreamSystem`] holding that sequence.
     ///
     /// [`as_time_point`]: Sequence::as_time_point
     /// [`DType`]: crate::primitives::DType

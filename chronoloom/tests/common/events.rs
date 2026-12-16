@@ -1,7 +1,8 @@
 //! Random sequences of every dtype and shape, and random batches of events to
 //! record into them: mostly ones the sequence accepts, sometimes a point of
 //! another dtype, an event of the other shape, or an interval that breaks the
-//! rules of a timeline, so that both outcomes of recording are frequent.
+//! rules of a timeline, so that both outcomes of recording are frequent. And
+//! the oracle that compares values and events bit for bit, [`same_value`].
 
 #![allow(dead_code, reason = "each test file uses some of these")]
 
@@ -147,6 +148,28 @@ pub fn batch(random: &mut Random, sequence: &Sequence) -> Vec<Event> {
     }
     shuffle(random, &mut events);
     events
+}
+
+/// Whether two values are the same, a float by its bits, so that `NaN` is
+/// the same as itself where equality says it is not, and `-0.0` is not the
+/// same as `0.0`.
+pub fn same_value(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Float(left), Value::Float(right)) => left.to_bits() == right.to_bits(),
+        _ => left == right,
+    }
+}
+
+/// Whether two lists of events are the same, values compared by
+/// [`same_value`].
+pub fn same_events(left: &[Event], right: &[Event]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|pair| match pair {
+            (Event::Point(left), Event::Point(right)) => {
+                left.timestamp() == right.timestamp() && same_value(left.value(), right.value())
+            }
+            (left, right) => left == right,
+        })
 }
 
 fn shuffle<T>(random: &mut Random, items: &mut [T]) {

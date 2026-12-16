@@ -1,4 +1,4 @@
-//! Recording intervals into a timeline: one at a time, or a batch in time
+//! Recording intervals into an interval sequence: one at a time, or a batch in time
 //! order, all or nothing.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
@@ -91,7 +91,7 @@ impl TimeIntervalSequence {
     }
 
     /// The first refusal that recording `intervals`, in the order given,
-    /// would meet, without changing the timeline.
+    /// would meet, without changing the interval sequence.
     ///
     /// Every interval applies at or after the earliest start `from`, so they
     /// are tried on a copy of the [spans they can reach] alone.

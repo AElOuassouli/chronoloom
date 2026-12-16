@@ -57,7 +57,7 @@ pub struct PyTimeIntervalEvent {
 }
 
 impl PyTimeIntervalEvent {
-    /// A valueless span, as every span inside a timeline is.
+    /// A valueless span, as every span inside an interval sequence is.
     pub fn from_span(py: Python<'_>, span: &chronoloom::TimeIntervalEvent<()>) -> Self {
         Self {
             inner: chronoloom::TimeIntervalEvent::new(span.start(), span.end(), py.None())

@@ -33,12 +33,12 @@ pub(super) struct FieldsRef<'a> {
 
 /// Declare `TaggedRef` and `Tagged`, a description written and read tagged
 /// with its `type`, one variant per listed dtype and `intervals` for a
-/// timeline.
+/// interval sequence.
 macro_rules! tagged_with {
     ([] $($variant:ident($type:ty),)*) => {
         /// A description borrowed for writing, tagged with its `type`: the
         /// variants are named as the [`DType`] variants and renamed as
-        /// `DType` is, or `intervals` for a timeline.
+        /// `DType` is, or `intervals` for an interval sequence.
         #[derive(Serialize)]
         #[serde(tag = "type", rename_all = "snake_case", rename = "SequenceDescription")]
         pub(super) enum TaggedRef<'a> {
@@ -77,7 +77,7 @@ macro_rules! tagged_with {
         }
 
         impl Tagged {
-            /// The dtype the tag names, `None` for a timeline, and the fields.
+            /// The dtype the tag names, `None` for an interval sequence, and the fields.
             pub(super) fn into_parts(self) -> (Option<DType>, Fields) {
                 match self {
                     $(Self::$variant(fields) => (Some(DType::$variant), fields),)*
@@ -109,7 +109,7 @@ impl Tagged {
 
 impl Serialize for SequenceDescription {
     /// Writes the label, the `type` (the dtype, or `intervals` for a
-    /// timeline), and the unit and the observation time when they are not
+    /// interval sequence), and the unit and the observation time when they are not
     /// `None`.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         TaggedRef::new(self, self.observation_time()).serialize(serializer)

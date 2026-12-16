@@ -12,9 +12,9 @@ use crate::stream_system::{DatasetMode, StreamSystem, SystemDescription};
 /// recorded with [`StreamSystem::record_batch`], all or nothing, and the
 /// system is then widened to the description's observation time, if it has
 /// one, as [`Sequence::events`] are recorded again. A system exported by
-/// [`export_system`] and imported with its own description is equal to it,
-/// unless it holds a float NaN: the NaN comes back bit for bit, but equals
-/// nothing.
+/// [`export_system`] and imported with its own description is equal to it;
+/// a float NaN comes back bit for bit, but a system holding one is not equal
+/// even to itself, as [`Sequence`] equality says.
 ///
 /// # Errors
 ///
@@ -33,13 +33,7 @@ pub fn import_system<S: Source + ?Sized>(
     description: &SystemDescription,
     source: &mut S,
 ) -> Result<StreamSystem, ImportError<S::Error>> {
-    StreamSystem::from_description(description)?;
-    let unobserved = SystemDescription::new(
-        description.mode(),
-        None,
-        description.streams().iter().map(unobserved).collect(),
-    );
-    let mut system = StreamSystem::from_description(&unobserved)?;
+    let mut system = StreamSystem::from_description_unobserved(description)?;
     while let Some(chunk) = source.next_chunk().map_err(ImportError::Source)? {
         system.record_batch(chunk)?;
     }
@@ -52,8 +46,8 @@ pub fn import_system<S: Source + ?Sized>(
 /// The sequence `description` describes, with every chunk of `source`
 /// recorded into it, as [`import_system`] records them into a system holding
 /// that one sequence. A sequence exported by [`export_sequence`] and imported
-/// with its own description is equal to it, a float NaN aside, as for
-/// [`import_system`].
+/// with its own description is equal to it, a float NaN bit for bit (but see
+/// [`Sequence`] equality).
 ///
 /// # Errors
 ///
@@ -123,14 +117,4 @@ pub fn export_sequence<S: Sink + ?Sized>(
         return Ok(());
     }
     sink.write_chunk(Chunk::from([(sequence.label().to_owned(), events)]))
-}
-
-/// `description` observed over no instant.
-fn unobserved(description: &SequenceDescription) -> SequenceDescription {
-    SequenceDescription::new(
-        description.label(),
-        description.dtype(),
-        description.unit(),
-        None,
-    )
 }

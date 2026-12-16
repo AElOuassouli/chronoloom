@@ -6,7 +6,7 @@ use crate::primitives::{TimeIntervalEvent, Timestamp};
 use super::{OpenSpan, TimeIntervalSequence};
 use crate::primitives::interval::spans::{absorb, intersection_spans};
 
-/// What a timeline says of the instants after every observed one, and from
+/// What an interval sequence says of the instants after every observed one, and from
 /// which instant on it says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tail {
@@ -21,7 +21,7 @@ pub(super) enum Tail {
 }
 
 impl TimeIntervalSequence {
-    /// What this timeline says of the instants after every observed one.
+    /// What this interval sequence says of the instants after every observed one.
     pub(super) fn tail(&self) -> Tail {
         if let Some(open) = self.open {
             return Tail::Open(open.since);
@@ -40,7 +40,7 @@ impl TimeIntervalSequence {
         }
     }
 
-    /// The spans this timeline holds whatever an open span's end: the closed
+    /// The spans this interval sequence holds whatever an open span's end: the closed
     /// spans before the instant it was opened, and what was recorded across
     /// that instant after it.
     pub(super) fn recorded(&self) -> Vec<TimeIntervalEvent<()>> {

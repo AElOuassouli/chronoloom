@@ -1,4 +1,4 @@
-//! A timeline of one state, of its own or inside a system.
+//! An interval sequence of one state, of its own or inside a system.
 
 use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
@@ -33,7 +33,7 @@ impl PyTimeIntervalSequence {
         }
     }
 
-    /// Run `read` against the timeline, wherever it lives.
+    /// Run `read` against the interval sequence, wherever it lives.
     fn read<R>(
         &self,
         py: Python<'_>,
@@ -48,7 +48,7 @@ impl PyTimeIntervalSequence {
         }
     }
 
-    /// Run `read` against the timeline, with the object owning its memory and
+    /// Run `read` against the interval sequence, with the object owning its memory and
     /// the counter guarding it, for handing out views.
     fn exporting<'py, R>(
         slf: &Bound<'py, Self>,
@@ -70,7 +70,7 @@ impl PyTimeIntervalSequence {
         }
     }
 
-    /// The timeline of its own, for changing — refused while any view of it is
+    /// The interval sequence of its own, for changing — refused while any view of it is
     /// alive.
     fn owned_mut(&mut self) -> PyResult<&mut TimeIntervalSequence> {
         match &mut self.storage {
@@ -82,7 +82,7 @@ impl PyTimeIntervalSequence {
         }
     }
 
-    /// The label of a timeline of its own, refusing one already in a system.
+    /// The label of an interval sequence of its own, refusing one already in a system.
     pub fn owned_label(&self) -> PyResult<String> {
         match &self.storage {
             Storage::Owned { sequence, .. } => Ok(sequence.label()),
@@ -92,7 +92,7 @@ impl PyTimeIntervalSequence {
         }
     }
 
-    /// Hand the timeline to `system`, becoming a handle onto it there.
+    /// Hand the interval sequence to `system`, becoming a handle onto it there.
     pub fn move_into(&mut self, system: Py<PySequenceSystem>) -> PyResult<Sequence> {
         let attribute = self.owned_label()?;
         let Storage::Owned { exports, .. } = &self.storage else {
@@ -108,7 +108,7 @@ impl PyTimeIntervalSequence {
         Ok(sequence.into())
     }
 
-    /// Combine two timelines, wherever each lives, with the GIL released.
+    /// Combine two interval sequences, wherever each lives, with the GIL released.
     fn combine(
         &self,
         py: Python<'_>,
@@ -152,8 +152,8 @@ impl PyTimeIntervalSequence {
         Ok(Self::owned(timeline))
     }
 
-    /// Build a timeline from an `(n, 2)` array of `[start, end]` rows, such as
-    /// another timeline's `spans`.
+    /// Build an interval sequence from an `(n, 2)` array of `[start, end]` rows, such as
+    /// another interval sequence's `spans`.
     #[staticmethod]
     fn from_spans(py: Python<'_>, attribute: &str, spans: &Bound<'_, PyAny>) -> PyResult<Self> {
         let spans = spans_from_rows(spans)?;
@@ -162,14 +162,14 @@ impl PyTimeIntervalSequence {
         Ok(Self::owned(timeline))
     }
 
-    /// The state this is the timeline of, as the expression that produced it.
+    /// The state this is the interval sequence of, as the expression that produced it.
     #[getter]
     fn attribute(&self, py: Python<'_>) -> PyResult<String> {
         self.read(py, |timeline| Ok(timeline.attribute().to_string()))
     }
 
     /// The attribute with its transformation — the text a system files the
-    /// timeline under.
+    /// interval sequence under.
     #[getter]
     fn label(&self, py: Python<'_>) -> PyResult<String> {
         self.read(py, |timeline| Ok(timeline.label()))
@@ -194,7 +194,7 @@ impl PyTimeIntervalSequence {
         self.read(py, |timeline| Ok(timeline.len()))
     }
 
-    /// How much time the timeline covers in total.
+    /// How much time the interval sequence covers in total.
     fn active_duration(&self, py: Python<'_>) -> PyResult<u64> {
         self.read(py, |timeline| Ok(timeline.active_duration()))
     }
@@ -212,14 +212,14 @@ impl PyTimeIntervalSequence {
         self.read(py, |timeline| Ok(timeline.contains(timestamp)))
     }
 
-    /// Whether both timelines cover the same instants, whatever they describe.
+    /// Whether both interval sequences cover the same instants, whatever they describe.
     fn covers_same(&self, py: Python<'_>, other: PyRef<'_, Self>) -> PyResult<bool> {
         self.read(py, |left| {
             other.read(py, |right| Ok(left.covers_same(right)))
         })
     }
 
-    /// The timeline with every `[s, e)` moved to `[s + alpha, e + beta)`.
+    /// The interval sequence with every `[s, e)` moved to `[s + alpha, e + beta)`.
     fn transform(&self, py: Python<'_>, alpha: Timestamp, beta: Timestamp) -> PyResult<Self> {
         let transformed = self.read(py, |timeline| {
             py.detach(|| timeline.transform(alpha, beta))

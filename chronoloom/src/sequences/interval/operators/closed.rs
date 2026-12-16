@@ -1,4 +1,4 @@
-//! The check every operator on timelines makes of its inputs.
+//! The check every operator on interval sequences makes of its inputs.
 
 use crate::primitives::TimeIntervalEvent;
 use crate::sequences::{OperatorError, TimeIntervalSequence};

@@ -1,4 +1,4 @@
-//! The standard-library traits a timeline implements.
+//! The standard-library traits an interval sequence implements.
 
 use core::fmt;
 use std::ops::Index;
@@ -11,9 +11,9 @@ use super::TimeIntervalSequence;
 use crate::primitives::interval::spans::normalize;
 
 impl fmt::Display for TimeIntervalSequence {
-    /// How the timeline describes itself: its label.
+    /// How the interval sequence describes itself: its label.
     ///
-    /// The spans are not written — this says *what* the timeline is, not what
+    /// The spans are not written — this says *what* the interval sequence is, not what
     /// is in it. Use [`Debug`] for that.
     ///
     /// [`Debug`]: core::fmt::Debug
@@ -23,12 +23,12 @@ impl fmt::Display for TimeIntervalSequence {
 }
 
 impl PartialEq for TimeIntervalSequence {
-    /// Two timelines are equal when they have the same label and unit, cover
+    /// Two interval sequences are equal when they have the same label and unit, cover
     /// the same instants over the same observation time, and are both closed or both
     /// open, from the same start, since the same instant and with the same
     /// spans recorded across it.
     ///
-    /// The label counts because it is part of what a timeline *is*: `up`
+    /// The label counts because it is part of what an interval sequence *is*: `up`
     /// and `reachable` are two states, even on a day they happened to coincide.
     /// [`covers_same`] is the other half on its own, and the one the set-algebra
     /// identities are stated with.
@@ -55,7 +55,7 @@ impl Extend<TimeIntervalEvent<()>> for TimeIntervalSequence {
     /// inserting them one by one with [`insert`] does.
     ///
     /// Extending cannot fail, so the spans [`insert`] would refuse are
-    /// skipped: on a timeline ending with an open span, those ending after
+    /// skipped: on an interval sequence ending with an open span, those ending after
     /// the instant it was (re-)opened. They change nothing, the observation time
     /// included, as though they had not been fed.
     ///

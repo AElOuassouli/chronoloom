@@ -1,6 +1,6 @@
 //! The span arithmetic the operators and the sequences share: putting spans
 //! into canonical form, combining two canonical lists in one pass, and moving
-//! a bound. The invariant every timeline relies on starts here.
+//! a bound. The invariant every interval sequence relies on starts here.
 
 use crate::primitives::Timestamp;
 

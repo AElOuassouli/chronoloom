@@ -96,7 +96,7 @@ pub struct TimePointSequence<T> {
     /// preserves that or restores it before returning.
     events: Vec<TimePointEvent<T>>,
     /// The label: what the sequence is a record of, and its identity. Never
-    /// absent, for the same reason a timeline always has one.
+    /// absent, for the same reason an interval sequence always has one.
     label: String,
     /// The instants the sequence was observed over, `None` when no instant
     /// was. `events` always lies inside it, except an event stamped

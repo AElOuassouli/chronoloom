@@ -107,7 +107,7 @@ impl Expression {
     /// [`ShapeError::UnknownStream`] for each name `layer` does not bind,
     /// listed once, in order of first appearance, then the first error of
     /// evaluating, such as [`EvaluationError::Operator`] when an operator on
-    /// sequences refuses its input (a timeline with an open interval).
+    /// sequences refuses its input (an interval sequence with an open interval).
     ///
     /// [`EventBindings`]: super::EventBindings
     /// [`EventList`]: super::EventList

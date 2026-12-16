@@ -7,6 +7,10 @@ lint: ## Lint with and without optional features, and assert the dependency tree
 	cargo fmt --all -- --check
 	cargo clippy --all-targets -- -D warnings
 	cargo clippy --all-targets --all-features -- -D warnings
+	@# Clippy never builds the docs, so a broken or private intra-doc link
+	@# would only show on docs.rs. All features, so the serde and
+	@# json-schema items are checked too.
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 	@# The entire point of this crate is that Rust consumers get it without
 	@# dragging in pyo3. That is easy to regress by adding one convenience
 	@# #[pyfunction], so assert it rather than trusting review.

@@ -1,4 +1,4 @@
-//! Changing a timeline, each method restoring the normalized invariant
+//! Changing an interval sequence, each method restoring the normalized invariant
 //! and the covered total before it returns.
 
 use crate::primitives::{IntervalError, TimeIntervalEvent, Timestamp};
@@ -29,7 +29,7 @@ impl TimeIntervalSequence {
     ///
     /// # Errors
     ///
-    /// When the timeline ends with an open span, `span` must end at or before
+    /// When the interval sequence ends with an open span, `span` must end at or before
     /// the instant it was (re-)opened. Nothing is changed when it returns one
     /// of these:
     ///
@@ -141,7 +141,7 @@ impl TimeIntervalSequence {
     /// it: the open span covers the observation time from `at` on, and is
     /// unknown after it (see [the type documentation][open]). Moving the end
     /// of the observation time later extends the open span to the new end. A start at the end of the last span
-    /// re-opens that span, since the two would touch: reading the timeline sees one span,
+    /// re-opens that span, since the two would touch: reading the interval sequence sees one span,
     /// and [`open_start`] is that span's start, but the span was re-opened at
     /// `at`, and [`end_at`] refuses an end at or before it. Ending it later with
     /// [`end_at`] covers what inserting the whole span covers.
@@ -299,7 +299,7 @@ impl TimeIntervalSequence {
 
     /// Restore the open span's invariant after the observation time narrowed:
     /// the observation time holds the open instant, moved to its start when it
-    /// begins later, and the timeline is closed when it ends at or before that
+    /// begins later, and the interval sequence is closed when it ends at or before that
     /// instant, since the open span is then known over no instant; what was
     /// recorded across the open instant lies inside the observation time, and
     /// the start follows the spans that are left.

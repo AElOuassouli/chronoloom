@@ -28,8 +28,8 @@ idle.label  # 'up \\ busy'
 idle.spans  # array([[  0,  50], [ 80, 200], [300, 660]])
 ```
 
-Intervals are half-open — `start` is included, `end` is excluded — and a
-timeline keeps its spans merged, so touching spans become one.
+Intervals are half-open — `start` is included, `end` is excluded — and an
+interval sequence keeps its spans merged, so touching spans become one.
 
 ## Memory model
 
@@ -69,13 +69,13 @@ it.
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/) and a Rust toolchain (managed
-automatically via the repo's `rust-toolchain.toml` if you have
+automatically via the repository's `rust-toolchain.toml` if you have
 [rustup](https://rustup.rs) installed).
 
 ```sh
 make install   # uv sync -- builds the extension
 make fmt       # ruff format + cargo fmt
-make lint      # ruff, mypy, cargo fmt --check, clippy
+make lint      # ruff, mypy, cargo fmt --check, clippy, cargo doc
 make test      # pytest + cargo test
 make build     # release wheel into dist/
 ```

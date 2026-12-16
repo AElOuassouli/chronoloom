@@ -1,4 +1,4 @@
-//! Reading a timeline: its label, how much it covers, and what sits at
+//! Reading an interval sequence: its label, how much it covers, and what sits at
 //! a given instant.
 
 use std::slice;
@@ -13,12 +13,12 @@ use crate::primitives::interval::spans::{difference_spans, intersection_spans};
 use super::TimeIntervalSequence;
 
 impl TimeIntervalSequence {
-    /// The label: what this timeline is the timeline of, and its identity.
+    /// The label: the state this interval sequence describes, and its identity.
     ///
-    /// See [the type documentation][what] for the label a derived timeline is
+    /// See [the type documentation][what] for the label a derived interval sequence is
     /// given.
     ///
-    /// [what]: TimeIntervalSequence#what-the-timeline-describes
+    /// [what]: TimeIntervalSequence#what-the-interval-sequence-describes
     #[must_use]
     pub fn label(&self) -> &str {
         &self.label
@@ -29,7 +29,7 @@ impl TimeIntervalSequence {
         self.label = label.into();
     }
 
-    /// The unit the timeline names, `None` when it does not say. A timeline
+    /// The unit the interval sequence names, `None` when it does not say. An interval sequence
     /// holds no values: its unit is a statement the caller attaches, which the
     /// crate keeps, compares and carries through the set operations without
     /// interpreting it. It is never the unit of the instants.
@@ -43,7 +43,7 @@ impl TimeIntervalSequence {
         self.unit = unit;
     }
 
-    /// Whether two timelines cover exactly the same instants, whatever they
+    /// Whether two interval sequences cover exactly the same instants, whatever they
     /// describe.
     ///
     /// Equality asks more than this — it asks that the two describe the same
@@ -223,7 +223,7 @@ impl TimeIntervalSequence {
         self.open.is_some()
     }
 
-    /// The instants this timeline was observed over, `None` when it was
+    /// The instants this interval sequence was observed over, `None` when it was
     /// observed over no instant.
     #[must_use]
     pub const fn observation_time(&self) -> Option<ObservationTime> {
@@ -238,7 +238,7 @@ impl TimeIntervalSequence {
             .is_some_and(|observation_time| observation_time.contains(timestamp))
     }
 
-    /// This timeline observed over `observation_time` instead: the observation
+    /// This interval sequence observed over `observation_time` instead: the observation
     /// time is set and the spans are cut to it. An open span stays open, and
     /// covers `observation_time` from the instant it was opened on, or from
     /// its start when that is later, up to the end of time over
@@ -271,7 +271,7 @@ impl TimeIntervalSequence {
         self.clip();
     }
 
-    /// The instants observed and not active, as a timeline of the opposite
+    /// The instants observed and not active, as an interval sequence of the opposite
     /// state `¬A`, observed over the same observation time. The result is
     /// closed, even where it reaches [`Timestamp::MAX`].
     #[must_use]

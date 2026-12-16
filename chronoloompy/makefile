@@ -28,6 +28,9 @@ lint: ## Lint and type-check Python and the binding crate
 	uv run mypy
 	cargo fmt --manifest-path $(CARGO_MANIFEST) --all -- --check
 	cargo clippy --manifest-path $(CARGO_MANIFEST) --all-targets -- -D warnings
+	@# Clippy never builds the docs, so a broken or private intra-doc link
+	@# would go unnoticed.
+	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path $(CARGO_MANIFEST) --no-deps
 
 test: ## Run Python and binding-crate tests
 	uv run pytest --cov=chronoloompy

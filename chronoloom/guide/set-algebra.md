@@ -1,6 +1,6 @@
 # Set algebra
 
-Two timelines combine with the usual set algebra. Both operands are borrowed and
+Two interval sequences combine with the usual set algebra. Both operands are borrowed and
 left untouched; each operation returns a new sequence. Since both are already
 ordered, each is a single pass over the two — linear, with no sorting.
 
@@ -35,7 +35,7 @@ assert!(up.union(&maintenance).covers_same(&up));
 ```
 
 `symmetric_difference` is the XOR: the instants covered by exactly one of the
-two timelines.
+two interval sequences.
 
 A set operation, `complement` and `transform` label their result out of their
 operands' labels, as `up ∩ maintenance` above: `A ∪ B`, `A ∩ B`, `A \ B`,

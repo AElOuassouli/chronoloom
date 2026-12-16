@@ -1,4 +1,4 @@
-//! `or` on two timelines.
+//! `or` on two interval sequences.
 
 use crate::primitives::interval::operators;
 use crate::sequences::{OperatorError, TimeIntervalSequence};
@@ -6,7 +6,7 @@ use crate::sequences::{OperatorError, TimeIntervalSequence};
 use super::closed::closed_spans;
 use super::result::observed_everywhere;
 
-/// The instants active in `first` or `second`, as a timeline of `label`.
+/// The instants active in `first` or `second`, as an interval sequence of `label`.
 ///
 /// # Errors
 ///

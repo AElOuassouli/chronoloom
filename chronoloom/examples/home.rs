@@ -1,4 +1,4 @@
-//! A room: a temperature and two timelines recorded in one batch, then read
+//! A room: a temperature and two interval sequences recorded in one batch, then read
 //! back at one instant.
 //!
 //! The home page of the project site shows the lines between the `home` snippet markers, and its figure

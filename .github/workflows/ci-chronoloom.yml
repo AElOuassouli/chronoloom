@@ -44,7 +44,8 @@ jobs:
         with:
           workspaces: chronoloom
       # The makefile is the single definition of the checks: formatting,
-      # clippy with default and all features, and the assertions that the
+      # clippy with default and all features, the docs build with warnings as
+      # errors, and the assertions that the
       # default build depends on nothing (pyo3 included), so CI cannot drift
       # from what `make lint` runs locally.
       - run: make lint

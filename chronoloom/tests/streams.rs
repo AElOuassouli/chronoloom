@@ -2,6 +2,8 @@
 
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/events.rs"]
+mod events;
 #[path = "common/observed_over.rs"]
 mod observed_over;
 #[path = "common/open_spans.rs"]
@@ -18,6 +20,7 @@ use chronoloom::sequences::{
 use chronoloom::stream_system::{DatasetMode, StreamSystem};
 use chronoloom::stream_system::{PointValue, RecordError, Sequence};
 
+use events::same_events;
 use observed_over::ObservedOver;
 use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
@@ -1520,15 +1523,10 @@ fn nan_and_infinities_rebuild_bit_for_bit() {
         ],
     ));
     let rebuilt = rebuilt(&sequence);
-    let bits = |sequence: &Sequence| -> Vec<(i64, u64)> {
-        sequence
-            .as_time_point::<f64>()
-            .unwrap()
-            .iter()
-            .map(|event| (event.timestamp(), event.value().to_bits()))
-            .collect()
-    };
-    assert_eq!(bits(&rebuilt), bits(&sequence));
+    assert!(
+        same_events(&rebuilt.events(), &sequence.events()),
+        "{rebuilt:?} is not {sequence:?}"
+    );
     assert_rebuilds(&sequence, "NaN and infinities");
 }
 

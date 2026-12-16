@@ -7,6 +7,11 @@
 //! compared with [`Same`], floats bit for bit, so `f64::NAN` equals itself and
 //! `-0.0` differs from `0.0`.
 
+#[path = "common/random.rs"]
+mod common;
+#[path = "common/events.rs"]
+mod events;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use chronoloom::primitives::{Event, TimeIntervalEvent, TimePointEvent, Timestamp, Value};
@@ -14,6 +19,8 @@ use chronoloom::sequences::{
     DType, ObservationTime, SequenceError, TimeIntervalSequence, TimePointSequence,
 };
 use chronoloom::stream_system::{PointValue, RecordError, Sequence, StreamSystem};
+
+use events::same_value;
 
 /// Events to record into a system, by the label of the stream they go to.
 type Batch = BTreeMap<String, Vec<Event>>;
@@ -50,35 +57,18 @@ trait Row {
     fn assert_same_points(&self, left: &StreamSystem, right: &StreamSystem, id: &str);
 }
 
-/// Equality of values that tells every value apart from every other: floats
-/// are compared bit for bit, so `f64::NAN` is the same as itself and `-0.0` is
-/// not the same as `0.0`. A document keeps only the canonical NaN: any other
-/// NaN loads as `f64::NAN`, so the rows sample that one only.
+/// Equality of values that tells every value apart from every other, by
+/// [`same_value`]: floats are compared bit for bit, so `f64::NAN` is the same
+/// as itself and `-0.0` is not the same as `0.0`. A document keeps only the
+/// canonical NaN: any other NaN loads as `f64::NAN`, so the rows sample that
+/// one only.
 trait Same: PointValue {
     fn same(&self, other: &Self) -> bool;
 }
 
-impl Same for bool {
+impl<T: PointValue + Into<Value>> Same for T {
     fn same(&self, other: &Self) -> bool {
-        self == other
-    }
-}
-
-impl Same for i64 {
-    fn same(&self, other: &Self) -> bool {
-        self == other
-    }
-}
-
-impl Same for f64 {
-    fn same(&self, other: &Self) -> bool {
-        self.to_bits() == other.to_bits()
-    }
-}
-
-impl Same for String {
-    fn same(&self, other: &Self) -> bool {
-        self == other
+        same_value(&self.clone().into(), &other.clone().into())
     }
 }
 

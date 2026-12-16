@@ -4,7 +4,7 @@ Behind the `serde` feature, which is off by default and adds the `serde`
 dependency (`cargo add chronoloom --features serde`), the configuration of a
 sequence or a system is saved and loaded with any self-describing format. The
 configuration is a description without the data: a `SequenceDescription` is a
-sequence's label, the `DType` of its points (or that it is a timeline), its
+sequence's label, the `DType` of its points (or that it is an interval sequence), its
 unit and its observation time; a `SystemDescription` is a system's mode, its
 observation time and the descriptions of its streams. `description()` reads
 one off a `Sequence` or a `StreamSystem`, and `from_description` builds an
@@ -61,7 +61,7 @@ built in code, with `RecordError::Duplicate` and
 
 A description is tagged with its `type`: the `DType` of the values of its
 points, as a `DType` is saved, `"bool"`, `"integer"` (for `i64`), `"float"`
-(for `f64`) or `"text"` (for `String`), or `"intervals"` for a timeline. The
+(for `f64`) or `"text"` (for `String`), or `"intervals"` for an interval sequence. The
 set is closed, so loading a description with another tag is an error naming
 the tag (and, in a system, the stream's label). A tag is read as text only: a
 number (which `serde` would otherwise read as the index of a tag), or any
@@ -131,8 +131,9 @@ and the closed interval's chunk first is refused, with
 chunk, so it never separates them.
 
 Exported, then imported with its own description, a system or a sequence is
-equal to itself, with one caveat: a float NaN comes back bit for bit, but a
-NaN equals nothing, so a stream holding one is not equal even to itself.
+equal to itself, and a float NaN comes back bit for bit. A stream holding a
+NaN is not equal even to itself, saved or not: that is how `Sequence`
+equality treats a NaN (see its type documentation), not a loss in saving.
 
 An import refuses, with `io::ImportError`, a chunk naming a label the
 description does not declare (`RecordError::Unknown`), events a stream does

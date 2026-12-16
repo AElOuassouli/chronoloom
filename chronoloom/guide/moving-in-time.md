@@ -1,8 +1,8 @@
-# Moving a timeline in time
+# Moving an interval sequence in time
 
 `transform` shifts each bound of every span independently: `alpha` moves the
 lower bound, `beta` the upper, so `A[alpha, beta]` turns every span `[s, e)`
-into `[s + alpha, e + beta)`. Widening a timeline asks "was this active *near*
+into `[s + alpha, e + beta)`. Widening an interval sequence asks "was this active *near*
 here"; narrowing it asks "was this active for a solid stretch". Spans that meet
 after widening are merged, and spans narrowed away to nothing disappear.
 
@@ -35,7 +35,7 @@ a shift that pushes a bound outside the timestamp range returns
 `IntervalError::BoundOverflow`.
 
 The result's observation time (see [What was observed](what-was-observed.md)) holds every instant whose
-answer the timeline decides. Its value at `t` reads the closed window from
+answer the interval sequence decides. Its value at `t` reads the closed window from
 `t - max(alpha, beta)` to `t - min(alpha, beta)`: widening is known where the
 window holds an active instant or lies wholly inside the operand's observation time, and narrowing
 where the window is wholly active or holds an instant known inactive.

@@ -56,7 +56,7 @@ crate::sequences::dtypes!(prepared_with,);
 
 impl Sequence {
     /// Record one event: a point into a point sequence of its dtype, an
-    /// interval into a timeline, as [`record_batch`] records a batch of one.
+    /// interval into an interval sequence, as [`record_batch`] records a batch of one.
     ///
     /// # Errors
     ///
@@ -75,7 +75,7 @@ impl Sequence {
     /// the arrivals broke the time order, so a batch of in-order points costs
     /// no sorting.
     ///
-    /// A timeline records its intervals in time order, whatever the order
+    /// An interval sequence records its intervals in time order, whatever the order
     /// they come in: by start, and at one start an interval not closed (an
     /// `end` of `None`) before one with an end, each as
     /// [`TimeIntervalSequence::record_interval`] records it, except that an
@@ -93,7 +93,7 @@ impl Sequence {
     /// only the last span may be open: with a span opened at 0 and not
     /// closed, `{5, Some(8)}` comes while it is open.
     ///
-    /// A span not closed yet is known active over the timeline's observation time from
+    /// A span not closed yet is known active over the interval sequence's observation time from
     /// its start on, and unknown after it (see [open
     /// spans][open]).
     ///
@@ -135,10 +135,10 @@ impl Sequence {
     /// Nothing is changed when it returns one of these:
     ///
     /// - [`SequenceError::ShapeMismatch`] for the first point into a
-    ///   timeline, or interval into a point sequence, in batch order;
+    ///   interval sequence, or interval into a point sequence, in batch order;
     /// - [`SequenceError::DTypeMismatch`] for the first point whose value is
     ///   of another dtype than the sequence's, in batch order;
-    /// - [`SequenceError::Interval`] when a timeline refuses an interval,
+    /// - [`SequenceError::Interval`] when an interval sequence refuses an interval,
     ///   naming the first instant in time order that fails.
     ///
     /// [`TimeIntervalSequence::record_interval`]: crate::sequences::TimeIntervalSequence::record_interval
@@ -169,7 +169,7 @@ impl Sequence {
     /// # Panics
     ///
     /// If `prepared` was made for a sequence of another shape or dtype, or
-    /// the timeline changed since, which callers rule out.
+    /// the interval sequence changed since, which callers rule out.
     ///
     /// [`check_batch`]: Sequence::check_batch
     pub(crate) fn apply(&mut self, prepared: Prepared) {

@@ -5,7 +5,7 @@ use core::fmt;
 use crate::primitives::Timestamp;
 
 /// Why a [`TimeIntervalEvent`] could not be built, a bound could not be
-/// moved, or a span, a start or an end could not be added to a timeline.
+/// moved, or a span, a start or an end could not be added to an interval sequence.
 ///
 /// [`TimeIntervalEvent`]: super::TimeIntervalEvent
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,10 +35,10 @@ pub enum IntervalError {
         shift: Timestamp,
     },
 
-    /// A span was inserted into a timeline that ends with an open span, and
+    /// A span was inserted into an interval sequence that ends with an open span, and
     /// the new span starts after the instant the open span was (re-)opened.
     ///
-    /// Only the last span of a timeline may be open, so nothing can follow it.
+    /// Only the last span of an interval sequence may be open, so nothing can follow it.
     /// Raised by [`TimeIntervalSequence::insert`], and by
     /// [`TimeIntervalSequence::start_at`] whatever the start, since a span is
     /// already open.
@@ -46,13 +46,13 @@ pub enum IntervalError {
     /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
     /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
     AfterOpenSpan {
-        /// The instant the timeline's open span was (re-)opened.
+        /// The instant the interval sequence's open span was (re-)opened.
         open: Timestamp,
         /// The start of the refused span.
         start: Timestamp,
     },
 
-    /// A start came before the end of the timeline's last span: starts arrive
+    /// A start came before the end of the interval sequence's last span: starts arrive
     /// in time order. Raised by [`TimeIntervalSequence::start_at`], and by
     /// [`TimeIntervalSequence::insert`] for a span starting at or before the
     /// instant the open span was (re-)opened and ending after it: in time
@@ -61,13 +61,13 @@ pub enum IntervalError {
     /// [`TimeIntervalSequence::insert`]: crate::sequences::TimeIntervalSequence::insert
     /// [`TimeIntervalSequence::start_at`]: crate::sequences::TimeIntervalSequence::start_at
     StartBeforeLastEnd {
-        /// The end of the timeline's last span, or of the refused span.
+        /// The end of the interval sequence's last span, or of the refused span.
         end: Timestamp,
         /// The refused start, or the instant the open span was (re-)opened.
         start: Timestamp,
     },
 
-    /// An end came while no span of the timeline was open: none is, or the
+    /// An end came while no span of the interval sequence was open: none is, or the
     /// end is not after the instant the open span was (re-)opened. Raised by
     /// [`TimeIntervalSequence::end_at`].
     ///

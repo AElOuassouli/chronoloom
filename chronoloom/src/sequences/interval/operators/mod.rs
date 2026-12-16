@@ -1,14 +1,14 @@
-//! The operators on timelines: `and`, `or`, `not`, `shift` and `transform`,
+//! The operators on interval sequences: `and`, `or`, `not`, `shift` and `transform`,
 //! the sequence-layer implementation of the operators an expression is built
 //! from, each one calling the operator of the same name in
-//! [`primitives::interval::operators`] on the timelines' spans.
+//! [`primitives::interval::operators`] on the interval sequences' spans.
 //!
 //! The rules they share:
 //!
 //! - **Two-valued, observation time ignored**: an operator reads the spans
 //!   only, as active inside them and inactive everywhere else, so `not` covers
 //!   every instant outside the spans, observed or not. The result is a new
-//!   timeline built from the spans computed: it is closed, has no unit, and
+//!   interval sequence built from the spans computed: it is closed, has no unit, and
 //!   is observed over [`ObservationTime::everything`], empty or not, since
 //!   the operator decided every instant and nothing in it is unknown. The
 //!   three-valued methods below therefore agree with the operators on
@@ -17,7 +17,7 @@
 //!   ratio over it needs a window of the caller's own.
 //! - **The label is given**: the result carries the label passed to the
 //!   operator, not one written out of its operands' labels.
-//! - **Open timelines are refused**: an input with an open last span
+//! - **Open interval sequences are refused**: an input with an open last span
 //!   ([`TimeIntervalSequence::is_open`]) gives
 //!   [`OperatorError::OpenInterval`] naming its label, since what an open span
 //!   says past the observation time is not supported by operators yet.

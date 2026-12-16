@@ -24,6 +24,7 @@ use chronoloom::{
 };
 
 use common::{for_each_seed, property_cases, Random};
+use events::same_events;
 use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
 const fn interval(start: i64, end: Option<i64>) -> Event {
@@ -89,27 +90,6 @@ fn holds_nan(sequence: &Sequence) -> bool {
     sequence.events().iter().any(
         |event| matches!(event, Event::Point(point) if matches!(point.value(), Value::Float(value) if value.is_nan())),
     )
-}
-
-/// Whether two values are the same, a float by its bits, so that `NaN` is
-/// the same as itself where equality says it is not.
-fn same_value(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Float(left), Value::Float(right)) => left.to_bits() == right.to_bits(),
-        _ => left == right,
-    }
-}
-
-/// Whether two lists of events are the same, values compared by
-/// [`same_value`].
-fn same_events(left: &[Event], right: &[Event]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|pair| match pair {
-            (Event::Point(left), Event::Point(right)) => {
-                left.timestamp() == right.timestamp() && same_value(left.value(), right.value())
-            }
-            (left, right) => left == right,
-        })
 }
 
 /// Asserts `back` equals `sequence`; when `sequence` holds a `NaN`, which

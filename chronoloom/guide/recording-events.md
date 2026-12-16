@@ -2,27 +2,27 @@
 
 A `Sequence` is a sequence of either shape whose value type is known at run
 time only: one variant per dtype (`Bool`, `Integer`, `Float` and `Text`, each
-holding a `TimePointSequence` of its type) and `Interval` for a timeline.
+holding a `TimePointSequence` of its type) and `Interval` for an interval sequence.
 `Sequence::from` wraps a typed sequence, `dtype` names its value type (`None`
-for a timeline), and `as_time_point::<T>`, `as_time_interval` and
+for an interval sequence), and `as_time_point::<T>`, `as_time_interval` and
 `into_time_point::<T>` give the typed one back.
 
 ## Recording and refusals
 
 A `Sequence` records `Event`s: `record_event` one, `record_batch` many, all or
 nothing. Every event is checked before any is recorded, and a refusal is a
-`SequenceError`: `ShapeMismatch` for a point into a timeline or an interval
+`SequenceError`: `ShapeMismatch` for a point into an interval sequence or an interval
 into a point sequence, `DTypeMismatch` for a value of another dtype, and
-`Interval` when the timeline refuses an interval, naming the instant. Points go
+`Interval` when the interval sequence refuses an interval, naming the instant. Points go
 in through the sequence's `Extend`, which sorts only when they arrived out of
 order.
 
 ## Intervals in a batch
 
-A timeline records the intervals of a batch in time order, whatever order they
+An interval sequence records the intervals of a batch in time order, whatever order they
 come in: by start, and at one start an interval not closed before one with an
 end. Each goes in as `TimeIntervalSequence::record_interval` records one
-interval on a typed timeline: an interval with no end opens a span as
+interval on a typed interval sequence: an interval with no end opens a span as
 `start_at` does, an end for the span open since that start closes it as
 `end_at` does, and any other interval is inserted whole, as `insert` does, an
 end at or before its start refused. One pair reads otherwise: an interval not

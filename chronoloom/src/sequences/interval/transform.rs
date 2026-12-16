@@ -9,10 +9,10 @@ use super::TimeIntervalSequence;
 use crate::primitives::interval::spans::{absorb, intersection_spans};
 
 impl TimeIntervalSequence {
-    /// The timeline with every span's bounds moved: `alpha` shifts the lower
+    /// The interval sequence with every span's bounds moved: `alpha` shifts the lower
     /// bound, `beta` the upper.
     ///
-    /// Written `A[alpha, beta]` for a timeline `A`, this turns every span
+    /// Written `A[alpha, beta]` for an interval sequence `A`, this turns every span
     /// `[s, e)` into `[s + alpha, e + beta)`. Both shifts may be negative, and
     /// both move the bound to the right when positive. `A[0, 0]` is `A`, and
     /// `A[t, t]` is `A` translated by `t`. A single linear pass, with no
@@ -69,7 +69,7 @@ impl TimeIntervalSequence {
     /// range a [`Timestamp`] can hold. Nothing is transformed in that case; the receiver is
     /// borrowed and never changes either way.
     ///
-    /// [transforming]: TimeIntervalSequence#transforming-a-timeline
+    /// [transforming]: TimeIntervalSequence#transforming-an-interval-sequence
     pub fn transform(&self, alpha: Timestamp, beta: Timestamp) -> Result<Self, IntervalError> {
         self.transform_by(alpha, beta, shifted)
     }

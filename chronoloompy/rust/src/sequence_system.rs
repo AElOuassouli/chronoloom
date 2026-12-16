@@ -77,7 +77,7 @@ impl PySequenceSystem {
         })
     }
 
-    /// Record a span into the timeline filed under `attribute`.
+    /// Record a span into the interval sequence filed under `attribute`.
     pub fn record_span_bounds(
         &mut self,
         attribute: &str,
@@ -223,7 +223,7 @@ impl PySequenceSystem {
         Ok(Self::handle(slf, attribute)?.expect("filed just above"))
     }
 
-    /// Build a timeline in place, returning a handle onto it.
+    /// Build an interval sequence in place, returning a handle onto it.
     fn add_spans(
         slf: &Bound<'_, Self>,
         attribute: &str,

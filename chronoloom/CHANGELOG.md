@@ -6,7 +6,7 @@
   for `bool`, `i64`, `f64` and `String`), in modules `primitives` and
   `sequences` and at the crate root, the same type everywhere:
   `PointValue::DTYPE` for a value type, `Value::dtype()` for a value,
-  `Sequence::dtype()` for a sequence (`None` for a timeline), and the dtype of
+  `Sequence::dtype()` for a sequence (`None` for an interval sequence), and the dtype of
   an expression's `Shape::Points`. It is `#[non_exhaustive]`, so more dtypes
   can be added without a breaking change.
 - `Value`, a value of any dtype (`Bool(bool)`, `Integer(i64)`, `Float(f64)`,
@@ -36,7 +36,7 @@
   `(¬A)[1, 2]`, and transforms are not folded: `A[1, 2][3, 4]`.
 - `Unit`, the unit a sequence names: `Seconds` or `Milliseconds`, the unit
   of the values of a point sequence and a statement the caller attaches to a
-  timeline, never the unit of the instants. Every `TimePointSequence`,
+  interval sequence, never the unit of the instants. Every `TimePointSequence`,
   `TimeIntervalSequence` and `Sequence` carries an optional one, `None` from
   every constructor, read with `unit()` and replaced with `set_unit(unit)`.
   The set operations keep it when both operands have the same one, and give
@@ -44,7 +44,7 @@
   `covers_same` does not. Nothing converts between units.
 - A sequence records `Event`s alone, all or nothing:
   `Sequence::record_event(event)` and `Sequence::record_batch(events)`. Every
-  event's shape and dtype are checked first, then a timeline's intervals in
+  event's shape and dtype are checked first, then an interval sequence's intervals in
   time order (by start, and at one start an interval not closed before one with
   an end); nothing changes on any error. An interval not closed and closed
   intervals at the same start, in one batch, are a span open since that start
@@ -97,7 +97,7 @@
 - `slice(range)` on `TimePointSequence`, `TimeIntervalSequence`, `Sequence` and
   `StreamSystem`: the data and observation time inside the range, with
   labels kept. A reversed range gives an empty, unobserved result.
-- Timelines fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
+- Interval sequences fed as things happen: `TimeIntervalSequence::start_at(t)` opens a
   new last span and `end_at(t)` closes it, in time order. A start is refused
   while a span is open (`IntervalError::AfterOpenSpan`) or before the end of
   the last span (`IntervalError::StartBeforeLastEnd`); an end is refused with
@@ -107,23 +107,23 @@
   and an end at or before that start is refused, on the sequence as in one or
   several batches (`record_batch`), so the span recorded before is never cut.
   A start grows the observation time to its own instant and an end grows it to
-  the closed span, so a start then an end give the timeline inserting the
+  the closed span, so a start then an end give the interval sequence inserting the
   whole span gives, observation time included.
 - Open spans, "ongoing": the last span of a `TimeIntervalSequence` may have
-  started and not ended yet, its end unknown. Openness is held by the timeline
+  started and not ended yet, its end unknown. Openness is held by the interval sequence
   (`is_open`, `open_start`), not by the span: a `TimeIntervalEvent` always has
   both bounds, and one ending at `i64::MAX` is an ordinary closed span. The
   open span is known only where it was observed: it covers the observation time from
   its start on, so its stored part and `active_duration` stop at the end of
   the observation time. A start adds its own instant to the observation time,
-  so on a new timeline the open span is known there only and `complement` is
+  so on a new interval sequence the open span is known there only and `complement` is
   unknown after it; moving the end of the observation time later with
   `with_observation_time` extends the open span to the new end, and over
   `ObservationTime::everything()` it reaches the end of time. An open
-  timeline always has an observation time holding the instant it was opened
+  interval sequence always has an observation time holding the instant it was opened
   on: narrowing the observation time (`observe`, `slice`,
   `with_observation_time`) keeps the span open, opened at `t_start` when that
-  is later, and closes the timeline when it ends at or before that instant;
+  is later, and closes the interval sequence when it ends at or before that instant;
   the set operations follow the same rule.
 - `insert` now returns a `Result`. While a span is open it refuses a span
   ending after the instant the span was opened, with the error a batch
@@ -133,7 +133,7 @@
   not depend on how batches are cut, but for a closed interval starting at the
   very instant opened in the same batch, which that batch records across the
   open instant. `extend` skips the spans `insert` refuses.
-- Open spans in derived timelines: a result is open when it is ongoing because
+- Open spans in derived interval sequences: a result is open when it is ongoing because
   an input is. `union` is open when an operand is open and neither is known
   active to the end of time, `intersection` when both are open or one is open
   and the other known active to the end of time, and `difference` and
@@ -184,7 +184,7 @@
     `ObservationTime` is `Hash`.
 - `SequenceDescription` and `SystemDescription`, a sequence or a system
   without its data, at the crate root and in `sequences` and `stream_system`.
-  A sequence description is a `label`, a `dtype` (`None` for a timeline), a
+  A sequence description is a `label`, a `dtype` (`None` for an interval sequence), a
   `unit` and an `observation_time`; a system description is a `mode`, an
   `observation_time` and the descriptions of its streams.
   `Sequence::description()` and `StreamSystem::description()` (its streams in
@@ -211,7 +211,7 @@
     stream's label.
   - The `type` of a description is the `DType` of its points, as a `DType` is
     saved (`bool`, `integer`, `float` or `text`), or `intervals` for a
-    timeline; any other tag is an error naming the tag, and a tag that is not
+    interval sequence; any other tag is an error naming the tag, and a tag that is not
     text, a number included, an error naming the `type` field, in a system
     with the stream's label. A tag or a key given as UTF-8 bytes, as some
     formats write strings, reads as the same text.
@@ -225,12 +225,13 @@
   description documents.
 - `Sequence::events()`, the events that record the sequence again: a point
   sequence's points as `Event::Point` in timestamp order (ties in stored
-  order), a timeline's spans as `Event::Interval`, the open span cut at the
+  order), an interval sequence's spans as `Event::Interval`, the open span cut at the
   instant it was (re-)opened, with what was recorded across that instant as a
   closed interval starting there. Recorded into an empty sequence of the same
   description, then widened to the original's observation time through a
   stream system (as `io::import_sequence` does), they give a sequence equal to
-  it (a float NaN comes back bit for bit, but equals nothing).
+  it (a float NaN comes back bit for bit, but a sequence holding one is not
+  equal even to itself).
 - Module `io`, data in and out of sequences and systems, with no feature and
   no dependency: `Chunk`, events by stream label (what
   `StreamSystem::record_batch` takes); the traits `Source` (`next_chunk`,
@@ -247,12 +248,12 @@
   interval not closed and a closed interval at the same start, which read as
   an open span recorded across that start only in one chunk, are never
   separated. Exported, then imported with its own description, a system or a
-  sequence is equal to itself, a float NaN aside.
+  sequence is equal to itself, a float NaN aside (as above).
 - A runnable `overview` example (`cargo run --example overview`): a system
-  of two point sequences and two timelines recorded in one batch, then
+  of two point sequences and two interval sequences recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - A runnable `home` example (`cargo run --example home`), the one the site's
-  home page shows and draws: a temperature and two timelines recorded in one
+  home page shows and draws: a temperature and two interval sequences recorded in one
   batch, then read back at one instant.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage. It publishes the guide's core chapters (primitives,
@@ -286,7 +287,7 @@
   time saturates at `i64::MAX`, so a ratio over it needs a window of the
   caller's own, and `StreamSystem::insert_stream` given it as it is widens
   every stream to the whole range, so narrow it first with
-  `with_observation_time`. A timeline with an open span is refused with
+  `with_observation_time`. An interval sequence with an open span is refused with
   `OperatorError::OpenInterval` (new, in `sequences`) naming its label. The
   three-valued methods `union`, `intersection`, `complement` and `transform`,
   and `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
@@ -332,7 +333,7 @@
   appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph
   evaluated at another layer than it was compiled for; `NotImplemented`; and
   over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
-  `Operator(OperatorError)` for a timeline with an open span, `OperatorError`
+  `Operator(OperatorError)` for an interval sequence with an open span, `OperatorError`
   also re-exported from `expression`.
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
@@ -357,7 +358,7 @@
   label instead.
 - `AnyPointSequence`: `Sequence` is one flat enum, with a variant per dtype
   (`Bool`, `Integer`, `Float`, `Text`, each holding a `TimePointSequence` of
-  its value type) and `Interval` for a timeline, in place of `TimePoint` and
+  its value type) and `Interval` for an interval sequence, in place of `TimePoint` and
   `TimeInterval`. `Sequence::into_time_point::<T>()` replaces
   `AnyPointSequence::downcast`, and `Sequence::dtype()` replaces
   `AnyPointSequence::value_type_name()`.

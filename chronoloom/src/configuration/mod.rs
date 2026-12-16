@@ -2,7 +2,7 @@
 //! `serde` form, behind the `serde` feature.
 //!
 //! The configuration of a sequence is its label, the dtype of its points (or
-//! that it is a timeline), its unit and its observation time: a
+//! that it is an interval sequence), its unit and its observation time: a
 //! [`SequenceDescription`]. The configuration of a system is its mode, its
 //! observation time and the descriptions of its streams: a
 //! [`SystemDescription`]. Both are saved and loaded with any self-describing
@@ -60,7 +60,7 @@
 //!
 //! A sequence description is tagged with a `"type"`: the [`DType`] of the
 //! values of its points, written as a `DType` is saved, or `"intervals"` for
-//! a timeline. The set is closed:
+//! an interval sequence. The set is closed:
 //!
 //! | tag | dtype | sequence |
 //! |---|---|---|
@@ -68,7 +68,7 @@
 //! | `"integer"` | [`DType::Integer`] | points of `i64` |
 //! | `"float"` | [`DType::Float`] | points of `f64` |
 //! | `"text"` | [`DType::Text`] | points of `String` |
-//! | `"intervals"` | none | a timeline |
+//! | `"intervals"` | none | an interval sequence |
 //!
 //! A description with another tag is an error naming the tag and the tags the
 //! format reads; a tag that is not text, a number included, is an error

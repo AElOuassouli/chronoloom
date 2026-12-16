@@ -24,10 +24,10 @@ What is open:
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
-- Nothing derives a stream by itself: an expression is evaluated once over the
-  data a `StreamSystem` holds, with `StreamSystem::evaluate`, and its result
-  inserted by hand. Nothing is re-evaluated as data arrives, in either mode:
-  there is no live processing and no incremental evaluation.
+- Nothing derives a stream by itself: `StreamSystem::derive` evaluates
+  expressions once over the data a `StreamSystem` holds and inserts their
+  results, and nothing is re-evaluated as data arrives, in either mode: there
+  is no live processing and no incremental evaluation.
 - Data has no file backend: `io` reads and writes chunks of events in memory
   only, through `MemorySource` and `MemorySink`, so the data of a sequence or
   a system is not stored anywhere outside memory. Only a description is saved,

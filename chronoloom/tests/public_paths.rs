@@ -33,20 +33,20 @@ use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
     SequenceError as SequencesSequenceError, Unit as SequencesUnit,
 };
-use chronoloom::stream_system::{DatasetMode, PointValue, RecordError, Sequence};
+use chronoloom::stream_system::{DatasetMode, DeriveError, PointValue, RecordError, Sequence};
 use chronoloom::{
     DType as RootDType, DatasetMode as RootDatasetMode, StreamSystem as RootStreamSystem,
 };
 use chronoloom::{
-    Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
-    ValueTypeError as RootValueTypeError,
-};
-use chronoloom::{
-    IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
-    Sequence as RootSequence, SequenceError as RootSequenceError,
+    DeriveError as RootDeriveError, IntervalError as RootError, PointValue as RootPointValue,
+    RecordError as RootRecordError, Sequence as RootSequence, SequenceError as RootSequenceError,
     TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
     TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
     Timestamp as RootTimestamp, Unit as RootUnit,
+};
+use chronoloom::{
+    Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
+    ValueTypeError as RootValueTypeError,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the
@@ -99,6 +99,10 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     same(
         core::marker::PhantomData::<SequencesOperatorError>,
         core::marker::PhantomData::<ExpressionOperatorError>,
+    );
+    same(
+        core::marker::PhantomData::<DeriveError>,
+        core::marker::PhantomData::<RootDeriveError>,
     );
     same(
         core::marker::PhantomData::<Value>,

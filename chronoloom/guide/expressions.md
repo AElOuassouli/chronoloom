@@ -325,7 +325,8 @@ Since a result is observed everywhere, `StreamSystem::insert_stream` given
 it as it is widens every stream of the system to the whole range: instants
 nobody recorded then read known inactive, and an open span is stored up to
 `i64::MAX`. Narrow the result to your own window first, with
-`Sequence::with_observation_time`:
+`Sequence::with_observation_time`, or let `StreamSystem::derive` do it (see
+[Deriving streams](#deriving-streams)):
 
 ```rust
 use std::collections::BTreeMap;
@@ -402,3 +403,50 @@ assert!(graph.to_dot().starts_with("digraph {"));
 
 A subexpression written twice is still two nodes, evaluated twice; sharing it
 is a change to compiling alone, not to the engines.
+
+## Deriving streams
+
+`StreamSystem::derive` takes named expressions, compiles them into one graph
+over the system's streams, evaluates it, and inserts every result as a stream
+under its name, narrowed to the system's observation time with
+`Sequence::with_observation_time`, so the system keeps its own. A system
+observed over no instant gives each result empty and observed over no
+instant. The outputs read the streams the system held before the call: an
+output does not read another output's result. It is all or nothing: a name a
+stream already carries (`DeriveError::Duplicate`), a name given twice, or any
+error of compiling or evaluating (`DeriveError::Evaluation`) leaves the system
+as it was. It runs once: nothing is re-evaluated as data arrives.
+
+```rust
+use std::collections::BTreeMap;
+
+use chronoloom::expression::Expression;
+use chronoloom::{DeriveError, Event, ObservationTime, StreamSystem, TimeIntervalSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimeIntervalSequence::new("a")).unwrap();
+room.insert_stream(TimeIntervalSequence::new("b")).unwrap();
+room.record_batch(BTreeMap::from([
+    ("a".to_owned(), vec![Event::Interval { start: 0, end: Some(10) }]),
+    ("b".to_owned(), vec![Event::Interval { start: 5, end: Some(30) }]),
+])).unwrap();
+let window = ObservationTime::new(0, 100).unwrap();
+room.set_observation_time(window).unwrap();
+
+room.derive([
+    ("both".to_owned(), Expression::leaf("a").and(Expression::leaf("b"))),
+    ("not a".to_owned(), !Expression::leaf("a")),
+]).unwrap();
+assert_eq!(room.intervals("both").unwrap()[0].bounds(), (5, 10));
+// `¬a` is cut to the room's window, which is unchanged.
+assert_eq!(room.intervals("not a").unwrap()[0].bounds(), (10, 100));
+assert_eq!(room.observation_time(), Some(window));
+
+// A name already taken changes nothing.
+let before = room.clone();
+assert_eq!(
+    room.derive([("both".to_owned(), Expression::leaf("b"))]),
+    Err(DeriveError::Duplicate { label: "both".to_owned() })
+);
+assert_eq!(room, before);
+```

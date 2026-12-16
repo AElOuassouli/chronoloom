@@ -81,7 +81,10 @@ over the system's streams, is observed over the whole range,
 `ObservationTime::everything()`. Inserted as it is, it widens every stream
 to that range, where instants nobody recorded read known inactive. Narrow
 such a result to your own window first, with
-`Sequence::with_observation_time`.
+`Sequence::with_observation_time`, or let `derive` evaluate expressions under
+names of your own and insert every result narrowed to the system's
+observation time, which it leaves unchanged: all of them, or none when any
+name is taken or any expression fails.
 
 ```rust
 use std::collections::BTreeMap;

@@ -104,7 +104,9 @@
 //! [`StreamSystem::record_batch`] records into the streams by
 //! label, all or nothing across them, refusing with a [`RecordError`]. A
 //! recorded stream is never rewritten: cleaning one is evaluating an expression
-//! and inserting its result as a new stream. The system's observation time,
+//! and inserting its result as a new stream, which
+//! [`StreamSystem::derive`] does for several at once, narrowed to the
+//! system's observation time, refusing with a [`DeriveError`]. The system's observation time,
 //! when it was recording, is every stream's: recording and inserting grow it,
 //! [`StreamSystem::set_observation_time`] widens it, and, as a dataset,
 //! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow it and every
@@ -264,5 +266,5 @@ pub use sequences::{
     Unit,
 };
 pub use stream_system::{
-    DatasetMode, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
+    DatasetMode, DeriveError, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
 };

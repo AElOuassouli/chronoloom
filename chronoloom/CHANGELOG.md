@@ -377,6 +377,15 @@
   `with_observation_time` does: the result of an `evaluate`, observed
   everywhere, narrows to a window of the caller's without a match on its
   variant.
+- `StreamSystem::derive(outputs)`, named expressions compiled into one graph
+  over the system's streams and evaluated once, every result inserted as a
+  stream under its name, narrowed to the system's observation time, which is
+  unchanged (empty and observed over no instant in a system observed over
+  none). Outputs read the streams only, not each other's results. All or
+  nothing, refusing with `DeriveError` (`#[non_exhaustive]`, in
+  `stream_system` and at the crate root): `Duplicate { label }` for an output
+  name a stream already carries, `Evaluation(EvaluationError)` for any error
+  of compiling (a name given twice among them) or evaluating.
 
 ## Changed
 

@@ -114,8 +114,8 @@ are present at an instant of the result (two sequences differing at a shared
 instant, `shift(X, 1) ∧ X`), evaluation fails with
 `EvaluationError::SeveralValues`, naming the operator and the first such
 instant, rather than drop one: points holding a set of values are not
-implemented. `¬` takes intervals only, since the instants
-where a point sequence is absent are not a point sequence.
+implemented. `¬` takes intervals only, since the instants where a point
+sequence is absent are not a point sequence.
 
 The comparisons beyond `=`, `<` and `>` are built from them and the set
 operators, so an expression shows what they stand for: `less_or_equal(c)` is
@@ -125,7 +125,8 @@ operators, so an expression shows what they stand for: `less_or_equal(c)` is
 `X = a ∨ X = b ∨ …`, or `None` for no value. Since they expand to `∧` and `∨`
 over the same leaf, a point sequence holding two different values at one
 instant is refused (`EvaluationError::SeveralValues`), even when both values
-satisfy the comparison, where `=`, `<` and `>` alone keep both points:
+satisfy the comparison, where a value operator alone (`>` for both) keeps
+every point that satisfies it:
 
 ```rust
 use chronoloom::expression::{EvaluationError, EventBindings, Expression};

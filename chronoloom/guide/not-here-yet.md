@@ -18,8 +18,8 @@ What is open:
   of values are not implemented. So the builders refuse a point sequence
   holding two different values at one instant, even when both satisfy the
   comparison (`6.0` and `8.0` for `within(5.0, 10.0)`), where `>` alone keeps
-  both. A value operator compares only with a constant of the dtype of its points (an
-  integer is not compared with a float).
+  both. A value operator compares only with a constant of the dtype of its
+  points (an integer is not compared with a float).
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole
   range), and they refuse an interval sequence with an open span. A subexpression

@@ -35,10 +35,9 @@ use crate::sequences::{
 /// `∧` and `∨` over interval sequences and over point sequences of one dtype,
 /// `shift` over interval sequences and point sequences, `state_active_between`
 /// over point sequences of any two dtypes, giving a closed interval sequence.
-/// `∧` or `∨` over point
-/// sequences that finds two or more values at an instant of its result is
-/// [`EvaluationError::SeveralValues`] at the first such instant, as
-/// [`Operator`] says.
+/// `∧` or `∨` over point sequences that finds two or more values at an
+/// instant of its result is [`EvaluationError::SeveralValues`] at the first
+/// such instant, as [`Operator`] says.
 /// An interval sequence with an open interval is not supported by the operators yet: an operator given
 /// one gives [`EvaluationError::Operator`] holding
 /// [`OperatorError::OpenInterval`] with its label. A leaf only read is

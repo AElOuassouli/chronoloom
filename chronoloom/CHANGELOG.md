@@ -342,10 +342,11 @@
   `ShapeError::UnknownStream`, each name listed once, in order of first
   appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph
   evaluated at another layer than it was compiled for; `NotImplemented`;
-  `SeveralValues { operator, timestamp }`, a `∧` or `∨` over points finding two
-  or more values at an instant; and over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
-  `Operator(OperatorError)` for an interval sequence with an open span, `OperatorError`
-  also re-exported from `expression`.
+  `SeveralValues { operator, timestamp }`, a `∧` or `∨` over points finding
+  two or more values at an instant; and over sequences `DuplicateLabel` (from
+  `SequenceBindings::new`) and `Operator(OperatorError)` for an interval
+  sequence with an open span, `OperatorError` also re-exported from
+  `expression`.
 - The set operators `∧` and `∨` over points: `Operator::And` and
   `Operator::Or` also take two or more `Points(dtype)` of one dtype and give
   the same. A set operator reads a sequence as an attribute present or absent

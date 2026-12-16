@@ -26,6 +26,7 @@ use crate::primitives::{Timestamp, Value};
 /// | `Or` | two or more | intervals, … → intervals; points of a dtype, … → the same | set | past only |
 /// | `Shift { alpha }` | one | points of a dtype → the same, intervals → intervals | time | `-alpha` ahead when `alpha < 0` |
 /// | `Transform { alpha, beta }` | one | intervals → intervals | time | `-min(alpha, beta)` ahead when positive |
+/// | `StateActiveBetween` | two | points of a dtype, points of a dtype → intervals | shape | unbounded future |
 ///
 /// `Equals`, `Less` and `Greater` are the **value operators**: each keeps the
 /// points whose value is equal to, below or above its constant, values and
@@ -83,6 +84,22 @@ use crate::primitives::{Timestamp, Value};
 /// `transform(p, −a, −b)` is "always within `[a, b]`" and `transform(p, b, a)`
 /// "historically within `[a, b]`".
 ///
+/// `StateActiveBetween` is the first **shape operator**: it turns two point
+/// sequences, `start` and `end`, of any dtypes, possibly different, into the
+/// interval sequence active from a start to the next end, written
+/// `state_active_between(start, end)`. Reading one sequence twice is the
+/// typical use: `state_active_between(motion = "start", motion = "end")`.
+/// The two point lists are merged by time, the points of `start` before those
+/// of `end` at a shared instant. A start opens a span when none is open; an
+/// end closes the open one, giving `[from, t)`, or `[t, t + 1)` when it closes
+/// at the instant the span opened. Starts while a span is open and ends while
+/// none is are ignored, and values are never read. A span still open after the
+/// last point is dropped (open intervals are not produced), and a start at
+/// `i64::MAX` covers no instant, so it opens nothing. So
+/// `state_active_between(X, X)` is `[t, t + 1)` at each instant of `X`.
+/// Whether an instant is in the result depends on an end arbitrarily later,
+/// hence an unbounded future.
+///
 /// The ends of the range are the exception to these moves. An interval bound
 /// at `i64::MIN` or `i64::MAX` means "without end" and stays where it is;
 /// any other bound saturates, so a finite bound moved past an end becomes
@@ -139,6 +156,9 @@ pub enum Operator {
         /// How far each end moves.
         beta: Timestamp,
     },
+    /// The spans from each point of a first argument to the next point of a
+    /// second, both points, of any dtypes: points to intervals.
+    StateActiveBetween,
 }
 
 impl Operator {
@@ -190,6 +210,16 @@ impl Operator {
                     Err(wrong_shape())
                 }
             }
+            Self::StateActiveBetween => {
+                if arguments
+                    .iter()
+                    .all(|shape| matches!(shape, Shape::Points(_)))
+                {
+                    Ok(Shape::Intervals)
+                } else {
+                    Err(wrong_shape())
+                }
+            }
         }
     }
 
@@ -199,6 +229,7 @@ impl Operator {
             Self::Equals { .. } | Self::Less { .. } | Self::Greater { .. } => Category::Value,
             Self::Not | Self::And | Self::Or => Category::Set,
             Self::Shift { .. } | Self::Transform { .. } => Category::Time,
+            Self::StateActiveBetween => Category::Shape,
         }
     }
 
@@ -215,6 +246,7 @@ impl Operator {
             Self::Transform { alpha, beta } => {
                 Causality::lookahead((*alpha).min(*beta).saturating_neg())
             }
+            Self::StateActiveBetween => Causality::UnboundedFuture,
         }
     }
 
@@ -234,13 +266,14 @@ impl Operator {
             | Self::And
             | Self::Or
             | Self::Shift { .. }
-            | Self::Transform { .. } => None,
+            | Self::Transform { .. }
+            | Self::StateActiveBetween => None,
         }
     }
 
     /// The operator and its parameters in the notation of [`Expression`],
     /// without its arguments: `= c`, `< c`, `> c`, `¬`, `∧`, `∨`,
-    /// `shift(alpha)`, `transform(alpha, beta)`.
+    /// `shift(alpha)`, `transform(alpha, beta)`, `state_active_between`.
     pub(crate) fn label(&self) -> String {
         match self {
             Self::Equals { constant } => format!("= {}", Constant(constant)),
@@ -251,6 +284,7 @@ impl Operator {
             Self::Or => String::from("∨"),
             Self::Shift { alpha } => format!("shift({alpha})"),
             Self::Transform { alpha, beta } => format!("transform({alpha}, {beta})"),
+            Self::StateActiveBetween => String::from("state_active_between"),
         }
     }
 
@@ -265,6 +299,7 @@ impl Operator {
             | Self::Shift { .. }
             | Self::Transform { .. } => (1, Some(1)),
             Self::And | Self::Or => (2, None),
+            Self::StateActiveBetween => (2, Some(2)),
         }
     }
 
@@ -275,7 +310,12 @@ impl Operator {
             Self::Equals { constant } => Some((Comparison::Equals, constant)),
             Self::Less { constant } => Some((Comparison::Less, constant)),
             Self::Greater { constant } => Some((Comparison::Greater, constant)),
-            Self::Not | Self::And | Self::Or | Self::Shift { .. } | Self::Transform { .. } => None,
+            Self::Not
+            | Self::And
+            | Self::Or
+            | Self::Shift { .. }
+            | Self::Transform { .. }
+            | Self::StateActiveBetween => None,
         }
     }
 
@@ -296,7 +336,10 @@ impl PartialEq for Operator {
             | (Self::Greater { constant: first }, Self::Greater { constant: second }) => {
                 same_constant(first, second)
             }
-            (Self::Not, Self::Not) | (Self::And, Self::And) | (Self::Or, Self::Or) => true,
+            (Self::Not, Self::Not)
+            | (Self::And, Self::And)
+            | (Self::Or, Self::Or)
+            | (Self::StateActiveBetween, Self::StateActiveBetween) => true,
             (Self::Shift { alpha: first }, Self::Shift { alpha: second }) => first == second,
             (
                 Self::Transform {
@@ -323,7 +366,7 @@ impl Hash for Operator {
             Self::Equals { constant } | Self::Less { constant } | Self::Greater { constant } => {
                 hash_constant(constant, state);
             }
-            Self::Not | Self::And | Self::Or => {}
+            Self::Not | Self::And | Self::Or | Self::StateActiveBetween => {}
             Self::Shift { alpha } => alpha.hash(state),
             Self::Transform { alpha, beta } => {
                 alpha.hash(state);

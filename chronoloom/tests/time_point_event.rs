@@ -1,11 +1,14 @@
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/state_active_between.rs"]
+mod state_active_between_oracle;
 
 use chronoloom::primitives::time_point::operators::{
-    and, or, shift, SameValue, SeveralValuesError,
+    and, or, shift, state_active_between, SameValue, SeveralValuesError,
 };
-use chronoloom::primitives::{TimePointEvent, Value};
+use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent, Value};
 use common::{for_each_seed, property_cases, Random};
+use state_active_between_oracle::{active_instants, covered};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
@@ -316,4 +319,138 @@ fn values_of_two_dtypes_are_never_the_same() {
     assert!(!Value::from(1_i64).same_value(&Value::from(1.0)));
     assert!(Value::from(f64::NAN).same_value(&Value::from(f64::NAN)));
     assert!(Value::from("a").same_value(&Value::from("a")));
+}
+
+// `state_active_between`: the spans from a start to the next end.
+
+fn instants(timestamps: impl IntoIterator<Item = i64>) -> Vec<TimePointEvent<()>> {
+    timestamps
+        .into_iter()
+        .map(|timestamp| TimePointEvent::new(timestamp, ()))
+        .collect()
+}
+
+fn bounds_of(spans: &[TimeIntervalEvent<()>]) -> Vec<(i64, i64)> {
+    spans.iter().map(TimeIntervalEvent::bounds).collect()
+}
+
+/// `state_active_between` of the points at `starts` and at `ends`, as bounds.
+fn spans_between(starts: &[i64], ends: &[i64]) -> Vec<(i64, i64)> {
+    bounds_of(&state_active_between(
+        &instants(starts.iter().copied()),
+        &instants(ends.iter().copied()),
+    ))
+}
+
+#[test]
+fn state_active_between_spans_from_a_start_to_the_next_end() {
+    // The motion example: starts at 1, 3 and 9, ends at 5 and 7. The start
+    // at 3 comes while open, the end at 7 while closed, and the start at 9
+    // is never closed.
+    assert_eq!(spans_between(&[1, 3, 9], &[5, 7]), [(1, 5)]);
+    assert_eq!(spans_between(&[1, 6], &[4, 9]), [(1, 4), (6, 9)]);
+}
+
+#[test]
+fn state_active_between_reads_a_start_before_an_end_at_the_same_instant() {
+    // Closed at 4, a start at 4 opens a span closed by the end at 4.
+    assert_eq!(spans_between(&[4], &[4]), [(4, 5)]);
+    // Open from 1, the start at 4 is ignored and the end at 4 closes.
+    assert_eq!(spans_between(&[1, 4], &[4]), [(1, 4)]);
+    // A start is read first, so no span opens where one closes: the start at
+    // 4 comes while open, and the end at 8 while closed.
+    assert_eq!(spans_between(&[1, 4], &[4, 8]), [(1, 4)]);
+    // A one-instant span and the span opened just after it merge too.
+    assert_eq!(spans_between(&[4, 5], &[4, 7]), [(4, 7)]);
+}
+
+#[test]
+fn state_active_between_a_list_and_itself_is_each_of_its_instants() {
+    assert_eq!(
+        spans_between(&[2, 5, 6, 9], &[2, 5, 6, 9]),
+        [(2, 3), (5, 7), (9, 10)]
+    );
+    assert_eq!(spans_between(&[3, 3], &[3, 3]), [(3, 4)]);
+}
+
+#[test]
+fn state_active_between_ignores_repeated_starts_and_ends() {
+    assert_eq!(spans_between(&[1, 2, 2, 3], &[6, 6, 7, 8]), [(1, 6)]);
+    assert_eq!(spans_between(&[1, 1], &[3, 3]), [(1, 3)]);
+}
+
+#[test]
+fn state_active_between_without_a_start_or_an_end_gives_nothing() {
+    assert_eq!(spans_between(&[], &[]), []);
+    assert_eq!(spans_between(&[], &[1, 5]), []);
+    assert_eq!(spans_between(&[1, 5], &[]), []);
+    // Every end before the first start.
+    assert_eq!(spans_between(&[5], &[1, 2, 3]), []);
+}
+
+#[test]
+fn state_active_between_at_the_ends_of_the_range() {
+    // A start at `i64::MAX` covers no instant: it opens nothing.
+    assert_eq!(spans_between(&[i64::MAX], &[i64::MAX]), []);
+    assert_eq!(
+        spans_between(&[i64::MAX - 1], &[i64::MAX - 1]),
+        [(i64::MAX - 1, i64::MAX)]
+    );
+    assert_eq!(spans_between(&[0], &[i64::MAX]), [(0, i64::MAX)]);
+    // An end at `i64::MIN` comes before any start can open a span, unless
+    // a start shares its instant.
+    assert_eq!(spans_between(&[0], &[i64::MIN, 4]), [(0, 4)]);
+    assert_eq!(
+        spans_between(&[i64::MIN], &[i64::MIN]),
+        [(i64::MIN, i64::MIN + 1)]
+    );
+    assert_eq!(
+        spans_between(&[i64::MIN], &[i64::MAX]),
+        [(i64::MIN, i64::MAX)]
+    );
+}
+
+#[test]
+fn state_active_between_takes_two_value_types_and_reads_no_value() {
+    let starts = points([(1, "start"), (8, "start")]);
+    let ends = points([(3, f64::NAN), (12, -1.0)]);
+    assert_eq!(
+        bounds_of(&state_active_between(&starts, &ends)),
+        [(1, 3), (8, 12)]
+    );
+}
+
+#[test]
+fn state_active_between_reads_its_points_in_any_order() {
+    assert_eq!(spans_between(&[9, 1, 3], &[7, 5]), [(1, 5)]);
+}
+
+#[test]
+fn state_active_between_agrees_with_its_definition_on_random_points() {
+    for_each_seed(property_cases(), |random, _| {
+        let draw = |random: &mut Random| {
+            let drawn = random.below(8);
+            instants(
+                (0..drawn)
+                    .map(|_| random.between(0, 16))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let starts = draw(random);
+        let ends = if random.chance(1, 8) {
+            starts.clone()
+        } else {
+            draw(random)
+        };
+        let result = state_active_between(&starts, &ends);
+        assert_eq!(
+            covered(bounds_of(&result)),
+            active_instants(&starts, &ends, 0..16),
+            "starts {starts:?}, ends {ends:?}"
+        );
+        // Normalized: sorted, each non-empty, no two overlapping or touching.
+        assert!(result
+            .windows(2)
+            .all(|pair| pair[0].end() < pair[1].start()));
+    });
 }

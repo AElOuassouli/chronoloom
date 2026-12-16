@@ -876,6 +876,7 @@ fn the_expression_model_round_trips() {
         Operator::Equals {
             constant: chronoloom::Value::from("say \"hi\""),
         },
+        Operator::StateActiveBetween,
     ];
     for operator in operators {
         assert_eq!(json_round_trip(&operator), operator);
@@ -929,6 +930,28 @@ fn an_expression_with_every_operator_round_trips_and_keeps_its_notation() {
     assert_eq!(
         serde_json::to_value(leaf("a").shift(2)).expect("an expression writes"),
         json!({"apply": {"operator": {"shift": {"alpha": 2}}, "arguments": [{"leaf": "a"}]}})
+    );
+}
+
+#[test]
+fn a_state_active_between_round_trips_and_keeps_its_notation() {
+    use chronoloom::expression::{Expression, Operator};
+
+    let leaf = Expression::leaf;
+    let expression = Expression::state_active_between(
+        leaf("motion").equals("start"),
+        leaf("motion").equals("end"),
+    );
+    let read = json_round_trip(&expression);
+
+    assert_eq!(read, expression);
+    assert_eq!(
+        read.to_string(),
+        "state_active_between(motion = \"start\", motion = \"end\")"
+    );
+    assert_eq!(
+        serde_json::to_value(Operator::StateActiveBetween).expect("an operator writes"),
+        json!("state_active_between")
     );
 }
 

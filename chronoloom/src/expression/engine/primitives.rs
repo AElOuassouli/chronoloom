@@ -83,8 +83,8 @@ impl EventList {
 ///
 /// Every operator is implemented: `=`, `<` and `>` over points of the dtype
 /// of their constant, `¬` and `transform` over intervals, `∧` and `∨` over
-/// intervals and over points of one dtype, `shift` over intervals and points.
-/// Each value is an [`EventList`], normalized; operators are two-valued (an
+/// intervals and over points of one dtype, `shift` over intervals and points,
+/// `state_active_between` over points of any two dtypes. Each value is an [`EventList`], normalized; operators are two-valued (an
 /// instant is in the result or it is not), and `¬` complements over the
 /// whole range, `[i64::MIN, i64::MAX)`. `∧` or `∨` over points that finds two
 /// or more values at an instant of its result is
@@ -212,7 +212,8 @@ impl Layer for EventBindings {
             | Operator::And
             | Operator::Or
             | Operator::Shift { .. }
-            | Operator::Transform { .. } => true,
+            | Operator::Transform { .. }
+            | Operator::StateActiveBetween => true,
         }
     }
 
@@ -278,6 +279,13 @@ impl Layer for EventBindings {
             (Operator::Transform { alpha, beta }, _, Some([only])) => Ok(EventList::Intervals(
                 interval::transform(only, *alpha, *beta),
             )),
+            (
+                Operator::StateActiveBetween,
+                [EventList::Points { points: start, .. }, EventList::Points { points: end, .. }],
+                _,
+            ) => Ok(EventList::Intervals(time_point::state_active_between(
+                start, end,
+            ))),
             (Operator::And | Operator::Or, [EventList::Points { dtype, .. }, ..], None) => {
                 let points: Option<Vec<&[TimePointEvent<Value>]>> = arguments
                     .iter()

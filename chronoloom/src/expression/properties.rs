@@ -10,13 +10,13 @@ use crate::primitives::Timestamp;
 /// | `Value` | `Equals`, `Less`, `Greater` | the values of points, never their time | points of a dtype → points of the same dtype |
 /// | `Time` | `Shift`, `Transform` | time, never values | points → points, intervals → intervals |
 /// | `Set` | `Not`, `And`, `Or` | a sequence as a set: the instants an interval sequence covers | intervals → intervals |
-/// | `Shape` | none yet | points or intervals | changes the shape, such as points to intervals |
+/// | `Shape` | `StateActiveBetween` | the time of points, never their values | points → intervals |
 ///
-/// `Shape` is declared for the operators that turn one shape into another
-/// (between one kind of point and the next, where intervals start…); no
-/// operator belongs to it yet. More families may come, so `Category` is
-/// `#[non_exhaustive]` and a `match` on it outside the crate needs a wildcard
-/// arm.
+/// `Shape` holds the operators that turn one shape into another:
+/// `StateActiveBetween`, the state active from a start point to the next end
+/// point, today; more will come (where intervals start…). More families may
+/// come, so `Category` is `#[non_exhaustive]` and a `match` on it outside the
+/// crate needs a wildcard arm.
 ///
 /// [`Operator`]: super::Operator
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,7 +31,7 @@ pub enum Category {
     Time,
     /// Sets of what a sequence holds: `Not`, `And`, `Or`.
     Set,
-    /// Changing the shape, such as points to intervals; no operator yet.
+    /// Changing the shape, such as points to intervals: `StateActiveBetween`.
     Shape,
 }
 
@@ -43,10 +43,11 @@ pub enum Category {
 ///   `t + lookahead`.
 /// - `UnboundedFuture`: the result at `t` may depend on anything after it.
 ///
-/// The value and set operators are past only. `Shift { alpha }` looks `-alpha` ahead
-/// when `alpha` is negative, since the result at `t` is the argument at
-/// `t - alpha`; `Transform { alpha, beta }` looks `-min(alpha, beta)` ahead
-/// when that is positive. Over an [`Expression`], lookaheads add along each
+/// The value and set operators are past only; `StateActiveBetween` reads an
+/// unbounded future, since a span holds at `t` only when an end comes after.
+/// `Shift { alpha }` looks `-alpha` ahead when `alpha` is negative, since the
+/// result at `t` is the argument at `t - alpha`; `Transform { alpha, beta }`
+/// looks `-min(alpha, beta)` ahead when that is positive. Over an [`Expression`], lookaheads add along each
 /// path from the root to a leaf, and the largest path wins. Each operator
 /// counts a negative lookahead as zero, so an expression's causality is an
 /// upper bound: `shift(shift(a, -3), 5)` reads only the past, and reports

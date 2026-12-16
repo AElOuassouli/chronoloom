@@ -12,6 +12,8 @@ mod common;
 mod expressions;
 #[path = "common/notation.rs"]
 mod notation;
+#[path = "common/state_active_between.rs"]
+mod state_active_between_oracle;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -2448,4 +2450,297 @@ fn a_comparison_built_reads_its_leaf_once_in_a_graph() {
         Some(&[TimePointEvent::new(0, Value::from(5.0))][..])
     );
     assert_eq!(*layer.reads.borrow(), BTreeMap::from([("X".to_owned(), 1)]));
+}
+
+// `state_active_between`: points to an interval sequence.
+
+/// Point lists bound under their names at both layers.
+#[derive(Default)]
+struct BothLayers {
+    events: EventBindings,
+    sequences: Vec<Sequence>,
+}
+
+impl BothLayers {
+    fn points<T>(mut self, name: &str, points: Vec<TimePointEvent<T>>) -> Self
+    where
+        T: chronoloom::PointValue + Into<Value>,
+        Sequence: From<TimePointSequence<T>>,
+    {
+        self.events = self.events.points(name, points.clone());
+        self.sequences
+            .push(Sequence::from(TimePointSequence::from_events(name, points)));
+        self
+    }
+
+    /// `expression` evaluated at both layers, as the bounds of its
+    /// intervals, checked to be the same at both and the sequence to be
+    /// closed, observed over everything, with no unit.
+    fn intervals(&self, expression: &Expression) -> Vec<(i64, i64)> {
+        let events = expression
+            .evaluate(&self.events)
+            .expect("the leaves are bound to points");
+        let events: Vec<(i64, i64)> = intervals(&events)
+            .iter()
+            .map(TimeIntervalEvent::bounds)
+            .collect();
+        let sequence = expression
+            .evaluate(&over(&self.sequences))
+            .expect("the leaves are point sequences");
+        let timeline = sequence
+            .as_time_interval()
+            .expect("the result is an interval sequence");
+        assert_eq!(timeline.label(), expression.to_string());
+        assert_eq!(timeline.unit(), None);
+        assert!(!timeline.is_open());
+        assert_eq!(
+            timeline.observation_time(),
+            Some(ObservationTime::everything())
+        );
+        let sequences: Vec<(i64, i64)> = timeline.iter().map(TimeIntervalEvent::bounds).collect();
+        assert_eq!(events, sequences, "{expression}");
+        events
+    }
+}
+
+fn texts(pairs: impl IntoIterator<Item = (i64, &'static str)>) -> Vec<TimePointEvent<String>> {
+    pairs
+        .into_iter()
+        .map(|(timestamp, text)| TimePointEvent::new(timestamp, text.to_owned()))
+        .collect()
+}
+
+fn motion_between() -> Expression {
+    Expression::state_active_between(leaf("motion").equals("start"), leaf("motion").equals("end"))
+}
+
+#[test]
+fn state_active_between_takes_points_of_any_dtypes_and_gives_intervals() {
+    let operator = Operator::StateActiveBetween;
+    let text = Shape::Points(DType::Text);
+    assert_eq!(operator.signature(&[POINTS, POINTS]), Ok(Shape::Intervals));
+    assert_eq!(operator.signature(&[text, POINTS]), Ok(Shape::Intervals));
+    assert_eq!(
+        operator.signature(&[Shape::Points(DType::Bool), Shape::Points(DType::Integer)]),
+        Ok(Shape::Intervals)
+    );
+    for shapes in [
+        vec![Shape::Intervals, POINTS],
+        vec![POINTS, Shape::Intervals],
+        vec![Shape::Intervals, Shape::Intervals],
+    ] {
+        let error = operator.signature(&shapes).unwrap_err();
+        assert!(
+            matches!(&error, ShapeError::WrongShape { operator: named, found, node }
+                if *named == operator && *found == shapes && node == "state_active_between(_, _)"),
+            "{shapes:?}: {error:?}"
+        );
+    }
+    for shapes in [vec![], vec![POINTS], vec![POINTS, POINTS, POINTS]] {
+        let error = operator.signature(&shapes).unwrap_err();
+        assert!(
+            matches!(&error, ShapeError::Arity { minimum: 2, maximum: Some(2), found, .. }
+                if *found == shapes.len()),
+            "{shapes:?}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn state_active_between_is_a_shape_operator_reading_an_unbounded_future() {
+    let operator = Operator::StateActiveBetween;
+    assert_eq!(operator.category(), Category::Shape);
+    assert_eq!(operator.causality(), Causality::UnboundedFuture);
+    assert_eq!(operator.expand(&[leaf("a"), leaf("b")]), None);
+    assert_eq!(
+        Expression::state_active_between(leaf("a"), leaf("b").shift(-3))
+            .transform(1, 2)
+            .causality(),
+        Causality::UnboundedFuture
+    );
+    assert_eq!(
+        Expression::state_active_between(leaf("a"), leaf("b")),
+        Expression::apply(operator, vec![leaf("a"), leaf("b")])
+    );
+}
+
+#[test]
+fn state_active_between_is_written_as_a_call_and_reads_back() {
+    let cases = [
+        (
+            motion_between(),
+            "state_active_between(motion = \"start\", motion = \"end\")",
+        ),
+        (
+            Expression::state_active_between(leaf("a").or(leaf("b")), leaf("c").shift(-2)),
+            "state_active_between(a ∨ b, shift(c, -2))",
+        ),
+        (
+            !Expression::state_active_between(leaf("X"), leaf("X")).and(leaf("i")),
+            "¬(state_active_between(X, X) ∧ i)",
+        ),
+        (
+            Expression::state_active_between(leaf("door open"), leaf("X")),
+            "state_active_between(\"door open\", X)",
+        ),
+    ];
+    for (expression, written) in cases {
+        assert_eq!(expression.to_string(), written);
+        let read = tokens(written).and_then(|tokens| parse(&tokens));
+        assert_eq!(read, Ok(expression), "{written}");
+    }
+}
+
+#[test]
+fn state_active_between_reads_one_sequence_twice_at_both_layers() {
+    // The motion example: starts at 1, 3 and 9, ends at 5 and 7.
+    let motion = texts([
+        (1, "start"),
+        (3, "start"),
+        (5, "end"),
+        (7, "end"),
+        (9, "start"),
+    ]);
+    let layers = BothLayers::default().points("motion", motion);
+    assert_eq!(layers.intervals(&motion_between()), [(1, 5)]);
+}
+
+#[test]
+fn state_active_between_of_a_sequence_and_itself_is_each_of_its_instants() {
+    let layers = BothLayers::default().points("X", pairs([(2, 1.0), (5, 2.0), (6, 3.0), (6, 4.0)]));
+    assert_eq!(
+        layers.intervals(&Expression::state_active_between(leaf("X"), leaf("X"))),
+        [(2, 3), (5, 7)]
+    );
+}
+
+/// The instants of the starts, of the ends, and the bounds of the spans
+/// expected between them.
+type BetweenCase = (Vec<i64>, Vec<i64>, Vec<(i64, i64)>);
+
+#[test]
+fn state_active_between_at_both_layers_in_its_edge_cases() {
+    let between = || Expression::state_active_between(leaf("start"), leaf("end"));
+    let cases: [BetweenCase; 8] = [
+        // A start and an end at one instant.
+        (vec![4], vec![4], vec![(4, 5)]),
+        // Repeated starts and ends.
+        (vec![1, 1, 2, 3], vec![6, 6, 8], vec![(1, 6)]),
+        // No start, no end, or a start never closed.
+        (vec![], vec![1, 2], vec![]),
+        (vec![1, 2], vec![], vec![]),
+        (vec![5], vec![2], vec![]),
+        // A start at `i64::MAX` opens nothing.
+        (vec![i64::MAX], vec![i64::MAX], vec![]),
+        // An end at `i64::MIN` closes nothing, unless a start shares it.
+        (vec![0], vec![i64::MIN, 3], vec![(0, 3)]),
+        (
+            vec![i64::MIN],
+            vec![i64::MIN, i64::MAX],
+            vec![(i64::MIN, i64::MIN + 1)],
+        ),
+    ];
+    for (starts, ends, expected) in cases {
+        let layers = BothLayers::default()
+            .points(
+                "start",
+                starts
+                    .iter()
+                    .map(|&at| TimePointEvent::new(at, true))
+                    .collect(),
+            )
+            .points(
+                "end",
+                ends.iter()
+                    .map(|&at| TimePointEvent::new(at, 0_i64))
+                    .collect(),
+            );
+        assert_eq!(
+            layers.intervals(&between()),
+            expected,
+            "{starts:?} {ends:?}"
+        );
+    }
+}
+
+#[test]
+fn state_active_between_takes_two_dtypes_and_feeds_the_set_operators() {
+    let layers = BothLayers::default()
+        .points("door", texts([(0, "opened"), (10, "opened")]))
+        .points(
+            "temperature",
+            pairs([(4, 21.5), (12, f64::NAN), (30, 19.0)]),
+        );
+    let open = Expression::state_active_between(leaf("door"), leaf("temperature"));
+    assert_eq!(layers.intervals(&open), [(0, 4), (10, 12)]);
+    assert_eq!(
+        layers.intervals(&!open.clone()),
+        [(i64::MIN, 0), (4, 10), (12, i64::MAX)]
+    );
+}
+
+#[test]
+fn state_active_between_reads_its_leaf_once_in_a_graph() {
+    let layer =
+        Counting::new(EventBindings::new().points("motion", texts([(1, "start"), (5, "end")])));
+    let graph = Graph::compile([output("moving", motion_between())], &layer).unwrap();
+    let outputs = graph.evaluate(&layer).unwrap();
+    assert_eq!(intervals(&outputs[0].1), [span(1, 5)]);
+    assert_eq!(
+        *layer.reads.borrow(),
+        BTreeMap::from([("motion".to_owned(), 1)])
+    );
+}
+
+#[test]
+fn random_state_active_between_agrees_with_its_definition_at_both_layers() {
+    for_each_seed(property_cases(), |random, _| {
+        let draw = |random: &mut common::Random| -> Vec<TimePointEvent<i64>> {
+            let drawn = random.below(8);
+            (0..drawn)
+                .map(|_| TimePointEvent::new(random.between(0, 16), random.between(0, 2)))
+                .collect()
+        };
+        let points = draw(random);
+        let other = draw(random);
+        let layers = BothLayers::default()
+            .points("X", points.clone())
+            .points("Y", other.clone());
+        // Two sequences, one sequence twice, and one sequence split by value.
+        let cases = [
+            (
+                Expression::state_active_between(leaf("X"), leaf("Y")),
+                points.clone(),
+                other.clone(),
+            ),
+            (
+                Expression::state_active_between(leaf("X"), leaf("X")),
+                points.clone(),
+                points.clone(),
+            ),
+            (
+                Expression::state_active_between(leaf("X").equals(1_i64), leaf("X").equals(0_i64)),
+                points
+                    .iter()
+                    .filter(|point| *point.value() == 1)
+                    .cloned()
+                    .collect(),
+                points
+                    .iter()
+                    .filter(|point| *point.value() == 0)
+                    .cloned()
+                    .collect(),
+            ),
+        ];
+        for (expression, starts, ends) in cases {
+            let result = layers.intervals(&expression);
+            assert_eq!(
+                state_active_between_oracle::covered(result.iter().copied()),
+                state_active_between_oracle::active_instants(&starts, &ends, 0..16),
+                "{expression} over {points:?} and {other:?}"
+            );
+            // Normalized: no two spans overlapping or touching.
+            assert!(result.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        }
+    });
 }

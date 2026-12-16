@@ -361,6 +361,17 @@
   (`X > c ∨ X = c`), `not_equals(c)` (`X < c ∨ X > c`, keeping no NaN),
   `within(low, high)` (`(X > low ∨ X = low) ∧ X < high`) and `is_in(values)`
   (`X = a ∨ X = b ∨ …`, `None` for no value).
+- `Operator::StateActiveBetween`, the first shape operator, written
+  `state_active_between(start, end)` and built by
+  `Expression::state_active_between(start, end)`: two points of any dtypes,
+  possibly different, to intervals, the state active from a start to the next
+  end (a start opens a span when none is open, an end closes it, `[t, t + 1)`
+  when both are at one instant, the starts read first at a shared instant).
+  Values are not read, a span never closed is dropped, and a start at
+  `i64::MAX` opens nothing; its causality is `UnboundedFuture`. Implemented by
+  `primitives::time_point::operators::state_active_between` and
+  `sequences::time_point::operators::state_active_between`, which gives a
+  closed interval sequence observed over everything, with no unit.
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
   `with_observation_time` does: the result of an `evaluate`, observed

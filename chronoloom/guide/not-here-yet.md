@@ -4,9 +4,12 @@ What is open:
 
 - Two intervals intersect and unite, and nothing more: there are no Allen
   relations (before, meets, overlaps and so on) between them.
-- An expression has eight operators, `=`, `<`, `>`, `¬`, `∧`, `∨`, `shift`
-  and `transform`: nothing turns points into intervals or intervals into
-  points, `¬` takes intervals only, `∧` and `∨` over points refuse an
+- An expression has nine operators, `=`, `<`, `>`, `¬`, `∧`, `∨`, `shift`,
+  `transform` and `state_active_between`: points become intervals only from a
+  start to the next end, with `state_active_between`, which drops a span never
+  closed; nothing gives the instants where points occur as intervals, holds a
+  value until the next point, or turns intervals into points. `¬` takes
+  intervals only, `∧` and `∨` over points refuse an
   instant holding two or more values (points holding a set of values are not
   implemented), a value operator compares
   only with a constant of the dtype of its points (an integer is not compared

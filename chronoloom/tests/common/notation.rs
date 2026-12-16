@@ -43,6 +43,9 @@ pub fn fully_parenthesised(expression: &Expression) -> String {
                 Operator::Transform { alpha, beta } => {
                     format!("transform({}, {alpha}, {beta})", written.join(", "))
                 }
+                Operator::StateActiveBetween => {
+                    format!("state_active_between({})", written.join(", "))
+                }
                 other => panic!("no notation for {other:?}"),
             }
         }
@@ -79,7 +82,8 @@ pub fn written_constant(constant: &Value) -> String {
 /// A token of the notation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    /// A bare name, or the name of a function (`shift`, `transform`).
+    /// A bare name, or the name of a function (`shift`, `transform`,
+    /// `state_active_between`).
     Identifier(String),
     /// A quoted name, unescaped.
     Quoted(String),
@@ -334,13 +338,16 @@ impl Parser<'_> {
                 self.position += 1;
                 let argument = self.or()?;
                 self.expect(&Token::Comma)?;
-                let alpha = self.integer()?;
                 let expression = match name.as_str() {
-                    "shift" => argument.shift(alpha),
+                    "shift" => argument.shift(self.integer()?),
                     "transform" => {
+                        let alpha = self.integer()?;
                         self.expect(&Token::Comma)?;
                         let beta = self.integer()?;
                         argument.transform(alpha, beta)
+                    }
+                    "state_active_between" => {
+                        Expression::state_active_between(argument, self.or()?)
                     }
                     other => return Err(format!("unknown function {other}")),
                 };
@@ -355,11 +362,12 @@ impl Parser<'_> {
 
 /// Names for random leaves: plain identifiers, the names of the functions,
 /// and names that need quotes.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 10] = [
     "a",
     "b",
     "_x1",
     "shift",
+    "state_active_between",
     "door open",
     "say \"hi\"",
     "back\\slash",
@@ -395,7 +403,11 @@ pub fn tree(random: &mut Random, depth: u64) -> Expression {
     if depth == 0 || random.chance(1, 4) {
         return Expression::leaf(NAMES[random.below(NAMES.len() as u64) as usize]);
     }
-    match random.below(7) {
+    match random.below(8) {
+        7 => {
+            let start = tree(random, depth - 1);
+            Expression::state_active_between(start, tree(random, depth - 1))
+        }
         5 | 6 => {
             let constants = constants();
             let constant = constants[random.below(constants.len() as u64) as usize].clone();

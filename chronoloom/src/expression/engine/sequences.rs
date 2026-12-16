@@ -33,7 +33,9 @@ use crate::sequences::{
 /// Every operator is implemented: `=`, `<` and `>` over point sequences of
 /// the dtype of their constant, `¬` and `transform` over interval sequences,
 /// `∧` and `∨` over interval sequences and over point sequences of one dtype,
-/// `shift` over interval sequences and point sequences. `∧` or `∨` over point
+/// `shift` over interval sequences and point sequences, `state_active_between`
+/// over point sequences of any two dtypes, giving a closed interval sequence.
+/// `∧` or `∨` over point
 /// sequences that finds two or more values at an instant of its result is
 /// [`EvaluationError::NotImplemented`], as [`Operator`] says.
 /// An interval sequence with an open interval is not supported by the operators yet: an operator given
@@ -134,7 +136,8 @@ impl Layer for SequenceBindings<'_> {
             | Operator::And
             | Operator::Or
             | Operator::Shift { .. }
-            | Operator::Transform { .. } => true,
+            | Operator::Transform { .. }
+            | Operator::StateActiveBetween => true,
         }
     }
 
@@ -203,6 +206,17 @@ impl Layer for SequenceBindings<'_> {
             }
             (Operator::Transform { alpha, beta }, _, Some([only])) => {
                 interval::transform(only, *alpha, *beta, label)
+            }
+            (Operator::StateActiveBetween, [start, end], _) => {
+                return match_sequence!(
+                    *start,
+                    start => match_sequence!(
+                        *end,
+                        end => Ok(Sequence::from(time_point::state_active_between(start, end, label))),
+                        _timeline => Err(not_implemented())
+                    ),
+                    _timeline => Err(not_implemented())
+                );
             }
             (Operator::And | Operator::Or, [first, rest @ ..], None) => {
                 return match_sequence!(

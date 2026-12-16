@@ -1,9 +1,11 @@
 #[path = "common/random.rs"]
 mod common;
+#[path = "common/state_active_between.rs"]
+mod state_active_between_oracle;
 
 use chronoloom::primitives::time_point::operators::{self as event_operators, SeveralValuesError};
 use chronoloom::primitives::TimePointEvent;
-use chronoloom::sequences::time_point::operators::{and, or, shift};
+use chronoloom::sequences::time_point::operators::{and, or, shift, state_active_between};
 use chronoloom::sequences::{ObservationTime, TimePointSequence, Unit};
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -765,4 +767,59 @@ fn and_and_or_of_sequences_keep_points_at_the_ends_of_the_range() {
     assert_eq!(both.as_slice()[0], TimePointEvent::new(i64::MIN, 1.5));
     assert_eq!(both.as_slice()[1].timestamp(), i64::MAX);
     assert!(both.as_slice()[1].value().is_nan());
+}
+
+#[test]
+fn state_active_between_of_sequences_is_a_closed_interval_sequence_observed_everywhere() {
+    let mut motion = TimePointSequence::from_events(
+        "motion",
+        vec![
+            TimePointEvent::new(1, "start"),
+            TimePointEvent::new(3, "start"),
+            TimePointEvent::new(9, "start"),
+        ],
+    );
+    motion.set_unit(Some(Unit::Seconds));
+    let ends = TimePointSequence::from_events(
+        "ends",
+        vec![TimePointEvent::new(5, 0_i64), TimePointEvent::new(7, 1)],
+    )
+    .with_observation_time(ObservationTime::new(0, 6).expect("a span"));
+
+    let moving = state_active_between(&motion, &ends, "moving");
+    assert_eq!(moving.label(), "moving");
+    assert_eq!(moving.unit(), None);
+    assert!(!moving.is_open());
+    assert_eq!(
+        moving.observation_time(),
+        Some(ObservationTime::everything())
+    );
+    // The end at 7 lies outside the observation time of `ends`, and is read:
+    // the operators ignore the observation time. The start at 9 is never
+    // closed, so it gives no span.
+    let spans: Vec<(i64, i64)> = moving.iter().map(|span| span.bounds()).collect();
+    assert_eq!(spans, [(1, 5)]);
+}
+
+#[test]
+fn state_active_between_of_sequences_agrees_with_its_definition_on_random_points() {
+    common::for_each_seed(common::property_cases(), |random, _| {
+        let draw = |random: &mut common::Random, label: &str| {
+            let drawn = random.below(8);
+            let events = (0..drawn)
+                .map(|order| TimePointEvent::new(random.between(0, 16), order))
+                .collect();
+            TimePointSequence::from_events(label, events)
+        };
+        let starts = draw(random, "starts");
+        let ends = draw(random, "ends");
+        let result = state_active_between(&starts, &ends, "between");
+        let expected =
+            state_active_between_oracle::active_instants(starts.as_slice(), ends.as_slice(), 0..16);
+        assert_eq!(
+            state_active_between_oracle::covered(result.iter().map(|span| span.bounds())),
+            expected,
+            "starts {starts:?}, ends {ends:?}"
+        );
+    });
 }

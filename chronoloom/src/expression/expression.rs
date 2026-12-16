@@ -12,8 +12,8 @@ use crate::primitives::{Timestamp, Value};
 ///
 /// A leaf is a **name** ([`Expression::leaf`]); an inner node is an operator
 /// applied to argument expressions. Everything is an operator: value (`=`,
-/// `<`, `>`), time (`shift`, `transform`) and set (`¬`, `∧`, `∨`) today, more
-/// later, each with a signature, a category and a causality (see
+/// `<`, `>`), time (`shift`, `transform`), set (`¬`, `∧`, `∨`) and shape
+/// (`state_active_between`) today, more later, each with a signature, a category and a causality (see
 /// [`Operator`]).
 ///
 /// ```
@@ -102,6 +102,8 @@ use crate::primitives::{Timestamp, Value};
 ///   `inf`); a text constant is always in double quotes, escaped as a name is.
 /// - `shift(e, alpha)` and `transform(e, alpha, beta)`, the offsets as
 ///   decimal integers: `shift(a ∨ b, -3)`.
+/// - `state_active_between(start, end)`:
+///   `state_active_between(motion = "start", motion = "end")`.
 /// - A name that is a plain identifier (`[A-Za-z_][A-Za-z0-9_]*`) is written
 ///   as it is; any other name is written in double quotes, with `"` and `\`
 ///   escaped by a `\`: `"door open" ∧ "say \"hi\""`.
@@ -196,6 +198,13 @@ impl Expression {
     /// `beta`.
     pub fn transform(self, alpha: Timestamp, beta: Timestamp) -> Self {
         Self::apply(Operator::Transform { alpha, beta }, vec![self])
+    }
+
+    /// The state active from each point of `start` to the next point of
+    /// `end`, as intervals: `state_active_between(start, end)` (see
+    /// [`Operator`]).
+    pub fn state_active_between(start: Expression, end: Expression) -> Self {
+        Self::apply(Operator::StateActiveBetween, vec![start, end])
     }
 
     /// The points of `self` whose value equals `constant`.
@@ -358,7 +367,9 @@ impl Expression {
                 Operator::Equals { .. } | Operator::Less { .. } | Operator::Greater { .. } => {
                     COMPARISON
                 }
-                Operator::Shift { .. } | Operator::Transform { .. } => ATOM,
+                Operator::Shift { .. }
+                | Operator::Transform { .. }
+                | Operator::StateActiveBetween => ATOM,
             },
         }
     }
@@ -429,6 +440,11 @@ impl fmt::Display for Expression {
                     f.write_str("transform(")?;
                     write_arguments(f, arguments, 0, ", ")?;
                     write!(f, ", {alpha}, {beta})")
+                }
+                Operator::StateActiveBetween => {
+                    f.write_str("state_active_between(")?;
+                    write_arguments(f, arguments, 0, ", ")?;
+                    f.write_str(")")
                 }
             },
         }

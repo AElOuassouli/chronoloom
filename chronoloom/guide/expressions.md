@@ -10,7 +10,8 @@ its names. The `expression` module holds it.
 ## Writing an expression
 
 `Expression::leaf(name)` is a leaf; `equals`, `less`, `greater`, `and`, `or`,
-`!`, `shift(alpha)` and `transform(alpha, beta)` build on it. An expression
+`!`, `shift(alpha)` and `transform(alpha, beta)` build on it, and
+`Expression::state_active_between(start, end)` builds on two. An expression
 prints in a stable notation, the one used throughout this chapter: the value
 operators (`X > 10.0`) bind tighter than `¬`, which binds tighter than `∧`,
 which binds tighter than `∨`, parentheses are written only where needed, and a
@@ -52,13 +53,14 @@ to the shape of its result), its category and its causality:
 | `Or` | `a ∨ b ∨ …` | intervals, … → intervals; points, … → points | set |
 | `Shift { alpha }` | `shift(a, alpha)` | points → points, intervals → intervals | time |
 | `Transform { alpha, beta }` | `transform(a, alpha, beta)` | intervals → intervals | time |
+| `StateActiveBetween` | `state_active_between(a, b)` | points, points → intervals | shape |
 
 The categories are the four families of operators, named after what they
 read: **value** operators read the values of points and never their time,
 **time** operators read time and never values, **set** operators read a
 sequence as a set (the instants an interval sequence covers), and **shape**
-operators change the shape, such as points to intervals; none of those exists
-yet.
+operators change the shape, such as points to intervals: `state_active_between`
+is the first.
 
 A **shape** is what a node gives: `Points(dtype)`, instants each with a value
 of a dtype, or `Intervals`, the maximal spans over which something is true
@@ -161,10 +163,49 @@ let error = temperature.clone().shift(-2).or(temperature).evaluate(&bindings).un
 assert!(matches!(error, EvaluationError::NotImplemented { .. }));
 ```
 
+The **shape operator** `state_active_between(start, end)` turns two point
+sequences, of any dtypes, possibly different, into the interval sequence
+active from a start to the next end. The two are merged by time, the points
+of `start` before those of `end` at a shared instant. A start opens a span
+when none is open; an end closes the open one, giving `[from, t)`, or
+`[t, t + 1)` when it closes at the instant the span opened. Starts while a
+span is open and ends while none is are ignored, and values are never read. A
+span still open after the last point is dropped, since open intervals are not
+produced, and a start at `i64::MAX` covers no instant, so it opens nothing.
+Reading one sequence twice is the typical use; reading it twice unfiltered,
+`state_active_between(X, X)`, gives `[t, t + 1)` at each instant of `X`:
+
+```rust
+use chronoloom::expression::{EventBindings, Expression};
+use chronoloom::{TimeIntervalEvent, TimePointEvent};
+
+let motion = Expression::leaf("motion");
+let moving = Expression::state_active_between(
+    motion.clone().equals("start"),
+    motion.clone().equals("end"),
+);
+assert_eq!(moving.to_string(), "state_active_between(motion = \"start\", motion = \"end\")");
+
+// The start at 3 comes while open, the end at 7 while closed, and the start
+// at 9 is never closed.
+let bindings = EventBindings::new().points(
+    "motion",
+    [(1, "start"), (3, "start"), (5, "end"), (7, "end"), (9, "start")]
+        .map(|(at, value)| TimePointEvent::new(at, String::from(value))),
+);
+let spans = moving.evaluate(&bindings).unwrap();
+assert_eq!(spans.as_intervals(), Some(&[TimeIntervalEvent::span(1, 5)?][..]));
+
+let each = Expression::state_active_between(motion.clone(), motion).evaluate(&bindings).unwrap();
+assert_eq!(each.as_intervals().map(|spans| spans.len()), Some(5));
+# Ok::<(), chronoloom::primitives::IntervalError>(())
+```
+
 **Causality** says how far past an instant an operator reads to decide it:
 the value and set operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
 and `transform(alpha, beta)` reads `-min(alpha, beta)` ahead when that is
-positive. Over an expression the lookaheads add along each path to a leaf,
+positive, and `state_active_between` reads an unbounded future, since a span
+holds at an instant only when an end comes after. Over an expression the lookaheads add along each path to a leaf,
 each operator counting a negative lookahead as zero, so the result is an upper
 bound: `shift(shift(a, -3), 5)` reads only the past, and reports 3 ticks
 ahead. Nothing reads causality yet; it is declared for a live mode.

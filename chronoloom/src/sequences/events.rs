@@ -10,8 +10,11 @@ impl Sequence {
     /// A point sequence gives an [`Event::Point`] per event, its value as a
     /// [`Value`], in timestamp order, events at one instant in their stored
     /// order. A timeline gives an [`Event::Interval`] per span, the closed
-    /// ones with their ends and the open span with the end `None`, cut at
-    /// the instant it was (re-)opened as [`timeline_events`] describes.
+    /// ones with their ends and the open span with the end `None` from the
+    /// instant it was (re-)opened. The closed spans are cut at that instant,
+    /// and what was recorded across it is a closed interval starting there,
+    /// which [`record_batch`] reads back as recorded, in one batch with the
+    /// open one.
     ///
     /// Recording them with [`record_batch`] into an empty sequence of the same
     /// shape, dtype, label and unit, then widening its observation time to
@@ -53,14 +56,9 @@ where
         .collect()
 }
 
-/// The spans of `timeline` as the intervals that rebuild it: the closed ones
-/// with their ends, then the open span, if any, from the instant it was
-/// (re-)opened with the end `None` in place of its stored parts, which the
-/// observation time rebuilds.
-///
-/// The closed spans are cut at that instant, and what was recorded across it
-/// is a closed interval starting there, which [`Sequence::record_batch`] reads
-/// back as recorded, in one batch with the open one.
+/// The spans of `timeline` as the intervals that rebuild it, as
+/// [`Sequence::events`] describes: the open span's stored parts are replaced
+/// by the end `None`, which the observation time rebuilds.
 fn timeline_events(timeline: &TimeIntervalSequence) -> Vec<Event> {
     let open = timeline.open_since();
     let mut events: Vec<Event> = timeline

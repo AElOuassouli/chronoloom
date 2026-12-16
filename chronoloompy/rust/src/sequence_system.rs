@@ -223,7 +223,7 @@ impl PySequenceSystem {
         Ok(Self::handle(slf, attribute)?.expect("filed just above"))
     }
 
-    /// Build a timeline in place, returning a handle onto it.
+    /// Build an interval sequence in place, returning a handle onto it.
     fn add_spans(
         slf: &Bound<'_, Self>,
         attribute: &str,

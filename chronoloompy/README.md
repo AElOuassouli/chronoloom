@@ -75,7 +75,7 @@ automatically via the repository's `rust-toolchain.toml` if you have
 ```sh
 make install   # uv sync -- builds the extension
 make fmt       # ruff format + cargo fmt
-make lint      # ruff, mypy, cargo fmt --check, clippy
+make lint      # ruff, mypy, cargo fmt --check, clippy, cargo doc
 make test      # pytest + cargo test
 make build     # release wheel into dist/
 ```

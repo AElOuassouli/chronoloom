@@ -77,7 +77,7 @@ impl PySequenceSystem {
         })
     }
 
-    /// Record a span into the timeline filed under `attribute`.
+    /// Record a span into the interval sequence filed under `attribute`.
     pub fn record_span_bounds(
         &mut self,
         attribute: &str,

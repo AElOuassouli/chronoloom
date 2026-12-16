@@ -146,7 +146,8 @@ class TimeIntervalSequence:
     """The spans during which one state was active, held in Rust.
 
     Kept normalized: sorted, disjoint, and with touching spans merged, so two
-    timelines of one state are equal exactly when they cover the same instants.
+    interval sequences of one state are equal exactly when they cover the same
+    instants.
     Set operations and `transform` describe their result in `label`, such as
     `up[1, 2] ∪ busy`.
     """  # noqa: RUF002 -- the label really is written with the set symbol
@@ -199,7 +200,7 @@ class TimeIntervalSequence:
         """Drop every span. Not available on a system member."""
 
     def set_attribute(self, attribute: str) -> None:
-        """Describe the timeline by `attribute`, forgetting its derivation."""
+        """Describe the interval sequence by `attribute`, forgetting its derivation."""
 
     def __len__(self) -> int: ...
     def __getitem__(self, index: int) -> TimeIntervalEvent: ...
@@ -236,7 +237,7 @@ class SequenceSystem:
     def add_spans(
         self, attribute: str, starts: ArrayLike, ends: ArrayLike
     ) -> TimeIntervalSequence:
-        """Build a timeline in place, returning a handle onto it."""
+        """Build an interval sequence in place, returning a handle onto it."""
 
     def remove(self, attribute: str) -> AnySequence | None:
         """Take the sequence out, as an object owning its events."""

@@ -4,9 +4,11 @@ What is open:
 
 - Two intervals intersect and unite, and nothing more: there are no Allen
   relations (before, meets, overlaps and so on) between them.
-- An expression has five operators, `¬`, `∧`, `∨`, `shift` and `transform`:
-  nothing turns points into intervals or intervals into points, nothing
-  selects points by their value, and no operator is derived. Nothing reads
+- An expression has eight operators, `=`, `<`, `>`, `¬`, `∧`, `∨`, `shift`
+  and `transform`: nothing turns points into intervals or intervals into
+  points, `¬`, `∧` and `∨` take intervals only, a value operator compares
+  only with a constant of the dtype of its points (an integer is not compared
+  with a float), and no operator is derived. Nothing reads
   the written notation back into an expression.
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole

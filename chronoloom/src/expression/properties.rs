@@ -3,18 +3,20 @@
 
 use crate::primitives::Timestamp;
 
-/// The family an [`Operator`] belongs to.
+/// The family an [`Operator`] belongs to, named after what its operators read.
 ///
-/// - `Logic`: `Not`, `And`, `Or`, intervals to intervals, instant by instant.
-/// - `Time`: `Shift`, `Transform`, which move or deform what they read in time.
+/// | Family | Operators | Reads | Shapes |
+/// |---|---|---|---|
+/// | `Value` | `Equals`, `Less`, `Greater` | the values of points, never their time | points of a dtype → points of the same dtype |
+/// | `Time` | `Shift`, `Transform` | time, never values | points → points, intervals → intervals |
+/// | `Set` | `Not`, `And`, `Or` | a sequence as a set: the instants an interval sequence covers | intervals → intervals |
+/// | `Shape` | none yet | points or intervals | changes the shape, such as points to intervals |
 ///
-/// More categories are planned, each with the operators that will fill it:
-/// constructors (points to intervals, such as between one kind of point and
-/// the next), boundaries (intervals to points, such as where intervals start),
-/// selections (the points or intervals that meet a condition) and relations
-/// (between two arguments, such as the Allen relations). They have no variant
-/// until an operator needs them, so `Category` is `#[non_exhaustive]` and a
-/// `match` on it outside the crate needs a wildcard arm.
+/// `Shape` is declared for the operators that turn one shape into another
+/// (between one kind of point and the next, where intervals start…); no
+/// operator belongs to it yet. More families may come, so `Category` is
+/// `#[non_exhaustive]` and a `match` on it outside the crate needs a wildcard
+/// arm.
 ///
 /// [`Operator`]: super::Operator
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,10 +25,14 @@ use crate::primitives::Timestamp;
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Category {
-    /// Logic over intervals: `Not`, `And`, `Or`.
-    Logic,
-    /// Moving in time: `Shift`, `Transform`.
+    /// Reading values, never time: `Equals`, `Less`, `Greater`.
+    Value,
+    /// Moving in time, never reading values: `Shift`, `Transform`.
     Time,
+    /// Sets of what a sequence holds: `Not`, `And`, `Or`.
+    Set,
+    /// Changing the shape, such as points to intervals; no operator yet.
+    Shape,
 }
 
 /// How far into the future an operator, or an expression, reads to decide
@@ -37,7 +43,7 @@ pub enum Category {
 ///   `t + lookahead`.
 /// - `UnboundedFuture`: the result at `t` may depend on anything after it.
 ///
-/// The logic operators are past only. `Shift { alpha }` looks `-alpha` ahead
+/// The value and set operators are past only. `Shift { alpha }` looks `-alpha` ahead
 /// when `alpha` is negative, since the result at `t` is the argument at
 /// `t - alpha`; `Transform { alpha, beta }` looks `-min(alpha, beta)` ahead
 /// when that is positive. Over an [`Expression`], lookaheads add along each

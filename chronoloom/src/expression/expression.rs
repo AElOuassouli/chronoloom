@@ -2,17 +2,19 @@
 
 use core::fmt;
 
+use super::comparison::Constant;
 use super::operator::Operator;
 use super::properties::Causality;
-use crate::primitives::Timestamp;
+use crate::primitives::{Timestamp, Value};
 
 /// A tree of [`Operator`]s over named leaves: a pattern over time, evaluated
 /// over any data that binds its names.
 ///
 /// A leaf is a **name** ([`Expression::leaf`]); an inner node is an operator
-/// applied to argument expressions. Everything is an operator: logic (`¬`,
-/// `∧`, `∨`) and time (`shift`, `transform`) today, more later, each with a
-/// signature, a category and a causality (see [`Operator`]).
+/// applied to argument expressions. Everything is an operator: value (`=`,
+/// `<`, `>`), time (`shift`, `transform`) and set (`¬`, `∧`, `∨`) today, more
+/// later, each with a signature, a category and a causality (see
+/// [`Operator`]).
 ///
 /// ```
 /// use chronoloom::expression::{Causality, Expression, Shape};
@@ -90,6 +92,14 @@ use crate::primitives::Timestamp;
 ///   `(a ∨ b) ∧ c`, `¬(a ∧ b)`, `a ∨ b ∧ c`. An `∧` (or `∨`) of three or more
 ///   arguments is written `a ∧ b ∧ c`; an `∧` argument of an `∧` keeps its
 ///   parentheses, `(a ∧ b) ∧ c`, so the tree reads back as it was.
+/// - `e = c`, `e < c`, `e > c`, the value operators: `X > 10.0`,
+///   `motion = "start"`, `count < 3`, `flag = true`. They bind tighter than
+///   `¬`, `∧` and `∨`, so `X > 5.0 ∧ X < 10.0` and `¬X > 5.0` (the complement
+///   of `X > 5.0`); their argument is written without parentheses only when
+///   it is a name or a call such as `shift(X, 2) > 1.0`, so `(a ∧ b) > 1.0`
+///   and `(X > 1.0) > 2.0`. A float constant is always written as a float,
+///   with a decimal point or an exponent (`10.0`, `-0.0`, `1e300`, `NaN`,
+///   `inf`); a text constant is always in double quotes, escaped as a name is.
 /// - `shift(e, alpha)` and `transform(e, alpha, beta)`, the offsets as
 ///   decimal integers: `shift(a ∨ b, -3)`.
 /// - A name that is a plain identifier (`[A-Za-z_][A-Za-z0-9_]*`) is written
@@ -180,6 +190,36 @@ impl Expression {
         Self::apply(Operator::Transform { alpha, beta }, vec![self])
     }
 
+    /// The points of `self` whose value equals `constant`.
+    pub fn equals(self, constant: impl Into<Value>) -> Self {
+        Self::apply(
+            Operator::Equals {
+                constant: constant.into(),
+            },
+            vec![self],
+        )
+    }
+
+    /// The points of `self` whose value is below `constant`.
+    pub fn less(self, constant: impl Into<Value>) -> Self {
+        Self::apply(
+            Operator::Less {
+                constant: constant.into(),
+            },
+            vec![self],
+        )
+    }
+
+    /// The points of `self` whose value is above `constant`.
+    pub fn greater(self, constant: impl Into<Value>) -> Self {
+        Self::apply(
+            Operator::Greater {
+                constant: constant.into(),
+            },
+            vec![self],
+        )
+    }
+
     /// The names the expression reads, in the order they first appear, each
     /// once.
     pub fn leaves(&self) -> Vec<&str> {
@@ -244,6 +284,9 @@ impl Expression {
                 Operator::Or => OR,
                 Operator::And => AND,
                 Operator::Not => NOT,
+                Operator::Equals { .. } | Operator::Less { .. } | Operator::Greater { .. } => {
+                    COMPARISON
+                }
                 Operator::Shift { .. } | Operator::Transform { .. } => ATOM,
             },
         }
@@ -263,7 +306,8 @@ impl Expression {
 const OR: u8 = 1;
 const AND: u8 = 2;
 const NOT: u8 = 3;
-const ATOM: u8 = 4;
+const COMPARISON: u8 = 4;
+const ATOM: u8 = 5;
 
 impl core::ops::Not for Expression {
     type Output = Expression;
@@ -282,6 +326,9 @@ impl fmt::Display for Expression {
                 operator,
                 arguments,
             } => match operator {
+                Operator::Equals { .. } | Operator::Less { .. } | Operator::Greater { .. } => {
+                    write_comparison(f, operator, arguments)
+                }
                 Operator::Not if arguments.len() == 1 => {
                     f.write_str("¬")?;
                     write_arguments(f, arguments, NOT - 1, "")
@@ -317,6 +364,29 @@ impl fmt::Display for Expression {
     }
 }
 
+/// Writes a value operator over `arguments`: `X > 10.0`, or, given another
+/// number of arguments than one, `>(a, b, 10.0)`.
+fn write_comparison(
+    f: &mut fmt::Formatter<'_>,
+    operator: &Operator,
+    arguments: &[Expression],
+) -> fmt::Result {
+    let Some((comparison, constant)) = operator.comparison() else {
+        return Ok(());
+    };
+    if arguments.len() == 1 {
+        write_arguments(f, arguments, COMPARISON, "")?;
+        write!(f, " {} {}", comparison.symbol(), Constant(constant))
+    } else {
+        write!(f, "{}(", comparison.symbol())?;
+        write_arguments(f, arguments, 0, ", ")?;
+        if !arguments.is_empty() {
+            f.write_str(", ")?;
+        }
+        write!(f, "{})", Constant(constant))
+    }
+}
+
 fn write_arguments(
     f: &mut fmt::Formatter<'_>,
     arguments: &[Expression],
@@ -341,8 +411,13 @@ fn write_name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     if plain {
         return f.write_str(name);
     }
+    write_quoted(f, name)
+}
+
+/// Writes `text` in double quotes, `"` and `\` escaped by a `\`.
+pub(crate) fn write_quoted(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
     f.write_str("\"")?;
-    for character in name.chars() {
+    for character in text.chars() {
         if character == '"' || character == '\\' {
             f.write_str("\\")?;
         }

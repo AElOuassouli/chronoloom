@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use super::super::comparison;
 use super::super::errors::EvaluationError;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
@@ -80,8 +81,9 @@ impl EventList {
 /// every value is checked against), kept sorted by time. Binding a name
 /// again replaces what it was bound to.
 ///
-/// Every operator is implemented: `¬`, `∧`, `∨` and `transform` over
-/// intervals, `shift` over intervals and points. Each value is an
+/// Every operator is implemented: `=`, `<` and `>` over points of the dtype
+/// of their constant, `¬`, `∧`, `∨` and `transform` over intervals, `shift`
+/// over intervals and points. Each value is an
 /// [`EventList`], normalized; operators are two-valued (an instant is in the
 /// result or it is not), and `¬` complements over the whole range,
 /// `[i64::MIN, i64::MAX)`.
@@ -200,8 +202,10 @@ impl Layer for EventBindings {
     }
 
     fn implements(&self, operator: &Operator, arguments: &[Shape]) -> bool {
-        let _ = arguments;
         match operator {
+            Operator::Equals { constant }
+            | Operator::Less { constant }
+            | Operator::Greater { constant } => arguments == [Shape::Points(constant.dtype())],
             Operator::Not
             | Operator::And
             | Operator::Or
@@ -233,6 +237,19 @@ impl Layer for EventBindings {
             .iter()
             .map(|argument| argument.as_intervals())
             .collect();
+        if let (Some((comparison, constant)), [EventList::Points { dtype, points }]) =
+            (operator.comparison(), arguments)
+        {
+            if *dtype != constant.dtype() {
+                return Err(not_implemented());
+            }
+            return Ok(EventList::Points {
+                dtype: *dtype,
+                points: comparison::filter(points, |value| {
+                    comparison.holds_for_values(value, constant)
+                }),
+            });
+        }
         match (operator, arguments, intervals.as_deref()) {
             (Operator::Not, _, Some([only])) => Ok(EventList::Intervals(interval::not(only))),
             (Operator::And, _, Some([first, second, rest @ ..])) => Ok(EventList::Intervals(

@@ -37,6 +37,7 @@ use super::dtype::DType;
 /// [`Event`]: crate::primitives::Event
 /// [`dtype`]: Value::dtype
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Value {

@@ -292,19 +292,29 @@
   three-valued methods `union`, `intersection`, `complement` and `transform`,
   and `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
 - Module `expression`: `Expression`, a tree of operators over named leaves, a
-  value independent of any data. Built with `Expression::leaf`, `and`, `or`,
-  `!`, `shift`, `transform` and `Expression::apply`; `leaves()` lists its
-  names, `causality()` how far ahead it reads (an upper bound: each operator
-  counts a negative lookahead as zero), and `Display` writes it in a stable
-  notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`, names that
-  are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
-  `Shift { alpha }`, `Transform { alpha, beta }`) declares its `signature`
-  over `Shape`s (`Points(dtype)` or `Intervals`), its `Category` (`Logic`,
-  `Time`) and its `Causality` (`PastOnly`, `BoundedFuture(lookahead)`,
-  `UnboundedFuture`); `expand`, the hook for derived operators, returns `None`
-  for every operator today. `Expression`, `Operator`, `Shape`, `Category` and
-  `Causality` are saved with `serde` (and described with `json-schema`), an
-  expression read back writing the same notation.
+  value independent of any data. Built with `Expression::leaf`, `equals`,
+  `less`, `greater`, `and`, `or`, `!`, `shift`, `transform` and
+  `Expression::apply`; `leaves()` lists its names, `causality()` how far
+  ahead it reads (an upper bound: each operator counts a negative lookahead
+  as zero), and `Display` writes it in a stable notation
+  (`transform(a ∧ ¬b, 2, 5)`, `X > 5.0 ∧ X < 10.0`, the value operators
+  before `¬` before `∧` before `∨`, names that are not identifiers quoted, a
+  float constant always written as a float and a text constant quoted).
+  `Operator` (`Equals { constant }`, `Less { constant }`,
+  `Greater { constant }`, `Not`, `And`, `Or`, `Shift { alpha }`,
+  `Transform { alpha, beta }`) declares its `signature` over `Shape`s
+  (`Points(dtype)` or `Intervals`), its `Category` (`Value`, `Time`, `Set`,
+  `Shape`, the four families of operators) and its `Causality` (`PastOnly`,
+  `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
+  derived operators, returns `None` for every operator today. The value
+  operators keep the points whose value is equal to, below or above a
+  constant `Value`, values and order kept, by the natural ordering of the
+  dtype (a NaN passes none); a constant of another dtype than the points is
+  not implemented by either layer. Operators compare and hash a float
+  constant by its bits. `Expression`, `Operator`, `Shape`, `Category` and
+  `Causality` are saved with `serde` (and described with `json-schema`, which
+  `Value` now derives too), an expression read back writing the same
+  notation; a float constant that is not finite writes as `null`.
   `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
   (`UnknownStream` for a leaf with no known shape, `Arity`, `WrongShape`,
   naming the node), an argument's error not repeated by its parent.

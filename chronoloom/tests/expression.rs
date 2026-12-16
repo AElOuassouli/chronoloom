@@ -159,9 +159,9 @@ fn each_operator_has_its_category() {
     assert_eq!(
         categories,
         [
-            Category::Logic,
-            Category::Logic,
-            Category::Logic,
+            Category::Set,
+            Category::Set,
+            Category::Set,
             Category::Time,
             Category::Time
         ]
@@ -335,6 +335,30 @@ fn random_trees_read_back_from_their_notation() {
             "{written}"
         );
     });
+}
+
+#[test]
+fn value_operators_read_back_from_their_notation() {
+    let x = || leaf("X");
+    for expression in [
+        x().greater(f64::NEG_INFINITY),
+        x().less(f64::INFINITY),
+        x().equals(f64::NAN),
+        x().equals(1e-7).and(x().less(-0.0)),
+        x().greater(1e300).greater(2.0),
+        !x().greater(5.0),
+        (!x()).greater(5.0),
+        x().shift(-2).less(i64::MIN),
+        leaf("flag").equals(false),
+        leaf("door open").equals("say \"hi\" ∧ ¬("),
+    ] {
+        let written = expression.to_string();
+        let read = tokens(&written).and_then(|tokens| parse(&tokens));
+        assert_eq!(read, Ok(expression), "{written}");
+    }
+    assert!(tokens("X > 1.0 > 2.0")
+        .and_then(|tokens| parse(&tokens))
+        .is_err());
 }
 
 #[test]
@@ -1404,4 +1428,579 @@ fn the_sequence_methods_agree_with_the_operators_on_their_results() {
             );
         }
     });
+}
+
+// Value operators.
+
+fn value_operators(constant: impl Into<Value>) -> [Operator; 3] {
+    let constant = constant.into();
+    [
+        Operator::Equals {
+            constant: constant.clone(),
+        },
+        Operator::Less {
+            constant: constant.clone(),
+        },
+        Operator::Greater { constant },
+    ]
+}
+
+const DTYPES: [DType; 4] = [DType::Bool, DType::Integer, DType::Float, DType::Text];
+
+fn a_constant_of(dtype: DType) -> Value {
+    match dtype {
+        DType::Bool => Value::from(true),
+        DType::Integer => Value::from(3_i64),
+        DType::Float => Value::from(3.0),
+        _ => Value::from("start"),
+    }
+}
+
+/// `expression` evaluated over `X` bound to `points` at both layers: the
+/// points of the events layer, and the sequence of the sequences layer,
+/// checked to hold the same points.
+fn value_filter_at_both_layers<T>(
+    expression: &Expression,
+    points: &[TimePointEvent<T>],
+) -> Vec<TimePointEvent<T>>
+where
+    T: chronoloom::PointValue + Into<Value> + TryFrom<Value> + core::fmt::Debug,
+    <T as TryFrom<Value>>::Error: core::fmt::Debug,
+    Sequence: From<TimePointSequence<T>>,
+{
+    let events = EventBindings::new().points("X", points.to_vec());
+    let over_events = expression.evaluate(&events).expect("X is bound to points");
+    assert_eq!(over_events.shape(), Shape::Points(T::DTYPE));
+    let over_events: Vec<TimePointEvent<T>> = over_events
+        .as_points()
+        .expect("the result is points")
+        .iter()
+        .map(|point| {
+            point
+                .clone()
+                .map(|value| T::try_from(value).expect("of the dtype"))
+        })
+        .collect();
+
+    let sequences = [Sequence::from(TimePointSequence::from_events(
+        "X",
+        points.to_vec(),
+    ))];
+    let sequence = expression
+        .evaluate(&over(&sequences))
+        .expect("X is a point sequence");
+    assert_eq!(sequence.label(), expression.to_string());
+    assert_eq!(sequence.unit(), None);
+    assert_eq!(
+        sequence.observation_time(),
+        Some(ObservationTime::everything())
+    );
+    let over_sequences = sequence
+        .as_time_point::<T>()
+        .expect("the result is a point sequence of the dtype")
+        .as_slice()
+        .to_vec();
+
+    assert_eq!(over_events, over_sequences);
+    over_events
+}
+
+#[test]
+fn value_operators_keep_the_shape_of_points_of_any_dtype() {
+    for dtype in DTYPES {
+        for operator in value_operators(a_constant_of(dtype)) {
+            assert_eq!(
+                operator.signature(&[Shape::Points(dtype)]),
+                Ok(Shape::Points(dtype))
+            );
+        }
+    }
+}
+
+#[test]
+fn value_operators_refuse_intervals_and_two_arguments() {
+    for operator in value_operators(1.0) {
+        assert!(matches!(
+            operator.signature(&[Shape::Intervals]),
+            Err(ShapeError::WrongShape { .. })
+        ));
+        assert!(matches!(
+            operator.signature(&[POINTS, POINTS]),
+            Err(ShapeError::Arity {
+                minimum: 1,
+                maximum: Some(1),
+                found: 2,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn value_operators_are_past_only_values_and_never_expand() {
+    for operator in value_operators(1.0) {
+        assert_eq!(operator.category(), Category::Value);
+        assert_eq!(operator.causality(), Causality::PastOnly);
+        assert_eq!(operator.expand(&[leaf("X")]), None);
+    }
+    assert_eq!(
+        leaf("X").greater(1.0).shift(-2).causality(),
+        Causality::BoundedFuture(2)
+    );
+}
+
+#[test]
+fn the_builders_give_the_value_operators() {
+    let operators: Vec<Operator> = [
+        leaf("X").equals(1.0),
+        leaf("X").less(1.0),
+        leaf("X").greater(1.0),
+    ]
+    .into_iter()
+    .map(|expression| match expression {
+        Expression::Apply {
+            operator,
+            arguments,
+        } => {
+            assert_eq!(arguments, [leaf("X")]);
+            operator
+        }
+        Expression::Leaf(_) => panic!("a builder gives a node"),
+        _ => panic!("no other kind of node"),
+    })
+    .collect();
+    assert_eq!(operators, value_operators(1.0));
+    assert_eq!(
+        leaf("motion").equals("start"),
+        Expression::apply(
+            Operator::Equals {
+                constant: Value::from("start")
+            },
+            vec![leaf("motion")]
+        )
+    );
+}
+
+#[test]
+fn greater_keeps_the_points_above_the_constant_at_both_layers() {
+    let points = [
+        TimePointEvent::new(0, 4.0),
+        TimePointEvent::new(2, 12.0),
+        TimePointEvent::new(4, 10.0),
+        TimePointEvent::new(6, 30.5),
+    ];
+    let above = value_filter_at_both_layers(&leaf("X").greater(10.0), &points);
+    assert_eq!(
+        above,
+        [TimePointEvent::new(2, 12.0), TimePointEvent::new(6, 30.5)]
+    );
+}
+
+#[test]
+fn value_operators_compare_booleans_with_false_below_true() {
+    let points = [
+        TimePointEvent::new(1, false),
+        TimePointEvent::new(2, true),
+        TimePointEvent::new(3, true),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").equals(true)), [2, 3]);
+    assert_eq!(at(leaf("X").equals(false)), [1]);
+    assert_eq!(at(leaf("X").less(true)), [1]);
+    assert_eq!(at(leaf("X").less(false)), [] as [i64; 0]);
+    assert_eq!(at(leaf("X").greater(false)), [2, 3]);
+    assert_eq!(at(leaf("X").greater(true)), [] as [i64; 0]);
+}
+
+#[test]
+fn value_operators_compare_integers_at_the_ends_of_the_range() {
+    let points = [
+        TimePointEvent::new(i64::MIN, i64::MIN),
+        TimePointEvent::new(0, 0_i64),
+        TimePointEvent::new(i64::MAX, i64::MAX),
+    ];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(i64::MIN), &points),
+        points[1..]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").less(i64::MAX), &points),
+        points[..2]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(i64::MAX), &points),
+        points[2..]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(i64::MIN), &points),
+        points[..1]
+    );
+}
+
+#[test]
+fn a_nan_point_passes_no_value_operator_and_a_nan_constant_keeps_nothing() {
+    let points = [
+        TimePointEvent::new(1, f64::NAN),
+        TimePointEvent::new(2, 1.0),
+        TimePointEvent::new(3, f64::INFINITY),
+        TimePointEvent::new(4, f64::NEG_INFINITY),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").greater(0.0)), [2, 3]);
+    assert_eq!(at(leaf("X").less(0.0)), [4]);
+    assert_eq!(at(leaf("X").equals(1.0)), [2]);
+    assert_eq!(at(leaf("X").greater(f64::NEG_INFINITY)), [2, 3]);
+    for operator in value_operators(f64::NAN) {
+        assert_eq!(
+            at(Expression::apply(operator, vec![leaf("X")])),
+            [] as [i64; 0]
+        );
+    }
+}
+
+#[test]
+fn value_operators_compare_text_lexicographically() {
+    let points = [
+        TimePointEvent::new(1, String::from("end")),
+        TimePointEvent::new(3, String::from("start")),
+        TimePointEvent::new(5, String::from("Start")),
+        TimePointEvent::new(7, String::from("starting")),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").equals("start")), [3]);
+    assert_eq!(at(leaf("X").less("start")), [1, 5]);
+    assert_eq!(at(leaf("X").greater("start")), [7]);
+}
+
+#[test]
+fn value_operators_over_no_point_give_no_point_of_the_dtype() {
+    let none: [TimePointEvent<i64>; 0] = [];
+    for operator in value_operators(3_i64) {
+        let expression = Expression::apply(operator, vec![leaf("X")]);
+        assert_eq!(value_filter_at_both_layers(&expression, &none), []);
+    }
+}
+
+#[test]
+fn value_operators_keep_every_point_or_none() {
+    let points = [TimePointEvent::new(0, 5_i64), TimePointEvent::new(1, 6)];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(0_i64), &points),
+        points
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").less(0_i64), &points),
+        []
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(7_i64), &points),
+        []
+    );
+}
+
+#[test]
+fn value_operators_keep_points_at_one_instant_in_their_order() {
+    let points = [
+        TimePointEvent::new(4, 9_i64),
+        TimePointEvent::new(4, 1),
+        TimePointEvent::new(4, 7),
+        TimePointEvent::new(4, 8),
+    ];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(5_i64), &points),
+        [
+            TimePointEvent::new(4, 9_i64),
+            TimePointEvent::new(4, 7),
+            TimePointEvent::new(4, 8)
+        ]
+    );
+}
+
+/// Whether `value` satisfies `operator`, by Rust's comparison operators on
+/// the values.
+fn satisfies(operator: &Operator, value: &Value) -> bool {
+    match (operator, value) {
+        (
+            Operator::Equals {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v == c,
+        (
+            Operator::Less {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v < c,
+        (
+            Operator::Greater {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v > c,
+        (
+            Operator::Equals {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v == c,
+        (
+            Operator::Less {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v < c,
+        (
+            Operator::Greater {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v > c,
+        _ => panic!("the property draws floats and integers"),
+    }
+}
+
+#[test]
+fn random_value_filters_agree_with_the_comparison_operators_at_both_layers() {
+    for_each_seed(property_cases(), |random, _| {
+        let count = random.below(12);
+        let instants: Vec<i64> = (0..count).map(|_| random.between(-4, 4)).collect();
+        let pick = random.below(3);
+        if random.chance(1, 2) {
+            let draw = |random: &mut common::Random| match random.below(8) {
+                0 => f64::NAN,
+                1 => -0.0,
+                drawn => drawn as f64 / 2.0 - 2.0,
+            };
+            let points: Vec<TimePointEvent<f64>> = instants
+                .iter()
+                .map(|&instant| TimePointEvent::new(instant, draw(random)))
+                .collect();
+            let operator = value_operators(draw(random))[pick as usize].clone();
+            let mut expected = points.clone();
+            expected.sort_by_key(TimePointEvent::timestamp);
+            expected.retain(|point| satisfies(&operator, &Value::from(*point.value())));
+            let found =
+                value_filter_at_both_layers(&Expression::apply(operator, vec![leaf("X")]), &points);
+            assert_eq!(found, expected);
+        } else {
+            let points: Vec<TimePointEvent<i64>> = instants
+                .iter()
+                .map(|&instant| TimePointEvent::new(instant, random.between(-3, 3)))
+                .collect();
+            let operator = value_operators(random.between(-3, 3))[pick as usize].clone();
+            let mut expected = points.clone();
+            expected.sort_by_key(TimePointEvent::timestamp);
+            expected.retain(|point| satisfies(&operator, &Value::from(*point.value())));
+            let found =
+                value_filter_at_both_layers(&Expression::apply(operator, vec![leaf("X")]), &points);
+            assert_eq!(found, expected);
+        }
+    });
+}
+
+#[test]
+fn a_constant_of_another_dtype_is_not_implemented_at_compile() {
+    let events = EventBindings::new().points("X", [TimePointEvent::new(0, 1.0)]);
+    let sequences = [Sequence::from(TimePointSequence::from_events(
+        "X",
+        vec![TimePointEvent::new(0, 1.0)],
+    ))];
+    let sequences = over(&sequences);
+    for constant in [Value::from(true), Value::from(30_i64), Value::from("30")] {
+        for operator in value_operators(constant) {
+            let expression = Expression::apply(operator.clone(), vec![leaf("X")]);
+            let expected = |layer: &str| {
+                vec![ShapeError::NotImplemented {
+                    node: expression.to_string(),
+                    operator: operator.clone(),
+                    layer: layer.to_owned(),
+                    found: vec![Shape::Points(DType::Float)],
+                }]
+            };
+            assert_eq!(
+                Graph::compile([output("x", expression.clone())], &events).unwrap_err(),
+                expected("events")
+            );
+            assert_eq!(
+                Graph::compile([output("x", expression.clone())], &sequences).unwrap_err(),
+                expected("sequences")
+            );
+        }
+    }
+    let error = &Graph::compile([output("x", leaf("X").greater(30_i64))], &events).unwrap_err()[0];
+    assert_eq!(
+        error.to_string(),
+        "`X > 30`: the events layer does not implement the operator over points of float"
+    );
+}
+
+#[test]
+fn value_operators_over_intervals_are_refused_at_compile() {
+    for operator in value_operators(1.0) {
+        let expression = Expression::apply(operator, vec![leaf("a")]);
+        let errors = Graph::compile([output("x", expression)], &bindings()).unwrap_err();
+        assert!(matches!(
+            &errors[..],
+            [ShapeError::WrongShape { found, .. }] if *found == [Shape::Intervals]
+        ));
+    }
+}
+
+#[test]
+fn the_layers_refuse_a_value_operator_over_values_they_cannot_compare() {
+    let events = bindings();
+    let mismatch = Operator::Greater {
+        constant: Value::from(1_i64),
+    };
+    assert_eq!(
+        events.apply(&mismatch, &[events.get("p").unwrap()]),
+        Err(EvaluationError::NotImplemented {
+            operator: mismatch.clone(),
+            layer: "events".to_owned(),
+            found: vec![Shape::Points(DType::Float)],
+        })
+    );
+    assert!(events
+        .apply(&mismatch, &[events.get("a").unwrap()])
+        .is_err());
+    let sequences = sequences();
+    let sequences = over(&sequences);
+    assert_eq!(
+        sequences.apply(&mismatch, &[sequences.get("p").unwrap()]),
+        Err(EvaluationError::NotImplemented {
+            operator: mismatch.clone(),
+            layer: "sequences".to_owned(),
+            found: vec![Shape::Points(DType::Float)],
+        })
+    );
+    assert!(sequences
+        .apply(&mismatch, &[sequences.get("a").unwrap()])
+        .is_err());
+}
+
+#[test]
+fn each_value_operator_is_written_out() {
+    assert_eq!(leaf("X").greater(10.0).to_string(), "X > 10.0");
+    assert_eq!(
+        leaf("motion").equals("start").to_string(),
+        "motion = \"start\""
+    );
+    assert_eq!(leaf("count").less(3_i64).to_string(), "count < 3");
+    assert_eq!(leaf("flag").equals(true).to_string(), "flag = true");
+    assert_eq!(leaf("X").less(-0.5).to_string(), "X < -0.5");
+    assert_eq!(leaf("X").equals(-0.0).to_string(), "X = -0.0");
+    assert_eq!(leaf("X").greater(1e300).to_string(), "X > 1e300");
+    assert_eq!(leaf("X").greater(f64::NAN).to_string(), "X > NaN");
+    assert_eq!(
+        leaf("door open").equals("say \"hi\" \\").to_string(),
+        r#""door open" = "say \"hi\" \\""#
+    );
+    assert_eq!(leaf("X").equals("").to_string(), "X = \"\"");
+}
+
+#[test]
+fn value_operators_bind_tighter_than_logic_and_parenthesise_compound_arguments() {
+    let x = || leaf("X");
+    assert_eq!(
+        x().greater(5.0).and(x().less(10.0)).to_string(),
+        "X > 5.0 ∧ X < 10.0"
+    );
+    assert_eq!(
+        x().greater(5.0).or(x().less(1.0)).to_string(),
+        "X > 5.0 ∨ X < 1.0"
+    );
+    assert_eq!((!x().greater(5.0)).to_string(), "¬X > 5.0");
+    assert_eq!(x().shift(2).greater(1.0).to_string(), "shift(X, 2) > 1.0");
+    assert_eq!(x().greater(1.0).shift(2).to_string(), "shift(X > 1.0, 2)");
+    assert_eq!(x().greater(1.0).greater(2.0).to_string(), "(X > 1.0) > 2.0");
+    assert_eq!((!x()).greater(1.0).to_string(), "(¬X) > 1.0");
+    assert_eq!(x().and(leaf("Y")).greater(1.0).to_string(), "(X ∧ Y) > 1.0");
+    assert_eq!(
+        Expression::apply(
+            Operator::Less {
+                constant: Value::from(1.0)
+            },
+            vec![x(), leaf("Y")]
+        )
+        .to_string(),
+        "<(X, Y, 1.0)"
+    );
+}
+
+#[test]
+fn a_value_operator_is_labelled_with_its_comparison_in_a_graph() {
+    let events =
+        EventBindings::new().points("motion", [TimePointEvent::new(0, String::from("start"))]);
+    let graph =
+        Graph::compile([output("starts", leaf("motion").equals("start"))], &events).unwrap();
+    assert!(
+        graph.to_dot().contains(r#"label="= \"start\"\n"#),
+        "{}",
+        graph.to_dot()
+    );
+}
+
+#[test]
+fn operators_with_float_constants_compare_and_hash_by_their_bits() {
+    let state = std::hash::RandomState::new();
+    let hash = |operator: &Operator| std::hash::BuildHasher::hash_one(&state, operator);
+    let nan = Operator::Greater {
+        constant: Value::from(f64::NAN),
+    };
+    assert_eq!(nan, nan.clone());
+    assert_eq!(hash(&nan), hash(&nan.clone()));
+    let positive = Operator::Equals {
+        constant: Value::from(0.0),
+    };
+    let negative = Operator::Equals {
+        constant: Value::from(-0.0),
+    };
+    assert_ne!(positive, negative);
+    assert_ne!(hash(&positive), hash(&negative));
+    assert_eq!(
+        positive,
+        Operator::Equals {
+            constant: Value::from(0.0)
+        }
+    );
+    assert_ne!(
+        Operator::Equals {
+            constant: Value::from(1.0)
+        },
+        Operator::Less {
+            constant: Value::from(1.0)
+        }
+    );
+    assert_ne!(
+        Operator::Equals {
+            constant: Value::from(1.0)
+        },
+        Operator::Equals {
+            constant: Value::from(1_i64)
+        }
+    );
+    assert_eq!(
+        Operator::Less {
+            constant: Value::from("a")
+        },
+        Operator::Less {
+            constant: Value::from("a")
+        }
+    );
 }

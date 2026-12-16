@@ -10,6 +10,7 @@
 //! [`EvaluationError`] why a graph has no value, such as an
 //! [`OperatorError`] of an operator on sequences.
 
+mod comparison;
 mod engine;
 mod errors;
 #[allow(

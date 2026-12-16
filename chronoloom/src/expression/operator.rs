@@ -1,10 +1,13 @@
 //! The operators an expression is built from, and what each declares.
 
+use core::hash::{Hash, Hasher};
+
+use super::comparison::{hash_constant, same_constant, Comparison, Constant};
 use super::errors::ShapeError;
 use super::expression::Expression;
 use super::properties::{Category, Causality};
 use super::shape::Shape;
-use crate::primitives::Timestamp;
+use crate::primitives::{Timestamp, Value};
 
 /// An operator of an [`Expression`]: what one of its inner nodes does to its
 /// arguments.
@@ -15,11 +18,32 @@ use crate::primitives::Timestamp;
 ///
 /// | Operator | Arguments | Signature | Category | Causality |
 /// |---|---|---|---|---|
-/// | `Not` | one | intervals → intervals | logic | past only |
-/// | `And` | two or more | intervals, … → intervals | logic | past only |
-/// | `Or` | two or more | intervals, … → intervals | logic | past only |
+/// | `Equals { constant }` | one | points of the dtype of `constant` → the same | value | past only |
+/// | `Less { constant }` | one | points of the dtype of `constant` → the same | value | past only |
+/// | `Greater { constant }` | one | points of the dtype of `constant` → the same | value | past only |
+/// | `Not` | one | intervals → intervals | set | past only |
+/// | `And` | two or more | intervals, … → intervals | set | past only |
+/// | `Or` | two or more | intervals, … → intervals | set | past only |
 /// | `Shift { alpha }` | one | points of a dtype → the same, intervals → intervals | time | `-alpha` ahead when `alpha < 0` |
 /// | `Transform { alpha, beta }` | one | intervals → intervals | time | `-min(alpha, beta)` ahead when positive |
+///
+/// `Equals`, `Less` and `Greater` are the **value operators**: each keeps the
+/// points whose value is equal to, below or above its constant, values and
+/// order kept, so `X > 10.0` gives the points of `X` above 10. Values compare
+/// by the natural ordering of their dtype: `false < true`, integers and floats
+/// by their numeric order, text lexicographically; a NaN is never `=`, `<` or
+/// `>` anything, so a NaN point passes none of them, and a NaN constant keeps
+/// no point. The signature takes points of any dtype, but a layer implements a
+/// value operator only over points of the dtype of its constant: `X > 30` over
+/// points of floats is [`ShapeError::NotImplemented`] when a
+/// [`Graph`](super::Graph) is compiled (comparing an integer with a float is
+/// not implemented).
+///
+/// Operators compare and hash as data: a float constant by its bits, so two
+/// operators with a NaN constant of the same bits are equal, and `0.0` and
+/// `-0.0` are two constants. Behind the `serde` feature, a constant is saved
+/// as a [`Value`] is, `{"greater": {"constant": {"float": 30.0}}}`; a float
+/// constant that is not finite writes as `null` and does not load back.
 ///
 /// `Not` is the complement, `And` the intersection and `Or` the union of
 /// their arguments; the intervals of a result are coalesced, in the
@@ -54,12 +78,28 @@ use crate::primitives::Timestamp;
 /// their name in an expression, so it shows what was written, and
 /// [expand](Operator::expand) into other operators before evaluation. None
 /// exists yet.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Operator {
+    /// The points of one argument whose value equals `constant`.
+    Equals {
+        /// The value a point must equal; a float compares by its bits in
+        /// `==` between operators.
+        constant: Value,
+    },
+    /// The points of one argument whose value is below `constant`.
+    Less {
+        /// The value a point must be below.
+        constant: Value,
+    },
+    /// The points of one argument whose value is above `constant`.
+    Greater {
+        /// The value a point must be above.
+        constant: Value,
+    },
     /// The complement of one argument.
     Not,
     /// The intersection of two or more arguments.
@@ -111,6 +151,10 @@ impl Operator {
         };
         match self {
             Self::Shift { .. } => Ok(arguments[0]),
+            Self::Equals { .. } | Self::Less { .. } | Self::Greater { .. } => match arguments[0] {
+                Shape::Points(dtype) => Ok(Shape::Points(dtype)),
+                Shape::Intervals => Err(wrong_shape()),
+            },
             Self::Not | Self::And | Self::Or | Self::Transform { .. } => {
                 if arguments.iter().all(|shape| *shape == Shape::Intervals) {
                     Ok(Shape::Intervals)
@@ -124,7 +168,8 @@ impl Operator {
     /// The family this operator belongs to.
     pub fn category(&self) -> Category {
         match self {
-            Self::Not | Self::And | Self::Or => Category::Logic,
+            Self::Equals { .. } | Self::Less { .. } | Self::Greater { .. } => Category::Value,
+            Self::Not | Self::And | Self::Or => Category::Set,
             Self::Shift { .. } | Self::Transform { .. } => Category::Time,
         }
     }
@@ -132,7 +177,12 @@ impl Operator {
     /// How far ahead of an instant this operator reads to decide it.
     pub fn causality(&self) -> Causality {
         match self {
-            Self::Not | Self::And | Self::Or => Causality::PastOnly,
+            Self::Equals { .. }
+            | Self::Less { .. }
+            | Self::Greater { .. }
+            | Self::Not
+            | Self::And
+            | Self::Or => Causality::PastOnly,
             Self::Shift { alpha } => Causality::lookahead(alpha.saturating_neg()),
             Self::Transform { alpha, beta } => {
                 Causality::lookahead((*alpha).min(*beta).saturating_neg())
@@ -149,15 +199,25 @@ impl Operator {
     pub fn expand(&self, arguments: &[Expression]) -> Option<Expression> {
         let _ = arguments;
         match self {
-            Self::Not | Self::And | Self::Or | Self::Shift { .. } | Self::Transform { .. } => None,
+            Self::Equals { .. }
+            | Self::Less { .. }
+            | Self::Greater { .. }
+            | Self::Not
+            | Self::And
+            | Self::Or
+            | Self::Shift { .. }
+            | Self::Transform { .. } => None,
         }
     }
 
     /// The operator and its parameters in the notation of [`Expression`],
-    /// without its arguments: `¬`, `∧`, `∨`, `shift(alpha)`,
-    /// `transform(alpha, beta)`.
+    /// without its arguments: `= c`, `< c`, `> c`, `¬`, `∧`, `∨`,
+    /// `shift(alpha)`, `transform(alpha, beta)`.
     pub(crate) fn label(&self) -> String {
         match self {
+            Self::Equals { constant } => format!("= {}", Constant(constant)),
+            Self::Less { constant } => format!("< {}", Constant(constant)),
+            Self::Greater { constant } => format!("> {}", Constant(constant)),
             Self::Not => String::from("¬"),
             Self::And => String::from("∧"),
             Self::Or => String::from("∨"),
@@ -170,8 +230,24 @@ impl Operator {
     /// most).
     fn arity(&self) -> (usize, Option<usize>) {
         match self {
-            Self::Not | Self::Shift { .. } | Self::Transform { .. } => (1, Some(1)),
+            Self::Equals { .. }
+            | Self::Less { .. }
+            | Self::Greater { .. }
+            | Self::Not
+            | Self::Shift { .. }
+            | Self::Transform { .. } => (1, Some(1)),
             Self::And | Self::Or => (2, None),
+        }
+    }
+
+    /// The comparison and the constant of a value operator, `None` for any
+    /// other operator.
+    pub(crate) fn comparison(&self) -> Option<(Comparison, &Value)> {
+        match self {
+            Self::Equals { constant } => Some((Comparison::Equals, constant)),
+            Self::Less { constant } => Some((Comparison::Less, constant)),
+            Self::Greater { constant } => Some((Comparison::Greater, constant)),
+            Self::Not | Self::And | Self::Or | Self::Shift { .. } | Self::Transform { .. } => None,
         }
     }
 
@@ -179,5 +255,52 @@ impl Operator {
     fn placeholder_node(&self, count: usize) -> String {
         let arguments = (0..count).map(|_| Expression::leaf("_")).collect();
         Expression::apply(self.clone(), arguments).to_string()
+    }
+}
+
+/// Operators are equal when they are the same operator with the same
+/// parameters, a float constant compared by its bits.
+impl PartialEq for Operator {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Equals { constant: first }, Self::Equals { constant: second })
+            | (Self::Less { constant: first }, Self::Less { constant: second })
+            | (Self::Greater { constant: first }, Self::Greater { constant: second }) => {
+                same_constant(first, second)
+            }
+            (Self::Not, Self::Not) | (Self::And, Self::And) | (Self::Or, Self::Or) => true,
+            (Self::Shift { alpha: first }, Self::Shift { alpha: second }) => first == second,
+            (
+                Self::Transform {
+                    alpha: first_alpha,
+                    beta: first_beta,
+                },
+                Self::Transform {
+                    alpha: second_alpha,
+                    beta: second_beta,
+                },
+            ) => first_alpha == second_alpha && first_beta == second_beta,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Operator {}
+
+/// Hashed consistently with `==`: a float constant by its bits.
+impl Hash for Operator {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Equals { constant } | Self::Less { constant } | Self::Greater { constant } => {
+                hash_constant(constant, state);
+            }
+            Self::Not | Self::And | Self::Or => {}
+            Self::Shift { alpha } => alpha.hash(state),
+            Self::Transform { alpha, beta } => {
+                alpha.hash(state);
+                beta.hash(state);
+            }
+        }
     }
 }

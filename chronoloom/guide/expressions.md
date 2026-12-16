@@ -9,9 +9,10 @@ its names. The `expression` module holds it.
 
 ## Writing an expression
 
-`Expression::leaf(name)` is a leaf; `and`, `or`, `!`, `shift(alpha)` and
-`transform(alpha, beta)` build on it. An expression prints in a stable
-notation, the one used throughout this chapter: `¬` binds tighter than `∧`,
+`Expression::leaf(name)` is a leaf; `equals`, `less`, `greater`, `and`, `or`,
+`!`, `shift(alpha)` and `transform(alpha, beta)` build on it. An expression
+prints in a stable notation, the one used throughout this chapter: the value
+operators (`X > 10.0`) bind tighter than `¬`, which binds tighter than `∧`,
 which binds tighter than `∨`, parentheses are written only where needed, and a
 name that is not a plain identifier is written in double quotes.
 
@@ -43,11 +44,21 @@ to the shape of its result), its category and its causality:
 
 | Operator | Notation | Signature | Category |
 |---|---|---|---|
-| `Not` | `¬a` | intervals → intervals | logic |
-| `And` | `a ∧ b ∧ …` | intervals, … → intervals | logic |
-| `Or` | `a ∨ b ∨ …` | intervals, … → intervals | logic |
+| `Equals { constant }` | `a = c` | points → points | value |
+| `Less { constant }` | `a < c` | points → points | value |
+| `Greater { constant }` | `a > c` | points → points | value |
+| `Not` | `¬a` | intervals → intervals | set |
+| `And` | `a ∧ b ∧ …` | intervals, … → intervals | set |
+| `Or` | `a ∨ b ∨ …` | intervals, … → intervals | set |
 | `Shift { alpha }` | `shift(a, alpha)` | points → points, intervals → intervals | time |
 | `Transform { alpha, beta }` | `transform(a, alpha, beta)` | intervals → intervals | time |
+
+The categories are the four families of operators, named after what they
+read: **value** operators read the values of points and never their time,
+**time** operators read time and never values, **set** operators read a
+sequence as a set (the instants an interval sequence covers), and **shape**
+operators change the shape, such as points to intervals; none of those exists
+yet.
 
 A **shape** is what a node gives: `Points(dtype)`, instants each with a value
 of a dtype, or `Intervals`, the maximal spans over which something is true
@@ -76,8 +87,39 @@ At the ends of the range, an interval bound at `i64::MIN` or `i64::MAX` means
 finite bound moved past an end becomes "without end". A point at an end moves
 with a saturating add.
 
+The **value operators** are filters: `X > 10.0` keeps the points of `X`
+whose value is above 10, values and order kept. Each compares by the natural
+ordering of the dtype: `false < true`, integers and floats by their numeric
+order, text lexicographically. A NaN is never `=`, `<` or `>` anything, so a
+NaN point passes none of them. The constant must be of the dtype of the
+points: `X > 30` over floats is refused when the expression is compiled, as
+an operator the layer does not implement (comparing an integer with a float
+is not implemented). A float constant always prints as a float, `10.0`, and a
+text constant in double quotes:
+
+```rust
+use chronoloom::expression::{EvaluationError, EventBindings, Expression, ShapeError};
+use chronoloom::{TimePointEvent, Value};
+
+let temperature = Expression::leaf("temperature");
+let moderate = temperature.clone().greater(5.0).and(temperature.clone().less(10.0));
+assert_eq!(moderate.to_string(), "temperature > 5.0 ∧ temperature < 10.0");
+assert_eq!(Expression::leaf("motion").equals("start").to_string(), "motion = \"start\"");
+
+let bindings = EventBindings::new().points(
+    "temperature",
+    [TimePointEvent::new(0, 4.0), TimePointEvent::new(2, 12.0), TimePointEvent::new(4, f64::NAN)],
+);
+let hot = temperature.clone().greater(10.0).evaluate(&bindings).unwrap();
+assert_eq!(hot.as_points(), Some(&[TimePointEvent::new(2, Value::from(12.0))][..]));
+
+// An integer constant over points of floats is not implemented.
+let error = temperature.greater(30).evaluate(&bindings).unwrap_err();
+assert!(matches!(&error, EvaluationError::Shape(errors) if matches!(&errors[..], [ShapeError::NotImplemented { .. }])));
+```
+
 **Causality** says how far past an instant an operator reads to decide it:
-the logic operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
+the value and set operators read nothing after it, `shift(a, -3)` reads 3 ticks ahead,
 and `transform(alpha, beta)` reads `-min(alpha, beta)` ahead when that is
 positive. Over an expression the lookaheads add along each path to a leaf,
 each operator counting a negative lookahead as zero, so the result is an upper
@@ -230,11 +272,11 @@ room.insert_stream(both.with_observation_time(window)).unwrap();
 assert_eq!(room.observation_time(), Some(window));
 ```
 
-The operators of each engine are also public on their own:
-`primitives::interval::operators` and `primitives::time_point::operators` over
-lists of events, `sequences::interval::operators` and
-`sequences::time_point::operators` over sequences, each taking the label of
-its result.
+The operators of each engine, but the value operators, are also public on
+their own: `primitives::interval::operators` and
+`primitives::time_point::operators` over lists of events,
+`sequences::interval::operators` and `sequences::time_point::operators` over
+sequences, each taking the label of its result.
 
 ## Several expressions at once
 

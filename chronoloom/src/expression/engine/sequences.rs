@@ -9,6 +9,7 @@ use super::super::errors::EvaluationError;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
 use super::super::shape::Shape;
+use crate::primitives::time_point::operators::SameValue;
 use crate::primitives::{PointValue, Value};
 use crate::sequences::interval::operators as interval;
 use crate::sequences::time_point::operators as time_point;
@@ -30,8 +31,11 @@ use crate::sequences::{
 /// unknown, with no unit, as the `operators` modules say.
 ///
 /// Every operator is implemented: `=`, `<` and `>` over point sequences of
-/// the dtype of their constant, `¬`, `∧`, `∨` and `transform` over interval
-/// sequences, `shift` over interval sequences and point sequences.
+/// the dtype of their constant, `¬` and `transform` over interval sequences,
+/// `∧` and `∨` over interval sequences and over point sequences of one dtype,
+/// `shift` over interval sequences and point sequences. `∧` or `∨` over point
+/// sequences that finds two or more values at an instant of its result is
+/// [`EvaluationError::NotImplemented`], as [`Operator`] says.
 /// An interval sequence with an open interval is not supported by the operators yet: an operator given
 /// one gives [`EvaluationError::Operator`] holding
 /// [`OperatorError::OpenInterval`] with its label. A leaf only read is
@@ -168,37 +172,47 @@ impl Layer for SequenceBindings<'_> {
             .iter()
             .map(|argument| argument.as_time_interval())
             .collect();
-        let timeline: Result<TimeIntervalSequence, OperatorError> =
-            match (operator, arguments, timelines.as_deref()) {
-                (Operator::Not, _, Some([only])) => interval::not(only, label),
-                (Operator::And, _, Some([first, second, rest @ ..])) => {
-                    interval::and(first, second, label.clone()).and_then(|start| {
-                        rest.iter().try_fold(start, |result, next| {
-                            interval::and(&result, next, label.clone())
-                        })
+        let timeline: Result<TimeIntervalSequence, OperatorError> = match (
+            operator,
+            arguments,
+            timelines.as_deref(),
+        ) {
+            (Operator::Not, _, Some([only])) => interval::not(only, label),
+            (Operator::And, _, Some([first, second, rest @ ..])) => {
+                interval::and(first, second, label.clone()).and_then(|start| {
+                    rest.iter().try_fold(start, |result, next| {
+                        interval::and(&result, next, label.clone())
                     })
-                }
-                (Operator::Or, _, Some([first, second, rest @ ..])) => {
-                    interval::or(first, second, label.clone()).and_then(|start| {
-                        rest.iter().try_fold(start, |result, next| {
-                            interval::or(&result, next, label.clone())
-                        })
+                })
+            }
+            (Operator::Or, _, Some([first, second, rest @ ..])) => {
+                interval::or(first, second, label.clone()).and_then(|start| {
+                    rest.iter().try_fold(start, |result, next| {
+                        interval::or(&result, next, label.clone())
                     })
-                }
-                (Operator::Shift { alpha }, [only], _) => {
-                    return match_sequence!(
-                        *only,
-                        points => Ok(Sequence::from(time_point::shift(points, *alpha, label))),
-                        timeline => interval::shift(timeline, *alpha, label)
-                            .map(Sequence::from)
-                            .map_err(EvaluationError::Operator)
-                    );
-                }
-                (Operator::Transform { alpha, beta }, _, Some([only])) => {
-                    interval::transform(only, *alpha, *beta, label)
-                }
-                _ => return Err(not_implemented()),
-            };
+                })
+            }
+            (Operator::Shift { alpha }, [only], _) => {
+                return match_sequence!(
+                    *only,
+                    points => Ok(Sequence::from(time_point::shift(points, *alpha, label))),
+                    timeline => interval::shift(timeline, *alpha, label)
+                        .map(Sequence::from)
+                        .map_err(EvaluationError::Operator)
+                );
+            }
+            (Operator::Transform { alpha, beta }, _, Some([only])) => {
+                interval::transform(only, *alpha, *beta, label)
+            }
+            (Operator::And | Operator::Or, [first, rest @ ..], None) => {
+                return match_sequence!(
+                    *first,
+                    points => combined(operator, points, rest, label).ok_or_else(not_implemented),
+                    _timeline => Err(not_implemented())
+                );
+            }
+            _ => return Err(not_implemented()),
+        };
         timeline
             .map(Sequence::from)
             .map_err(EvaluationError::Operator)
@@ -208,6 +222,30 @@ impl Layer for SequenceBindings<'_> {
         value.set_label(name);
         value
     }
+}
+
+/// `operator`, `∧` or `∨`, over `first` and `rest`, as a sequence of
+/// `label`; `None` when an argument of `rest` is not a point sequence of the
+/// dtype of `first`, when two or more values are present at an instant of
+/// the result, or for another operator.
+fn combined<T: PointValue + SameValue>(
+    operator: &Operator,
+    first: &TimePointSequence<T>,
+    rest: &[&Sequence],
+    label: String,
+) -> Option<Sequence> {
+    let rest: Option<Vec<&TimePointSequence<T>>> = rest
+        .iter()
+        .map(|argument| argument.as_time_point::<T>())
+        .collect();
+    let mut sequences = vec![first];
+    sequences.extend(rest?);
+    let result = match operator {
+        Operator::And => time_point::and(&sequences, label),
+        Operator::Or => time_point::or(&sequences, label),
+        _ => return None,
+    };
+    result.ok().map(Sequence::from)
 }
 
 /// The points of `sequence` whose value satisfies `comparison` with

@@ -6,9 +6,14 @@ What is open:
   relations (before, meets, overlaps and so on) between them.
 - An expression has eight operators, `=`, `<`, `>`, `¬`, `∧`, `∨`, `shift`
   and `transform`: nothing turns points into intervals or intervals into
-  points, `¬`, `∧` and `∨` take intervals only, a value operator compares
+  points, `¬` takes intervals only, `∧` and `∨` over points refuse an
+  instant holding two or more values (points holding a set of values are not
+  implemented), a value operator compares
   only with a constant of the dtype of its points (an integer is not compared
-  with a float), and no operator is derived. Nothing reads
+  with a float), and no operator is derived: the comparisons beyond `=`, `<`
+  and `>` (`less_or_equal`, `greater_or_equal`, `not_equals`, `within`,
+  `is_in`) are builders that expand into the value and set operators, not
+  operators of their own. Nothing reads
   the written notation back into an expression.
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole

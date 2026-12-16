@@ -345,6 +345,22 @@
   over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for an interval sequence with an open span, `OperatorError`
   also re-exported from `expression`.
+- The set operators `∧` and `∨` over points: `Operator::And` and
+  `Operator::Or` also take two or more `Points(dtype)` of one dtype and give
+  the same. A set operator reads a sequence as an attribute present or absent
+  at each instant, valued by the set of the values present; over points, `∧`
+  gives a point where every argument has one and `∨` where any has one, with
+  the one value present there (a float compared by its bits). Two or more
+  values at an instant of the result are `EvaluationError::NotImplemented`;
+  `¬` over points stays `WrongShape`. Implemented over events by
+  `primitives::time_point::operators::and` and `or` (failing with
+  `SeveralValuesError`, comparing values with the sealed trait `SameValue`)
+  and over sequences by `sequences::time_point::operators::and` and `or`.
+- The comparisons built from the value and set operators, on `Expression`:
+  `less_or_equal(c)` (`X < c ∨ X = c`), `greater_or_equal(c)`
+  (`X > c ∨ X = c`), `not_equals(c)` (`X < c ∨ X > c`, keeping no NaN),
+  `within(low, high)` (`(X > low ∨ X = low) ∧ X < high`) and `is_in(values)`
+  (`X = a ∨ X = b ∨ …`, `None` for no value).
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
   `with_observation_time` does: the result of an `evaluate`, observed

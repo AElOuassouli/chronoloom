@@ -12,7 +12,7 @@ pub mod operators;
 /// Ordering is deliberately not derived: comparing events would otherwise fold
 /// the payload into the comparison. Sort on [`timestamp`] instead.
 ///
-/// The operators on lists of points (`shift`) are in [`operators`].
+/// The operators on lists of points (`shift`, `and`, `or`) are in [`operators`].
 ///
 /// ```
 /// use chronoloom::primitives::TimePointEvent;

@@ -1,9 +1,9 @@
 #[path = "common/random.rs"]
 mod common;
 
-use chronoloom::primitives::time_point::operators as event_operators;
+use chronoloom::primitives::time_point::operators::{self as event_operators, SeveralValuesError};
 use chronoloom::primitives::TimePointEvent;
-use chronoloom::sequences::time_point::operators::shift;
+use chronoloom::sequences::time_point::operators::{and, or, shift};
 use chronoloom::sequences::{ObservationTime, TimePointSequence, Unit};
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -687,4 +687,82 @@ fn a_point_shifted_onto_the_last_instant_is_kept() {
         shifted.observation_time(),
         Some(ObservationTime::everything())
     );
+}
+
+/// A random point sequence of `label` over a few instants, holding `0` or
+/// `1`, so arguments share instants and sometimes differ there; sometimes
+/// observed over a window, which `and` and `or` must ignore.
+fn random_values(random: &mut common::Random, label: &str) -> TimePointSequence<i64> {
+    let drawn = random.below(6);
+    let events = (0..drawn)
+        .map(|_| TimePointEvent::new(random.between(0, 8), i64::from(random.chance(1, 4))))
+        .collect();
+    let sequence = TimePointSequence::from_events(label, events);
+    match common::observation_time(random) {
+        Some(observation_time) if random.chance(1, 2) => {
+            sequence.with_observation_time(observation_time)
+        }
+        _ => sequence,
+    }
+}
+
+#[test]
+fn and_and_or_give_the_points_of_the_event_operators_under_the_label_given() {
+    common::for_each_seed(common::property_cases(), |random, _| {
+        let count = 1 + random.below(3);
+        let sequences: Vec<TimePointSequence<i64>> =
+            (0..count).map(|_| random_values(random, "p")).collect();
+        let borrowed: Vec<&TimePointSequence<i64>> = sequences.iter().collect();
+        let slices: Vec<&[TimePointEvent<i64>]> =
+            sequences.iter().map(TimePointSequence::as_slice).collect();
+
+        for (found, expected) in [
+            (and(&borrowed, "both"), event_operators::and(&slices)),
+            (or(&borrowed, "both"), event_operators::or(&slices)),
+        ] {
+            match (found, expected) {
+                (Ok(found), Ok(expected)) => {
+                    assert_eq!(found.as_slice(), expected.as_slice());
+                    assert_eq!(found.label(), "both");
+                    assert_eq!(found.unit(), None);
+                    assert_eq!(
+                        found.observation_time(),
+                        Some(ObservationTime::everything())
+                    );
+                }
+                (Err(found), Err(expected)) => assert_eq!(found, expected),
+                (found, expected) => panic!("{found:?} is not {expected:?}"),
+            }
+        }
+    });
+}
+
+#[test]
+fn and_or_or_of_sequences_with_two_values_at_an_instant_is_refused() {
+    let first = TimePointSequence::from_events("first", vec![TimePointEvent::new(4, 3_i64)]);
+    let second = TimePointSequence::from_events("second", vec![TimePointEvent::new(4, 7_i64)]);
+    assert_eq!(
+        and(&[&first, &second], "both"),
+        Err(SeveralValuesError { timestamp: 4 })
+    );
+    assert_eq!(
+        or(&[&first, &second], "either"),
+        Err(SeveralValuesError { timestamp: 4 })
+    );
+}
+
+#[test]
+fn and_and_or_of_sequences_keep_points_at_the_ends_of_the_range() {
+    let first = TimePointSequence::from_events(
+        "first",
+        vec![
+            TimePointEvent::new(i64::MIN, 1.5),
+            TimePointEvent::new(i64::MAX, f64::NAN),
+        ],
+    );
+    let both = and(&[&first, &first, &first], "three").expect("one value per instant");
+    assert_eq!(both.len(), 2);
+    assert_eq!(both.as_slice()[0], TimePointEvent::new(i64::MIN, 1.5));
+    assert_eq!(both.as_slice()[1].timestamp(), i64::MAX);
+    assert!(both.as_slice()[1].value().is_nan());
 }

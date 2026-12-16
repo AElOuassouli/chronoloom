@@ -11,7 +11,9 @@ use chronoloom::configuration;
 use chronoloom::expression::OperatorError as ExpressionOperatorError;
 use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
-use chronoloom::primitives::time_point::operators::shift as shift_points;
+use chronoloom::primitives::time_point::operators::{
+    and as and_points, or as or_points, shift as shift_points, SameValue, SeveralValuesError,
+};
 use chronoloom::primitives::time_point::TimePointEvent;
 use chronoloom::primitives::{
     DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,
@@ -22,7 +24,9 @@ use chronoloom::sequences::interval::operators::{
     transform as transform_timeline,
 };
 use chronoloom::sequences::interval::TimeIntervalSequence;
-use chronoloom::sequences::time_point::operators::shift as shift_point_sequence;
+use chronoloom::sequences::time_point::operators::{
+    and as and_point_sequences, or as or_point_sequences, shift as shift_point_sequence,
+};
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::OperatorError as SequencesOperatorError;
 use chronoloom::sequences::{

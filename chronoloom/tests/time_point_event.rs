@@ -1,10 +1,12 @@
 #[path = "common/random.rs"]
 mod common;
 
-use chronoloom::primitives::time_point::operators::shift;
-use chronoloom::primitives::TimePointEvent;
+use chronoloom::primitives::time_point::operators::{
+    and, or, shift, SameValue, SeveralValuesError,
+};
+use chronoloom::primitives::{TimePointEvent, Value};
 use common::{for_each_seed, property_cases, Random};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
 fn new_exposes_timestamp_and_value() {
@@ -157,4 +159,161 @@ fn shift_keeps_values_that_are_not_copy() {
             TimePointEvent::new(2, String::from("late")),
         ],
     );
+}
+
+// `and` and `or`: one point per instant where every (or any) argument has
+// one, with the one value present there.
+
+fn points<T>(pairs: impl IntoIterator<Item = (i64, T)>) -> Vec<TimePointEvent<T>> {
+    pairs
+        .into_iter()
+        .map(|(timestamp, value)| TimePointEvent::new(timestamp, value))
+        .collect()
+}
+
+/// `and` (`every`) or `or` by their definition: at each instant, the
+/// arguments present and the distinct values, instant by instant.
+fn present_by_definition(
+    arguments: &[Vec<TimePointEvent<i64>>],
+    every: bool,
+) -> Result<Vec<TimePointEvent<i64>>, SeveralValuesError> {
+    let mut instants: BTreeMap<i64, (BTreeSet<usize>, BTreeSet<i64>)> = BTreeMap::new();
+    for (index, argument) in arguments.iter().enumerate() {
+        for point in argument {
+            let entry = instants.entry(point.timestamp()).or_default();
+            entry.0.insert(index);
+            entry.1.insert(*point.value());
+        }
+    }
+    let mut result = Vec::new();
+    for (timestamp, (present, values)) in instants {
+        if every && present.len() < arguments.len() {
+            continue;
+        }
+        if values.len() > 1 {
+            return Err(SeveralValuesError { timestamp });
+        }
+        let value = *values.first().expect("an instant has a point");
+        result.push(TimePointEvent::new(timestamp, value));
+    }
+    Ok(result)
+}
+
+#[test]
+fn and_and_or_agree_with_their_definition_on_random_points() {
+    for_each_seed(property_cases(), |random, _| {
+        let count = 1 + random.below(3) as usize;
+        let arguments: Vec<Vec<TimePointEvent<i64>>> = (0..count)
+            .map(|_| {
+                let drawn = random.below(6);
+                (0..drawn)
+                    .map(|_| {
+                        let value = if random.chance(1, 4) { 1 } else { 0 };
+                        TimePointEvent::new(random.between(0, 8), value)
+                    })
+                    .collect()
+            })
+            .collect();
+        let slices: Vec<&[TimePointEvent<i64>]> = arguments.iter().map(Vec::as_slice).collect();
+        assert_eq!(and(&slices), present_by_definition(&arguments, true));
+        assert_eq!(or(&slices), present_by_definition(&arguments, false));
+    });
+}
+
+#[test]
+fn and_and_or_of_three_arguments() {
+    let first = points([(1, 5_i64), (2, 5), (3, 5)]);
+    let second = points([(3, 5_i64), (2, 5)]);
+    let third = points([(2, 5_i64), (4, 5)]);
+    let arguments = [&first[..], &second[..], &third[..]];
+    assert_eq!(and(&arguments), Ok(points([(2, 5)])));
+    assert_eq!(or(&arguments), Ok(points([(1, 5), (2, 5), (3, 5), (4, 5)])));
+}
+
+#[test]
+fn and_and_or_over_empty_arguments() {
+    let empty: Vec<TimePointEvent<i64>> = Vec::new();
+    let some = points([(1, 5_i64), (1, 5)]);
+    assert_eq!(and(&[&empty[..], &some[..]]), Ok(Vec::new()));
+    assert_eq!(or(&[&empty[..], &some[..]]), Ok(points([(1, 5)])));
+    assert_eq!(or(&[&empty[..], &empty[..]]), Ok(Vec::new()));
+    assert_eq!(and::<i64>(&[]), Ok(Vec::new()));
+    assert_eq!(or::<i64>(&[]), Ok(Vec::new()));
+}
+
+#[test]
+fn and_and_or_when_every_instant_or_none_is_shared() {
+    let first = points([(3, 1_i64), (1, 2)]);
+    let same_instants = points([(1, 2_i64), (3, 1)]);
+    assert_eq!(
+        and(&[&first[..], &same_instants[..]]),
+        Ok(points([(1, 2), (3, 1)]))
+    );
+    assert_eq!(
+        or(&[&first[..], &same_instants[..]]),
+        Ok(points([(1, 2), (3, 1)]))
+    );
+    let other_instants = points([(2, 7_i64), (4, 8)]);
+    assert_eq!(and(&[&first[..], &other_instants[..]]), Ok(Vec::new()));
+    assert_eq!(
+        or(&[&first[..], &other_instants[..]]),
+        Ok(points([(1, 2), (2, 7), (3, 1), (4, 8)]))
+    );
+}
+
+#[test]
+fn and_and_or_compare_floats_by_their_bits() {
+    let first = points([(1, f64::NAN), (2, 0.0)]);
+    let second = points([(1, f64::NAN), (2, -0.0)]);
+    let found = or(&[&first[..], &first[..]]).expect("each value is the same as itself");
+    assert_eq!(found.len(), 2);
+    assert!(found[0].value().is_nan());
+    assert_eq!(
+        and(&[&first[..], &second[..]]),
+        Err(SeveralValuesError { timestamp: 2 })
+    );
+    assert!(f64::NAN.same_value(&f64::NAN));
+    assert!(!0.0_f64.same_value(&-0.0));
+}
+
+#[test]
+fn and_and_or_keep_the_ends_of_the_range() {
+    let first = points([(i64::MIN, 1_i64), (i64::MAX, i64::MAX)]);
+    let second = points([(i64::MAX, i64::MAX), (0, i64::MIN)]);
+    assert_eq!(
+        and(&[&first[..], &second[..]]),
+        Ok(points([(i64::MAX, i64::MAX)]))
+    );
+    assert_eq!(
+        or(&[&first[..], &second[..]]),
+        Ok(points([(i64::MIN, 1), (0, i64::MIN), (i64::MAX, i64::MAX)]))
+    );
+}
+
+#[test]
+fn two_values_at_an_instant_of_the_result_are_refused() {
+    let both = points([(4, 3_i64), (4, 7)]);
+    let other = points([(4, 3_i64)]);
+    let elsewhere = points([(5, 3_i64)]);
+    assert_eq!(
+        or(&[&both[..], &elsewhere[..]]),
+        Err(SeveralValuesError { timestamp: 4 })
+    );
+    assert_eq!(
+        and(&[&both[..], &other[..]]),
+        Err(SeveralValuesError { timestamp: 4 })
+    );
+    // An instant outside the result of `and` is not looked at.
+    assert_eq!(and(&[&both[..], &elsewhere[..]]), Ok(Vec::new()));
+    assert_eq!(
+        SeveralValuesError { timestamp: 4 }.to_string(),
+        "two or more values are present at 4: points holding a set of values are not implemented"
+    );
+}
+
+#[test]
+fn values_of_two_dtypes_are_never_the_same() {
+    assert!(!Value::from(1_i64).same_value(&Value::from(1.0)));
+    assert!(Value::from(f64::NAN).same_value(&Value::from(f64::NAN)));
+    assert!(Value::from("a").same_value(&Value::from("a")));
 }

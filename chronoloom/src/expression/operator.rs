@@ -22,8 +22,8 @@ use crate::primitives::{Timestamp, Value};
 /// | `Less { constant }` | one | points of the dtype of `constant` → the same | value | past only |
 /// | `Greater { constant }` | one | points of the dtype of `constant` → the same | value | past only |
 /// | `Not` | one | intervals → intervals | set | past only |
-/// | `And` | two or more | intervals, … → intervals | set | past only |
-/// | `Or` | two or more | intervals, … → intervals | set | past only |
+/// | `And` | two or more | intervals, … → intervals; points of a dtype, … → the same | set | past only |
+/// | `Or` | two or more | intervals, … → intervals; points of a dtype, … → the same | set | past only |
 /// | `Shift { alpha }` | one | points of a dtype → the same, intervals → intervals | time | `-alpha` ahead when `alpha < 0` |
 /// | `Transform { alpha, beta }` | one | intervals → intervals | time | `-min(alpha, beta)` ahead when positive |
 ///
@@ -45,10 +45,28 @@ use crate::primitives::{Timestamp, Value};
 /// as a [`Value`] is, `{"greater": {"constant": {"float": 30.0}}}`; a float
 /// constant that is not finite writes as `null` and does not load back.
 ///
-/// `Not` is the complement, `And` the intersection and `Or` the union of
-/// their arguments; the intervals of a result are coalesced, in the
-/// temporal-database sense (Böhlen, Snodgrass and Soo, 1996): overlapping and
-/// touching intervals merge into maximal ones. `Shift { alpha }` moves
+/// `Not`, `And` and `Or` are the **set operators**. They read a sequence as
+/// an attribute present or absent at each instant: `A ∧ B` is present where
+/// both are, `A ∨ B` where either is, `¬A` where `A` is not, and the value
+/// there is the set of the values present. Over intervals that set is always
+/// `{true}`: `Not` is the complement, `And` the intersection and `Or` the
+/// union of their arguments, and the intervals of a result are coalesced, in
+/// the temporal-database sense (Böhlen, Snodgrass and Soo, 1996): overlapping
+/// and touching intervals merge into maximal ones.
+///
+/// Over points, all of one dtype (points of two dtypes, or points beside
+/// intervals, are [`ShapeError::WrongShape`]), `And` gives a point at each
+/// instant where every argument has at least one, `Or` where any argument
+/// has one, sorted by time. Two values are the same when equal, a float
+/// compared by its bits, so a NaN sample is the same as itself. A result
+/// point carries one value, so the set of values at an instant must be a
+/// single value: where it holds two or more (two sequences differing at a
+/// shared instant, `shift(X, 1) ∧ X`, a sequence holding `3` and `7` at one
+/// instant), evaluation fails with
+/// [`EvaluationError::NotImplemented`](super::EvaluationError::NotImplemented)
+/// for the operator, rather than drop a value; points holding a set of values
+/// are not implemented. `Not` takes intervals only: the instants where a
+/// point sequence is absent are not a point sequence. `Shift { alpha }` moves
 /// everything by `alpha`: a point at `t` to `t + alpha`, an interval `[s, e)`
 /// to `[s + alpha, e + alpha)`. `Transform { alpha, beta }` moves the two ends
 /// of each maximal interval by different offsets, `[s, e)` to
@@ -100,11 +118,13 @@ pub enum Operator {
         /// The value a point must be above.
         constant: Value,
     },
-    /// The complement of one argument.
+    /// The complement of one argument, of intervals only.
     Not,
-    /// The intersection of two or more arguments.
+    /// The intersection of two or more arguments, all intervals or all
+    /// points of one dtype: present where every argument is.
     And,
-    /// The union of two or more arguments.
+    /// The union of two or more arguments, all intervals or all points of
+    /// one dtype: present where any argument is.
     Or,
     /// One argument moved by `alpha`.
     Shift {
@@ -155,7 +175,15 @@ impl Operator {
                 Shape::Points(dtype) => Ok(Shape::Points(dtype)),
                 Shape::Intervals => Err(wrong_shape()),
             },
-            Self::Not | Self::And | Self::Or | Self::Transform { .. } => {
+            Self::And | Self::Or => {
+                let first = arguments[0];
+                if arguments.iter().all(|shape| *shape == first) {
+                    Ok(first)
+                } else {
+                    Err(wrong_shape())
+                }
+            }
+            Self::Not | Self::Transform { .. } => {
                 if arguments.iter().all(|shape| *shape == Shape::Intervals) {
                     Ok(Shape::Intervals)
                 } else {

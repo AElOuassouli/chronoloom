@@ -48,8 +48,8 @@ to the shape of its result), its category and its causality:
 | `Less { constant }` | `a < c` | points → points | value |
 | `Greater { constant }` | `a > c` | points → points | value |
 | `Not` | `¬a` | intervals → intervals | set |
-| `And` | `a ∧ b ∧ …` | intervals, … → intervals | set |
-| `Or` | `a ∨ b ∨ …` | intervals, … → intervals | set |
+| `And` | `a ∧ b ∧ …` | intervals, … → intervals; points, … → points | set |
+| `Or` | `a ∨ b ∨ …` | intervals, … → intervals; points, … → points | set |
 | `Shift { alpha }` | `shift(a, alpha)` | points → points, intervals → intervals | time |
 | `Transform { alpha, beta }` | `transform(a, alpha, beta)` | intervals → intervals | time |
 
@@ -116,6 +116,49 @@ assert_eq!(hot.as_points(), Some(&[TimePointEvent::new(2, Value::from(12.0))][..
 // An integer constant over points of floats is not implemented.
 let error = temperature.greater(30).evaluate(&bindings).unwrap_err();
 assert!(matches!(&error, EvaluationError::Shape(errors) if matches!(&errors[..], [ShapeError::NotImplemented { .. }])));
+```
+
+The **set operators** read a sequence as an attribute present or absent at
+each instant: `a ∧ b` is present where both are, `a ∨ b` where either is, and
+the value there is the set of the values present. Over intervals that set is
+always `{true}`, so `∧` is the intersection and `∨` the union. Over points,
+all of one dtype, `∧` gives a point at each instant where every argument has
+one and `∨` where any argument has one, with the value present there; two
+values are the same when equal, a float compared by its bits, so a NaN sample
+is the same as itself. A point carries one value, so where two or more values
+are present at an instant of the result (two sequences differing at a shared
+instant, `shift(X, 1) ∧ X`), evaluation fails with
+`EvaluationError::NotImplemented` rather than drop one: points holding a set
+of values are not implemented. `¬` takes intervals only, since the instants
+where a point sequence is absent are not a point sequence.
+
+The comparisons beyond `=`, `<` and `>` are built from them and the set
+operators, so an expression shows what they stand for: `less_or_equal(c)` is
+`X < c ∨ X = c`, `greater_or_equal(c)` is `X > c ∨ X = c`, `not_equals(c)` is
+`X < c ∨ X > c` (a NaN is not `≠` either), `within(low, high)` is
+`(X > low ∨ X = low) ∧ X < high`, and `is_in(values)` is
+`X = a ∨ X = b ∨ …`, or `None` for no value:
+
+```rust
+use chronoloom::expression::{EvaluationError, EventBindings, Expression};
+use chronoloom::{TimePointEvent, Value};
+
+let temperature = Expression::leaf("temperature");
+let moderate = temperature.clone().within(5.0, 10.0);
+assert_eq!(moderate.to_string(), "(temperature > 5.0 ∨ temperature = 5.0) ∧ temperature < 10.0");
+assert_eq!(temperature.clone().is_in([1.0, 2.0]).unwrap().to_string(), "temperature = 1.0 ∨ temperature = 2.0");
+assert_eq!(temperature.clone().is_in(Vec::<f64>::new()), None);
+
+let bindings = EventBindings::new().points(
+    "temperature",
+    [TimePointEvent::new(0, 4.0), TimePointEvent::new(2, 5.0), TimePointEvent::new(4, 10.0)],
+);
+let kept = moderate.evaluate(&bindings).unwrap();
+assert_eq!(kept.as_points(), Some(&[TimePointEvent::new(2, Value::from(5.0))][..]));
+
+// Two values at one instant: 4.0 now, and 5.0 moved back from instant 2.
+let error = temperature.clone().shift(-2).or(temperature).evaluate(&bindings).unwrap_err();
+assert!(matches!(error, EvaluationError::NotImplemented { .. }));
 ```
 
 **Causality** says how far past an instant an operator reads to decide it:

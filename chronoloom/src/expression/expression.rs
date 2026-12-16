@@ -116,6 +116,14 @@ use crate::primitives::{Timestamp, Value};
 /// `!a` is the complement. [`Expression::apply`] builds any node as it is
 /// given, checked only by [`Expression::shape`].
 ///
+/// The comparisons beyond `=`, `<` and `>` are built from them and the set
+/// operators, not operators of their own, so an expression shows what they
+/// stand for: [`less_or_equal`](Expression::less_or_equal) (`X < c ∨ X = c`),
+/// [`greater_or_equal`](Expression::greater_or_equal) (`X > c ∨ X = c`),
+/// [`not_equals`](Expression::not_equals) (`X < c ∨ X > c`),
+/// [`within`](Expression::within) (`(X > low ∨ X = low) ∧ X < high`) and
+/// [`is_in`](Expression::is_in) (`X = a ∨ X = b ∨ …`).
+///
 /// # Saving
 ///
 /// Behind the `serde` feature, an expression is saved as its tree, each leaf
@@ -218,6 +226,69 @@ impl Expression {
             },
             vec![self],
         )
+    }
+
+    /// The points of `self` whose value is below or equal to `constant`:
+    /// `self < c ∨ self = c`, written `X < c ∨ X = c`.
+    ///
+    /// Built from the value operators and `∨`, with `self` written twice;
+    /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is kept by
+    /// neither side.
+    pub fn less_or_equal(self, constant: impl Into<Value>) -> Self {
+        let constant = constant.into();
+        self.clone()
+            .less(constant.clone())
+            .or(self.equals(constant))
+    }
+
+    /// The points of `self` whose value is above or equal to `constant`:
+    /// `self > c ∨ self = c`, written `X > c ∨ X = c`.
+    ///
+    /// Built from the value operators and `∨`, with `self` written twice;
+    /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is kept by
+    /// neither side.
+    pub fn greater_or_equal(self, constant: impl Into<Value>) -> Self {
+        let constant = constant.into();
+        self.clone()
+            .greater(constant.clone())
+            .or(self.equals(constant))
+    }
+
+    /// The points of `self` whose value is not equal to `constant`:
+    /// `self < c ∨ self > c`, written `X < c ∨ X > c`.
+    ///
+    /// Built from the value operators and `∨`, with `self` written twice;
+    /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is below and
+    /// above nothing, so it is not kept: a NaN is not `≠` a constant either.
+    pub fn not_equals(self, constant: impl Into<Value>) -> Self {
+        let constant = constant.into();
+        self.clone()
+            .less(constant.clone())
+            .or(self.greater(constant))
+    }
+
+    /// The points of `self` whose value is in `[low, high)`:
+    /// `(self > low ∨ self = low) ∧ self < high`, written
+    /// `(X > low ∨ X = low) ∧ X < high`.
+    ///
+    /// Built from the value operators, `∨` and `∧`, with `self` written three
+    /// times; a [`Graph`](super::Graph) reads a leaf once. A NaN point is not
+    /// kept, nor any point when `high ≤ low`.
+    pub fn within(self, low: impl Into<Value>, high: impl Into<Value>) -> Self {
+        self.clone().greater_or_equal(low).and(self.less(high))
+    }
+
+    /// The points of `self` whose value equals one of `values`:
+    /// `self = a ∨ self = b ∨ …`, written `X = a ∨ X = b ∨ …`; one value
+    /// gives `X = a`. `None` when `values` is empty: a union of nothing is
+    /// not an expression.
+    ///
+    /// Built from `=` and `∨`, with `self` written once per value; a
+    /// [`Graph`](super::Graph) reads a leaf once. A NaN value keeps no point.
+    pub fn is_in<V: Into<Value>>(self, values: impl IntoIterator<Item = V>) -> Option<Self> {
+        let mut values = values.into_iter();
+        let first = self.clone().equals(values.next()?);
+        Some(values.fold(first, |union, value| union.or(self.clone().equals(value))))
     }
 
     /// The names the expression reads, in the order they first appear, each

@@ -82,11 +82,13 @@ impl EventList {
 /// again replaces what it was bound to.
 ///
 /// Every operator is implemented: `=`, `<` and `>` over points of the dtype
-/// of their constant, `¬`, `∧`, `∨` and `transform` over intervals, `shift`
-/// over intervals and points. Each value is an
-/// [`EventList`], normalized; operators are two-valued (an instant is in the
-/// result or it is not), and `¬` complements over the whole range,
-/// `[i64::MIN, i64::MAX)`.
+/// of their constant, `¬` and `transform` over intervals, `∧` and `∨` over
+/// intervals and over points of one dtype, `shift` over intervals and points.
+/// Each value is an [`EventList`], normalized; operators are two-valued (an
+/// instant is in the result or it is not), and `¬` complements over the
+/// whole range, `[i64::MIN, i64::MAX)`. `∧` or `∨` over points that finds two
+/// or more values at an instant of its result is
+/// [`EvaluationError::NotImplemented`], as [`Operator`] says.
 ///
 /// [`Expression::evaluate`] evaluates one expression; [`Graph`]
 /// evaluates several at once, reading each leaf once.
@@ -276,6 +278,28 @@ impl Layer for EventBindings {
             (Operator::Transform { alpha, beta }, _, Some([only])) => Ok(EventList::Intervals(
                 interval::transform(only, *alpha, *beta),
             )),
+            (Operator::And | Operator::Or, [EventList::Points { dtype, .. }, ..], None) => {
+                let points: Option<Vec<&[TimePointEvent<Value>]>> = arguments
+                    .iter()
+                    .map(|argument| match argument {
+                        EventList::Points {
+                            dtype: other,
+                            points,
+                        } if other == dtype => Some(points.as_slice()),
+                        _ => None,
+                    })
+                    .collect();
+                let points = points.ok_or_else(not_implemented)?;
+                let combined = if *operator == Operator::And {
+                    time_point::and(&points)
+                } else {
+                    time_point::or(&points)
+                };
+                Ok(EventList::Points {
+                    dtype: *dtype,
+                    points: combined.map_err(|_| not_implemented())?,
+                })
+            }
             _ => Err(not_implemented()),
         }
     }

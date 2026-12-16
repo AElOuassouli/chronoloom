@@ -18,15 +18,15 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 /// [`sequences::time_point::operators`].
 ///
 /// The sequences are borrowed, never changed or copied to be read. A leaf's
-/// shape is [`Shape::Intervals`] for a timeline and [`Shape::Points`] of its
+/// shape is [`Shape::Intervals`] for an interval sequence and [`Shape::Points`] of its
 /// dtype for a point sequence. Each value is a [`Sequence`]: the operators are
 /// two-valued and ignore the observation time, and their result is a new
 /// sequence observed over [`ObservationTime::everything`], nothing in it
 /// unknown, with no unit, as the `operators` modules say.
 ///
 /// Every operator is implemented: `¬`, `∧`, `∨` and `transform` over
-/// timelines, `shift` over timelines and point sequences. A timeline with an
-/// open interval is not supported by the operators yet: an operator given
+/// interval sequences, `shift` over interval sequences and point sequences.
+/// An interval sequence with an open interval is not supported by the operators yet: an operator given
 /// one gives [`EvaluationError::Operator`] holding
 /// [`OperatorError::OpenInterval`] with its label. A leaf only read is
 /// returned as it is, open or not.
@@ -53,9 +53,9 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 ///     [(String::from("outside"), Expression::leaf("a").and(!Expression::leaf("b")))],
 ///     &bindings,
 /// )
-/// .expect("a and b are timelines");
+/// .expect("a and b are interval sequences");
 /// let outputs = graph.evaluate(&bindings).expect("a and b are closed");
-/// let outside = outputs[0].1.as_time_interval().expect("the result is a timeline");
+/// let outside = outputs[0].1.as_time_interval().expect("the result is an interval sequence");
 /// assert_eq!(outside.label(), "outside");
 /// assert_eq!(outside.len(), 2);
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())
@@ -98,7 +98,7 @@ impl<'a> SequenceBindings<'a> {
     }
 }
 
-/// The shape of `sequence`: intervals for a timeline, points of its dtype
+/// The shape of `sequence`: intervals for an interval sequence, points of its dtype
 /// otherwise.
 fn shape_of(sequence: &Sequence) -> Shape {
     sequence.dtype().map_or(Shape::Intervals, Shape::Points)

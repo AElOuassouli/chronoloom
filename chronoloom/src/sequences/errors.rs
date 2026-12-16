@@ -15,7 +15,7 @@ use crate::primitives::{DType, IntervalError};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SequenceError {
-    /// A point was recorded into a timeline, or an interval into a point
+    /// A point was recorded into an interval sequence, or an interval into a point
     /// sequence.
     ShapeMismatch,
 
@@ -28,7 +28,7 @@ pub enum SequenceError {
         found: DType,
     },
 
-    /// A timeline refused an interval, as
+    /// An interval sequence refused an interval, as
     /// [`TimeIntervalSequence::record_interval`] would, naming the instant.
     ///
     /// [`TimeIntervalSequence::record_interval`]: crate::sequences::TimeIntervalSequence::record_interval
@@ -74,7 +74,7 @@ impl From<IntervalError> for SequenceError {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OperatorError {
-    /// An input timeline has an open last span, which the operators do not
+    /// An input interval sequence has an open last span, which the operators do not
     /// support yet.
     OpenInterval {
         /// The label of the open input.

@@ -47,7 +47,7 @@ pub use temporal::Temporal;
 pub use time_point::TimePointEvent;
 pub use value::{Value, ValueTypeError};
 
-/// A point on the timeline, as an integer count of ticks.
+/// A point in time, as an integer count of ticks.
 ///
 /// The unit is deliberately unspecified — seconds, milliseconds, nanoseconds,
 /// or any application-defined epoch. `chronoloom` never interprets a timestamp;

@@ -237,7 +237,7 @@ pub enum EvaluationError {
     },
 
     /// An operator on sequences refused its input: an [`OperatorError`],
-    /// such as [`OperatorError::OpenInterval`] for a timeline with an open
+    /// such as [`OperatorError::OpenInterval`] for an interval sequence with an open
     /// interval, which operators do not support yet.
     Operator(OperatorError),
 }

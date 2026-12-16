@@ -10,7 +10,7 @@
 //! - [`TimeIntervalSequence`] is **one state over time** — the spans during
 //!   which that state was active. Every span means the same thing, so the
 //!   sequence carries no per-span value, and overlapping spans merge into a
-//!   canonical, disjoint timeline.
+//!   canonical, disjoint interval sequence.
 //!
 //! ```
 //! use chronoloom::primitives::{TimeIntervalEvent, TimePointEvent};
@@ -27,7 +27,7 @@
 //! uptime.insert(TimeIntervalEvent::span(0, 10)?)?;
 //! uptime.insert(TimeIntervalEvent::span(5, 20)?)?;
 //!
-//! // The two spans overlapped, so the timeline holds one.
+//! // The two spans overlapped, so the interval sequence holds one.
 //! assert_eq!(uptime.len(), 1);
 //! # Ok::<(), chronoloom::primitives::IntervalError>(())
 //! ```
@@ -63,7 +63,7 @@
 //!
 //! # Either shape, typed at run time
 //!
-//! A [`Sequence`] is a timeline, or a point sequence of one of the
+//! A [`Sequence`] is an interval sequence, or a point sequence of one of the
 //! [`PointValue`] types, `bool`, `i64`, `f64` and `String`, each its own
 //! variant, so point sequences of different value types sit side by side.
 //! [`DType`], from [`primitives`], is the data form of those types, for

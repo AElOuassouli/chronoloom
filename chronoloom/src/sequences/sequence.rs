@@ -1,11 +1,11 @@
-//! One stream of a system: a point sequence of any dtype, or a timeline.
+//! One stream of a system: a point sequence of any dtype, or an interval sequence.
 
 use crate::sequences::observation_time::ObservationTime;
 use crate::sequences::{Holds, TimeIntervalSequence, TimePointSequence, Unit};
 
 use crate::primitives::PointValue;
 
-/// Declare [`Sequence`], one variant per listed dtype and one for a timeline,
+/// Declare [`Sequence`], one variant per listed dtype and one for an interval sequence,
 /// with its `dtype`.
 macro_rules! sequence_with {
     ([$(#[$meta:meta])*] $($variant:ident($value:ty),)*) => {
@@ -22,7 +22,7 @@ macro_rules! sequence_with {
 
         impl Sequence {
             /// The [`DType`](crate::primitives::DType) of the values a point
-            /// sequence's events carry, `None` for a timeline, whose spans
+            /// sequence's events carry, `None` for an interval sequence, whose spans
             /// carry no value.
             ///
             /// ```
@@ -52,7 +52,7 @@ macro_rules! sequence_with {
 
 crate::sequences::dtypes!(
     sequence_with,
-    /// A point sequence of any dtype, or a timeline, as a [`StreamSystem`]
+    /// A point sequence of any dtype, or an interval sequence, as a [`StreamSystem`]
     /// holds it.
     ///
     /// Each point variant is named after the [`DType`] of the values its
@@ -121,7 +121,7 @@ macro_rules! match_sequence_with {
 }
 
 /// Run `$on_points` on the point sequence inside `$value`, a [`Sequence`],
-/// whatever its dtype, or `$on_timeline` on its timeline:
+/// whatever its dtype, or `$on_timeline` on its interval sequence:
 /// `match_sequence!(self, points => points.len(), timeline => timeline.len())`.
 /// `$on_points` is compiled once per dtype, so it may call generic code over
 /// [`PointValue`].
@@ -243,7 +243,7 @@ impl Sequence {
         );
     }
 
-    /// How many events a point sequence holds, or how many spans a timeline
+    /// How many events a point sequence holds, or how many spans an interval sequence
     /// holds after merging.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -278,7 +278,7 @@ impl Sequence {
     }
 
     /// Recover the point sequence, or get `self` back unchanged when this is a
-    /// timeline or its events do not carry values of type `T`.
+    /// interval sequence or its events do not carry values of type `T`.
     ///
     /// ```
     /// use chronoloom::primitives::TimePointEvent;
@@ -307,7 +307,7 @@ impl Sequence {
         T::from_sequence(self)
     }
 
-    /// The timeline, if this is one.
+    /// The interval sequence, if this is one.
     #[must_use]
     pub const fn as_time_interval(&self) -> Option<&TimeIntervalSequence> {
         match self {

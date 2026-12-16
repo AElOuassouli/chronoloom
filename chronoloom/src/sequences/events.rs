@@ -9,7 +9,7 @@ impl Sequence {
     ///
     /// A point sequence gives an [`Event::Point`] per event, its value as a
     /// [`Value`], in timestamp order, events at one instant in their stored
-    /// order. A timeline gives an [`Event::Interval`] per span, the closed
+    /// order. An interval sequence gives an [`Event::Interval`] per span, the closed
     /// ones with their ends and the open span with the end `None` from the
     /// instant it was (re-)opened. The closed spans are cut at that instant,
     /// and what was recorded across it is a closed interval starting there,

@@ -10,7 +10,7 @@ What is open:
   the written notation back into an expression.
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole
-  range), and they refuse a timeline with an open span. A subexpression
+  range), and they refuse an interval sequence with an open span. A subexpression
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.
@@ -25,11 +25,11 @@ What is open:
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further
-  queries such as the gaps or the coverage of a timeline, and the set algebra
+  queries such as the gaps or the coverage of an interval sequence, and the set algebra
   is defined for `TimeIntervalSequence` only, not for `TimePointSequence`.
 - The complement of an open span, inactive until an end that is not known yet,
   is closed, known up to the end of the observation time: nested negations of an open
-  timeline lose that it is ongoing.
+  interval sequence lose that it is ongoing.
 - An observation time is one span: a sensor silent between two observed stretches
   cannot be stated, and the instants between them read as known inactive.
 - The logic is weak Kleene (Bochvar's), not strong Kleene: an operation is
@@ -40,8 +40,8 @@ What is open:
   right and only some are left unknown. One span cannot hold what strong
   Kleene knows: it knows `a ∨ b` wherever either operand is known active,
   which can be several stretches with gaps between them.
-- Openness of a derived timeline is decided operation by operation, so two
-  timelines derived differently, with the same spans and observation time, may
+- Openness of a derived interval sequence is decided operation by operation, so two
+  interval sequences derived differently, with the same spans and observation time, may
   differ in it.
 
 ## Modes

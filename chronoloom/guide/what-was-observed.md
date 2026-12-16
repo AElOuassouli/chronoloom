@@ -1,6 +1,6 @@
 # What was observed
 
-A timeline with no span after `t` reads as "inactive after `t`", whether the
+An interval sequence with no span after `t` reads as "inactive after `t`", whether the
 data stopped, the sensor was offline, or it has not arrived yet. Every sequence
 therefore carries its **observation time**, the instants it was observed over:
 `T_obs = [t_start, t_end)`, an `ObservationTime` whose `duration` is

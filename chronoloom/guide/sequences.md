@@ -40,16 +40,16 @@ Every sequence carries a `label`, the first argument of its constructors: a
 plain string that says what it records and is its identity. `set_label`
 replaces it. A sequence may also name a `Unit`, `Seconds` or `Milliseconds`:
 the unit its values are in for a point sequence, a statement the caller
-attaches for a timeline, which holds no values. It has none at first, and
+attaches for an interval sequence, which holds no values. It has none at first, and
 `unit` and `set_unit` read and replace it. A unit is a statement about the
 data, never the unit of the instants: nothing converts between units.
 
-## Timelines
+## Interval sequences
 
 `TimeIntervalSequence` is the other shape: **one state over time**, as the spans
 during which it was active. Every span means the same thing, so there is no
 per-span value. Overlapping and touching spans merge as they arrive, keeping the
-timeline a canonical, disjoint description of which instants are covered.
+interval sequence a canonical, disjoint description of which instants are covered.
 
 ```rust
 use chronoloom::{TimeIntervalEvent, TimeIntervalSequence};
@@ -68,8 +68,8 @@ assert_eq!(uptime.len(), 1);
 assert!(uptime.contains(12));
 ```
 
-Because the timeline is normalized, `len` counts the spans left after merging —
-not the number inserted — and two timelines are equal only when, among other
+Because the interval sequence is normalized, `len` counts the spans left after merging —
+not the number inserted — and two interval sequences are equal only when, among other
 things, they have the same label and unit and cover the same instants, however
 they were built.
-`covers_same` asks about the coverage alone, for timelines labelled differently.
+`covers_same` asks about the coverage alone, for interval sequences labelled differently.

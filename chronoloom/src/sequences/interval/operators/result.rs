@@ -1,9 +1,9 @@
-//! The timeline every operator on timelines returns.
+//! The interval sequence every operator on interval sequences returns.
 
 use crate::primitives::TimeIntervalEvent;
 use crate::sequences::{ObservationTime, TimeIntervalSequence};
 
-/// The timeline of `label` active over `spans`, closed, with no unit, and
+/// The interval sequence of `label` active over `spans`, closed, with no unit, and
 /// observed over [`ObservationTime::everything`]: the operator decided every
 /// instant, so nothing in it is unknown.
 pub(super) fn observed_everywhere(

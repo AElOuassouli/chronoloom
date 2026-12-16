@@ -1,4 +1,4 @@
-//! Cutting a timeline to a range of time.
+//! Cutting an interval sequence to a range of time.
 
 use std::ops::RangeBounds;
 
@@ -9,7 +9,7 @@ use super::TimeIntervalSequence;
 use crate::primitives::interval::spans::intersection_spans;
 
 impl TimeIntervalSequence {
-    /// The part of the timeline inside `range`: its spans clipped to the range,
+    /// The part of the interval sequence inside `range`: its spans clipped to the range,
     /// its observation time narrowed to the range, and the same label.
     ///
     /// Spans are half-open, so the range is read as the instants it contains:

@@ -4,12 +4,12 @@ use crate::primitives::DType;
 use crate::sequences::{ObservationTime, Sequence, TimeIntervalSequence, TimePointSequence, Unit};
 
 /// A sequence without its data: its label, the [`DType`] of its points
-/// (`None` for a timeline), its [`Unit`] and its observation time.
+/// (`None` for an interval sequence), its [`Unit`] and its observation time.
 ///
 /// It is the configuration of a sequence, kept apart from the events and
 /// spans it holds: [`Sequence::description`] reads it off a sequence, and
 /// [`Sequence::from_description`] builds an empty sequence from it, of that
-/// dtype or a timeline, with the label and the unit, observed over the
+/// dtype or an interval sequence, with the label and the unit, observed over the
 /// observation time. Behind the `serde` feature it is saved and loaded as
 /// the `configuration` module describes; the data does not go with it.
 ///
@@ -42,7 +42,7 @@ pub struct SequenceDescription {
 
 impl SequenceDescription {
     /// The description of a sequence labelled `label`, of points of `dtype`
-    /// or a timeline when it is `None`, in `unit`, observed over
+    /// or an interval sequence when it is `None`, in `unit`, observed over
     /// `observation_time` (`None`: over no instant).
     #[must_use]
     pub fn new(
@@ -65,7 +65,7 @@ impl SequenceDescription {
         &self.label
     }
 
-    /// The dtype of the values of the points, `None` for a timeline.
+    /// The dtype of the values of the points, `None` for an interval sequence.
     #[must_use]
     pub const fn dtype(&self) -> Option<DType> {
         self.dtype
@@ -84,7 +84,7 @@ impl SequenceDescription {
     }
 }
 
-/// An empty sequence of the dtype `$dtype` (a timeline for `None`) labelled
+/// An empty sequence of the dtype `$dtype` (an interval sequence for `None`) labelled
 /// `$label`, over the listed dtypes.
 macro_rules! empty_sequence_with {
     ([$dtype:expr, $label:expr] $($variant:ident($type:ty),)*) => {
@@ -109,7 +109,7 @@ impl Sequence {
     }
 
     /// An empty sequence as `description` describes it: points of its dtype,
-    /// or a timeline, with its label and unit, observed over its observation
+    /// or an interval sequence, with its label and unit, observed over its observation
     /// time.
     #[must_use]
     pub fn from_description(description: &SequenceDescription) -> Self {

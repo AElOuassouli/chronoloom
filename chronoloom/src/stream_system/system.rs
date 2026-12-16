@@ -17,7 +17,7 @@ use super::{DatasetMode, RecordError};
 /// time, and its streams, each a [`Sequence`] held under its
 /// [`label`](Sequence::label), which is unique within the system. A stream is
 /// the raw data: a point sequence of a basic value type (see
-/// [`PointValue`](crate::PointValue)) or a timeline, with its observation
+/// [`PointValue`](crate::PointValue)) or an interval sequence, with its observation
 /// time.
 ///
 /// # Modes
@@ -401,7 +401,7 @@ impl StreamSystem {
         self.get(label)?.as_time_point()
     }
 
-    /// The timeline labelled `label`.
+    /// The interval sequence labelled `label`.
     #[must_use]
     pub fn intervals(&self, label: &str) -> Option<&TimeIntervalSequence> {
         self.get(label)?.as_time_interval()

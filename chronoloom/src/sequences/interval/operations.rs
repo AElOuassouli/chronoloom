@@ -1,4 +1,4 @@
-//! The four set operations over timelines.
+//! The four set operations over interval sequences.
 //!
 //! All four share the same shape, so none of the methods below restates it:
 //! both operands are borrowed and left untouched, the result is a new sequence,
@@ -20,7 +20,7 @@ use super::TimeIntervalSequence;
 use crate::primitives::interval::spans::{difference_spans, intersection_spans, union_spans};
 
 impl TimeIntervalSequence {
-    /// The instants covered by **either** timeline.
+    /// The instants covered by **either** interval sequence.
     ///
     /// Spans that touch across the two merge, as they would within one:
     /// `[0, 5)` here and `[5, 9)` there become `[0, 9)`.
@@ -65,9 +65,9 @@ impl TimeIntervalSequence {
         })
     }
 
-    /// The instants covered by **both** timelines.
+    /// The instants covered by **both** interval sequences.
     ///
-    /// Because spans are half-open, timelines that merely touch share no
+    /// Because spans are half-open, interval sequences that merely touch share no
     /// instant and so intersect to nothing.
     ///
     /// ```
@@ -111,7 +111,7 @@ impl TimeIntervalSequence {
         })
     }
 
-    /// The instants covered by this timeline but **not** by `other`.
+    /// The instants covered by this interval sequence but **not** by `other`.
     ///
     /// A span of `other` landing inside one of ours splits it in two.
     ///
@@ -155,10 +155,10 @@ impl TimeIntervalSequence {
         })
     }
 
-    /// The instants covered by exactly **one** of the two timelines.
+    /// The instants covered by exactly **one** of the two interval sequences.
     ///
     /// The set-algebra exclusive-or: an instant belongs to the result when it
-    /// is in this timeline or the other, but not both.
+    /// is in this interval sequence or the other, but not both.
     ///
     /// Composed as `(self - other) ∪ (other - self)`, so still linear. That is
     /// how the spans are found, but not how the result describes itself: it is

@@ -46,7 +46,7 @@ room.record_batch(BTreeMap::from([
 ])).unwrap();
 assert_eq!(room.points::<String>("motion").unwrap().len(), 2);
 
-// The door is a timeline, so points for it refuse the whole batch.
+// The door is an interval sequence, so points for it refuse the whole batch.
 let wrong = BTreeMap::from([
     ("motion".to_owned(), vec![point(30, Value::from("start"))]),
     ("front door".to_owned(), vec![point(30, Value::from("open"))]),

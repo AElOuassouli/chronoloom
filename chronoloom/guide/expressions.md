@@ -1,6 +1,6 @@
 # Expressions
 
-An `Expression` describes a timeline as data: a tree of operators over named
+An `Expression` describes an interval sequence as data: a tree of operators over named
 leaves, such as `transform(a ∧ ¬b, 2, 5)`. Its leaves are names, bound to
 data only when it is evaluated, so an expression is a value of its own: a
 pattern over time that can be kept (saved, with its operators, behind the
@@ -170,7 +170,7 @@ engine, and `evaluate` lists every one of them, inside
 order of first appearance, so `(x ∧ y) ∨ x` lists `x`, then `y`. Over
 sequences, two sequences with the same label are refused
 (`EvaluationError::DuplicateLabel`, from `SequenceBindings::new`), and so is
-an operator given a timeline with an open span (`EvaluationError::Operator`,
+an operator given an interval sequence with an open span (`EvaluationError::Operator`,
 holding `OperatorError::OpenInterval` with its label).
 
 ## Rules of this first version

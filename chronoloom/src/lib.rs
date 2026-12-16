@@ -3,7 +3,7 @@
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and expressions that
-//! derive timelines from events. This page names
+//! derive interval sequences from events. This page names
 //! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
 //! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
@@ -60,7 +60,7 @@
 //!
 //! [`TimeIntervalSequence`] is the other shape: one state over time, as the
 //! spans during which it was active. Overlapping and touching spans merge as
-//! they arrive, so the timeline stays a canonical, disjoint description of which
+//! they arrive, so the interval sequence stays a canonical, disjoint description of which
 //! instants are covered, however it was built.
 //!
 //! ```
@@ -97,10 +97,11 @@
 //! # Stream systems
 //!
 //! A [`StreamSystem`] is a [`DatasetMode`], an observation time and the
-//! streams of a subject, each a [`Sequence`] held under its label. A stream is a timeline or points of one
-//! [`PointValue`] type (`bool`, `i64`, `f64` or `String`), whose [`DType`]
-//! names it as data. Live mode is a placeholder for now, behaving exactly as
-//! batch mode. [`StreamSystem::record_batch`] records into the streams by
+//! streams of a subject, each a [`Sequence`] held under its label. A stream is an
+//! interval sequence or points of one [`PointValue`] type (`bool`, `i64`,
+//! `f64` or `String`), whose [`DType`] names it as data. Live mode is a
+//! placeholder for now, behaving exactly as batch mode.
+//! [`StreamSystem::record_batch`] records into the streams by
 //! label, all or nothing across them, refusing with a [`RecordError`]. A
 //! recorded stream is never rewritten: cleaning one is evaluating an expression
 //! and inserting its result as a new stream. The system's observation time,
@@ -111,7 +112,7 @@
 //!
 //! # Expressions
 //!
-//! The [`expression`] module describes timelines as data: an
+//! The [`expression`] module describes interval sequences as data: an
 //! [`Expression`](expression::Expression) is a tree of operators (`¬`, `∧`,
 //! `∨`, `shift`, `transform`) over named leaves, a pattern that can be kept,
 //! written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`) and checked
@@ -205,7 +206,7 @@ struct GuideSequences;
 #[doc = include_str!("../guide/set-algebra.md")]
 struct GuideSetAlgebra;
 
-/// Runs the examples of the guide's chapter on moving a timeline in time.
+/// Runs the examples of the guide's chapter on moving an interval sequence in time.
 #[cfg(doctest)]
 #[doc = include_str!("../guide/moving-in-time.md")]
 struct GuideMovingInTime;

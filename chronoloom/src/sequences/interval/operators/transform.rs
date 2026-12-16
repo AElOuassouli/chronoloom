@@ -1,4 +1,4 @@
-//! `transform` on a timeline.
+//! `transform` on an interval sequence.
 
 use crate::primitives::interval::operators;
 use crate::primitives::Timestamp;
@@ -8,7 +8,7 @@ use super::closed::closed_spans;
 use super::result::observed_everywhere;
 
 /// Every span `[s, e)` of `sequence` turned into `[s + alpha, e + beta)`, as a
-/// timeline of `label`.
+/// interval sequence of `label`.
 ///
 /// # Errors
 ///

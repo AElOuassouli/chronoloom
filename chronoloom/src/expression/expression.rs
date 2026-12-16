@@ -71,7 +71,7 @@ use crate::primitives::Timestamp;
 /// let b = Sequence::from(TimeIntervalSequence::from_spans("b", vec![TimeIntervalEvent::span(4, 6)?]));
 /// let sequences = SequenceBindings::new([&a, &b]).expect("the labels differ");
 /// let sequence = pattern.evaluate(&sequences).expect("a and b are sequences");
-/// let timeline = sequence.as_time_interval().expect("the result is a timeline");
+/// let timeline = sequence.as_time_interval().expect("the result is an interval sequence");
 /// assert_eq!(timeline.as_slice(), expected);
 /// assert_eq!(timeline.label(), "shift(a ∧ ¬b, 1)");
 /// # Ok::<(), chronoloom::primitives::IntervalError>(())

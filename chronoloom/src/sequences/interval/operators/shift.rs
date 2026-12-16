@@ -1,4 +1,4 @@
-//! `shift` on a timeline.
+//! `shift` on an interval sequence.
 
 use crate::primitives::interval::operators;
 use crate::primitives::Timestamp;
@@ -7,7 +7,7 @@ use crate::sequences::{OperatorError, TimeIntervalSequence};
 use super::closed::closed_spans;
 use super::result::observed_everywhere;
 
-/// Every span of `sequence` moved by `alpha`, as a timeline of `label`.
+/// Every span of `sequence` moved by `alpha`, as an interval sequence of `label`.
 ///
 /// # Errors
 ///

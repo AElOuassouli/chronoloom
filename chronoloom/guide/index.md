@@ -28,7 +28,7 @@ intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.
 
 The guide follows the layers: [primitives](primitives.md);
 [sequences](sequences.md), [set algebra](set-algebra.md),
-[moving a timeline in time](moving-in-time.md),
+[moving an interval sequence in time](moving-in-time.md),
 [what was observed](what-was-observed.md) (and the datasets a stream system
 describes), [open spans](open-spans.md) and
 [recording events](recording-events.md); [stream systems](stream-systems.md);
@@ -45,5 +45,5 @@ system); the other chapters are read here. The site's home page draws the
 `home` example as a figure, and the API reference of the latest release is
 linked on docs.rs. The [`overview` example](https://aelouassouli.github.io/chronoloom/examples/overview/),
 shown on the site as released, runs with `cargo run --example overview`: a system of two point sequences and
-two timelines recorded in one batch, then the instants the room ran with its
+two interval sequences recorded in one batch, then the instants the room ran with its
 door shut, read as active, inactive and unknown.

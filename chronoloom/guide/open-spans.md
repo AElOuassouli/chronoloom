@@ -1,6 +1,6 @@
 # Open spans
 
-A timeline can also be fed as things happen: `start_at(t)` opens a new last
+An interval sequence can also be fed as things happen: `start_at(t)` opens a new last
 span at `t`, and `end_at(t)` closes it. Starts and ends arrive in time order: a
 start is refused while a span is open (`IntervalError::AfterOpenSpan`) or
 before the end of the last span (`IntervalError::StartBeforeLastEnd`), and an
@@ -11,25 +11,25 @@ must still come after the re-opening start, so the span recorded before it is
 never cut.
 
 The open span is *ongoing*: it has started and its end is not known yet.
-Openness belongs to the timeline (`is_open`, `open_start`), not to a span: a
+Openness belongs to the interval sequence (`is_open`, `open_start`), not to a span: a
 `TimeIntervalEvent` always has both bounds, and one ending at `i64::MAX` is an
-ordinary span covered until the end of time. Two timelines are equal only when
+ordinary span covered until the end of time. Two interval sequences are equal only when
 both are closed or both are open since the same instant.
 
 ## What an open span covers
 
-The open span is known only where the timeline was observed. It covers the
+The open span is known only where the interval sequence was observed. It covers the
 observation time `T_obs = [t_start, t_end)` from its start on, so its stored
 part stops at `t_end` and `active_duration` counts it up to there. A start adds
 its own instant to the observation time, and nothing after it: on a new
-timeline, the open span is known at its start only, and unknown after. Moving
+interval sequence, the open span is known at its start only, and unknown after. Moving
 `t_end` later, with `with_observation_time`, extends the open span to the new
 end. An open span known over no instant would say nothing, so an open
-timeline always has an observation time holding the instant the span was
+interval sequence always has an observation time holding the instant the span was
 opened on. Narrowing the observation time (`observe`, `slice`,
 `with_observation_time`) keeps the span open while it holds an instant from
 that one, opened at `t_start` when that is later; narrowed to end at or before
-it, the timeline is closed, its observed spans kept.
+it, the interval sequence is closed, its observed spans kept.
 
 ```rust
 use chronoloom::{ObservationTime, TimeIntervalSequence};
@@ -51,7 +51,7 @@ opened: `IntervalError::StartBeforeLastEnd` for a span starting at or before
 that instant, `IntervalError::AfterOpenSpan` after it. `extend`, which cannot
 fail, skips the spans `insert` refuses. Closing the span with `end_at`, even
 past the observation time, grows the observation time to the end and gives
-the timeline inserting the whole span gives, observation time included.
+the interval sequence inserting the whole span gives, observation time included.
 
 ```rust
 use chronoloom::{ObservationTime, TimeIntervalEvent, TimeIntervalSequence};
@@ -73,7 +73,7 @@ assert!(!uptime.is_observed(150));
 // Nothing can start once the last span is open.
 assert!(uptime.insert(span(30, 40)).is_err());
 
-// The same timeline as the whole spans, once the open one ends.
+// The same interval sequence as the whole spans, once the open one ends.
 uptime.end_at(130).unwrap();
 let mut whole = TimeIntervalSequence::new("uptime").with_observation_time(observed);
 whole.insert(span(0, 5)).unwrap();
@@ -97,7 +97,7 @@ is closed instead. A derived open span may start later than its operands' and
 cannot be closed before its own start. Openness is decided operation by
 operation, so two expressions with the same spans and observation time may
 differ in it.
-`complement` and `transform` give closed timelines: the complement of an open
+`complement` and `transform` give closed interval sequences: the complement of an open
 span is inactive until an end not known yet and unknown after it, which no open
 span says.
 

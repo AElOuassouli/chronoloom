@@ -1,4 +1,4 @@
-//! A room: two point sequences and two timelines recorded in one batch, then
+//! A room: two point sequences and two interval sequences recorded in one batch, then
 //! the instants the room ran with its door shut.
 //!
 //! The crate README and the guide link this example on the project site, whose overview example

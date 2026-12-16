@@ -9,7 +9,7 @@ use crate::primitives::Timestamp;
 /// |---|---|---|---|
 /// | `Value` | `Equals`, `Less`, `Greater` | the values of points, never their time | points of a dtype → points of the same dtype |
 /// | `Time` | `Shift`, `Transform` | time, never values | points → points, intervals → intervals |
-/// | `Set` | `Not`, `And`, `Or` | a sequence as a set: the instants an interval sequence covers | intervals → intervals |
+/// | `Set` | `Not`, `And`, `Or` | a sequence as an attribute present or absent at each instant: the instants an interval sequence covers, the instants of points and the set of values there | intervals → intervals; `And`, `Or`: points of a dtype → points of the same dtype |
 /// | `Shape` | `StateActiveBetween` | the time of points, never their values | points → intervals |
 ///
 /// `Shape` holds the operators that turn one shape into another:

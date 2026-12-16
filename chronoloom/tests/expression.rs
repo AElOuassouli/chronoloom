@@ -23,8 +23,8 @@ use chronoloom::expression::{
 };
 use chronoloom::sequences::{ObservationTime, OperatorError};
 use chronoloom::{
-    DType, Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
-    Value, ValueTypeError,
+    DType, DeriveError, Sequence, StreamSystem, TimeIntervalEvent, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence, Value, ValueTypeError,
 };
 
 use common::{for_each_seed, property_cases, span, spans};
@@ -2093,6 +2093,7 @@ where
                 found,
             })
         }
+        (Err(events), Err(sequences)) if events == sequences => Err(events),
         (events, sequences) => panic!("the layers disagree: {events:?} and {sequences:?}"),
     }
 }
@@ -2104,12 +2105,18 @@ fn pairs<T>(pairs: impl IntoIterator<Item = (i64, T)>) -> Vec<TimePointEvent<T>>
         .collect()
 }
 
-/// Whether `result` is the error of `operator` holding two or more values.
+/// Whether `result` is the error of `operator` holding two or more values,
+/// first at `timestamp`.
 fn several_values(
     result: &Result<Vec<TimePointEvent<impl core::fmt::Debug>>, EvaluationError>,
     operator: &Operator,
+    timestamp: i64,
 ) -> bool {
-    matches!(result, Err(EvaluationError::NotImplemented { operator: named, .. }) if named == operator)
+    matches!(
+        result,
+        Err(EvaluationError::SeveralValues { operator: named, timestamp: found })
+            if named == operator && *found == timestamp
+    )
 }
 
 #[test]
@@ -2242,27 +2249,99 @@ fn and_and_or_keep_points_at_the_ends_of_the_range() {
 }
 
 #[test]
-fn two_values_at_an_instant_are_not_implemented() {
+fn two_values_at_an_instant_are_refused_at_the_first_such_instant() {
     let bound = [
         ("X", pairs([(1, 3.0), (2, 4.0)])),
         ("Y", pairs([(1, 3.0), (2, 9.0)])),
     ];
-    // Two sequences differing at a shared instant.
+    // Two sequences differing at a shared instant, the second one.
     let found = points_at_both_layers(&leaf("X").and(leaf("Y")), &bound);
-    assert!(several_values(&found, &Operator::And), "{found:?}");
+    assert!(several_values(&found, &Operator::And, 2), "{found:?}");
     assert_eq!(
         found.unwrap_err().to_string(),
-        "the events layer does not implement `∧` over points of float, points of float"
+        "`∧` found two or more values at 2: points holding a set of values are not implemented yet"
     );
     let found = points_at_both_layers(&leaf("X").or(leaf("Y")), &bound);
-    assert!(several_values(&found, &Operator::Or), "{found:?}");
+    assert!(several_values(&found, &Operator::Or, 2), "{found:?}");
+    assert_eq!(
+        found.unwrap_err().to_string(),
+        "`∨` found two or more values at 2: points holding a set of values are not implemented yet"
+    );
     // A sequence and itself moved onto its next point.
     let found = points_at_both_layers(&leaf("X").shift(1).and(leaf("X")), &bound);
-    assert!(several_values(&found, &Operator::And), "{found:?}");
+    assert!(several_values(&found, &Operator::And, 2), "{found:?}");
     // Two values at one instant, both through the range's lower bound.
     let repeated = [("X", pairs([(4, 3.0), (4, 7.0)]))];
     let found = points_at_both_layers(&leaf("X").within(5.0, 10.0), &repeated);
-    assert!(several_values(&found, &Operator::And), "{found:?}");
+    assert!(several_values(&found, &Operator::And, 4), "{found:?}");
+}
+
+#[test]
+fn the_first_conflicting_instant_is_reported_not_the_first_point() {
+    let bound = [
+        ("X", pairs([(1, 1_i64), (3, 2), (5, 3), (7, 4)])),
+        ("Y", pairs([(1, 1_i64), (3, 2), (5, 9), (7, 8)])),
+    ];
+    for operator in [Operator::And, Operator::Or] {
+        let found = points_at_both_layers(
+            &Expression::apply(operator.clone(), vec![leaf("X"), leaf("Y")]),
+            &bound,
+        );
+        assert!(several_values(&found, &operator, 5), "{found:?}");
+    }
+    // Three arguments: an instant only the first has, one where all agree,
+    // then the conflict.
+    let bound = [
+        ("X", pairs([(0, 0_i64), (2, 1), (4, 1)])),
+        ("Y", pairs([(2, 1_i64), (4, 2)])),
+        ("Z", pairs([(4, 1_i64)])),
+    ];
+    let found = points_at_both_layers(
+        &Expression::apply(Operator::Or, vec![leaf("X"), leaf("Y"), leaf("Z")]),
+        &bound,
+    );
+    assert!(several_values(&found, &Operator::Or, 4), "{found:?}");
+}
+
+#[test]
+fn two_values_at_an_instant_are_refused_through_derive() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "X",
+            pairs([(1, 3.0), (6, 4.0)]),
+        ))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "Y",
+            pairs([(1, 3.0), (6, 9.0)]),
+        ))
+        .unwrap();
+    let before = system.clone();
+    let found = system.derive([("both".to_owned(), leaf("X").and(leaf("Y")))]);
+    assert!(
+        matches!(
+            &found,
+            Err(DeriveError::Evaluation(EvaluationError::SeveralValues {
+                operator: Operator::And,
+                timestamp: 6,
+            }))
+        ),
+        "{found:?}"
+    );
+    assert_eq!(system, before);
+}
+
+#[test]
+fn a_builder_refuses_two_values_both_satisfying_it_where_its_primitive_keeps_both() {
+    let bound = [("X", pairs([(0, 1.0), (4, 6.0), (4, 8.0)]))];
+    let found = points_at_both_layers(&leaf("X").within(5.0, 10.0), &bound);
+    assert!(several_values(&found, &Operator::Or, 4), "{found:?}");
+    assert_eq!(
+        points_at_both_layers(&leaf("X").greater(5.0), &bound),
+        Ok(pairs([(4, 6.0), (4, 8.0)]))
+    );
 }
 
 #[test]

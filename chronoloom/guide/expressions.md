@@ -112,8 +112,9 @@ values are the same when equal, a float compared by its bits, so a NaN sample
 is the same as itself. A point carries one value, so where two or more values
 are present at an instant of the result (two sequences differing at a shared
 instant, `shift(X, 1) ∧ X`), evaluation fails with
-`EvaluationError::NotImplemented` rather than drop one: points holding a set
-of values are not implemented. `¬` takes intervals only, since the instants
+`EvaluationError::SeveralValues`, naming the operator and the first such
+instant, rather than drop one: points holding a set of values are not
+implemented. `¬` takes intervals only, since the instants
 where a point sequence is absent are not a point sequence.
 
 The comparisons beyond `=`, `<` and `>` are built from them and the set
@@ -121,7 +122,10 @@ operators, so an expression shows what they stand for: `less_or_equal(c)` is
 `X < c ∨ X = c`, `greater_or_equal(c)` is `X > c ∨ X = c`, `not_equals(c)` is
 `X < c ∨ X > c` (a NaN is not `≠` either), `within(low, high)` is
 `(X > low ∨ X = low) ∧ X < high`, and `is_in(values)` is
-`X = a ∨ X = b ∨ …`, or `None` for no value:
+`X = a ∨ X = b ∨ …`, or `None` for no value. Since they expand to `∧` and `∨`
+over the same leaf, a point sequence holding two different values at one
+instant is refused (`EvaluationError::SeveralValues`), even when both values
+satisfy the comparison, where `=`, `<` and `>` alone keep both points:
 
 ```rust
 use chronoloom::expression::{EvaluationError, EventBindings, Expression};
@@ -141,8 +145,14 @@ let kept = moderate.evaluate(&bindings).unwrap();
 assert_eq!(kept.as_points(), Some(&[TimePointEvent::new(2, Value::from(5.0))][..]));
 
 // Two values at one instant: 4.0 now, and 5.0 moved back from instant 2.
-let error = temperature.clone().shift(-2).or(temperature).evaluate(&bindings).unwrap_err();
-assert!(matches!(error, EvaluationError::NotImplemented { .. }));
+let error = temperature.clone().shift(-2).or(temperature.clone()).evaluate(&bindings).unwrap_err();
+assert!(matches!(error, EvaluationError::SeveralValues { timestamp: 0, .. }));
+
+// 6.0 and 8.0 at instant 1: both are within [5, 10), yet `within` refuses them.
+let both = EventBindings::new().points("temperature", [TimePointEvent::new(1, 6.0), TimePointEvent::new(1, 8.0)]);
+let error = moderate.evaluate(&both).unwrap_err();
+assert!(matches!(error, EvaluationError::SeveralValues { timestamp: 1, .. }));
+assert_eq!(temperature.greater(5.0).evaluate(&both).unwrap().as_points().map(<[_]>::len), Some(2));
 ```
 
 ### Time operators

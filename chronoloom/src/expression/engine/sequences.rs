@@ -9,7 +9,7 @@ use super::super::errors::EvaluationError;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
 use super::super::shape::Shape;
-use crate::primitives::time_point::operators::SameValue;
+use crate::primitives::time_point::operators::{SameValue, SeveralValuesError};
 use crate::primitives::{PointValue, Value};
 use crate::sequences::interval::operators as interval;
 use crate::sequences::time_point::operators as time_point;
@@ -37,7 +37,8 @@ use crate::sequences::{
 /// over point sequences of any two dtypes, giving a closed interval sequence.
 /// `∧` or `∨` over point
 /// sequences that finds two or more values at an instant of its result is
-/// [`EvaluationError::NotImplemented`], as [`Operator`] says.
+/// [`EvaluationError::SeveralValues`] at the first such instant, as
+/// [`Operator`] says.
 /// An interval sequence with an open interval is not supported by the operators yet: an operator given
 /// one gives [`EvaluationError::Operator`] holding
 /// [`OperatorError::OpenInterval`] with its label. A leaf only read is
@@ -168,17 +169,17 @@ impl Layer for SequenceBindings<'_> {
             return match_sequence!(
                 *only,
                 points => filtered(points, comparison, constant, label).ok_or_else(not_implemented),
-                _timeline => Err(not_implemented())
+                _interval_sequence => Err(not_implemented())
             );
         }
-        let timelines: Option<Vec<&TimeIntervalSequence>> = arguments
+        let interval_sequences: Option<Vec<&TimeIntervalSequence>> = arguments
             .iter()
             .map(|argument| argument.as_time_interval())
             .collect();
-        let timeline: Result<TimeIntervalSequence, OperatorError> = match (
+        let interval_sequence: Result<TimeIntervalSequence, OperatorError> = match (
             operator,
             arguments,
-            timelines.as_deref(),
+            interval_sequences.as_deref(),
         ) {
             (Operator::Not, _, Some([only])) => interval::not(only, label),
             (Operator::And, _, Some([first, second, rest @ ..])) => {
@@ -199,7 +200,7 @@ impl Layer for SequenceBindings<'_> {
                 return match_sequence!(
                     *only,
                     points => Ok(Sequence::from(time_point::shift(points, *alpha, label))),
-                    timeline => interval::shift(timeline, *alpha, label)
+                    interval_sequence => interval::shift(interval_sequence, *alpha, label)
                         .map(Sequence::from)
                         .map_err(EvaluationError::Operator)
                 );
@@ -213,21 +214,26 @@ impl Layer for SequenceBindings<'_> {
                     start => match_sequence!(
                         *end,
                         end => Ok(Sequence::from(time_point::state_active_between(start, end, label))),
-                        _timeline => Err(not_implemented())
+                        _interval_sequence => Err(not_implemented())
                     ),
-                    _timeline => Err(not_implemented())
+                    _interval_sequence => Err(not_implemented())
                 );
             }
             (Operator::And | Operator::Or, [first, rest @ ..], None) => {
                 return match_sequence!(
                     *first,
-                    points => combined(operator, points, rest, label).ok_or_else(not_implemented),
-                    _timeline => Err(not_implemented())
+                    points => combined(operator, points, rest, label)
+                        .ok_or_else(not_implemented)?
+                        .map_err(|error| EvaluationError::SeveralValues {
+                            operator: operator.clone(),
+                            timestamp: error.timestamp,
+                        }),
+                    _interval_sequence => Err(not_implemented())
                 );
             }
             _ => return Err(not_implemented()),
         };
-        timeline
+        interval_sequence
             .map(Sequence::from)
             .map_err(EvaluationError::Operator)
     }
@@ -239,15 +245,15 @@ impl Layer for SequenceBindings<'_> {
 }
 
 /// `operator`, `∧` or `∨`, over `first` and `rest`, as a sequence of
-/// `label`; `None` when an argument of `rest` is not a point sequence of the
-/// dtype of `first`, when two or more values are present at an instant of
-/// the result, or for another operator.
+/// `label`, or the [`SeveralValuesError`] at the first instant of the result
+/// where two or more values are present; `None` when an argument of `rest` is
+/// not a point sequence of the dtype of `first`, or for another operator.
 fn combined<T: PointValue + SameValue>(
     operator: &Operator,
     first: &TimePointSequence<T>,
     rest: &[&Sequence],
     label: String,
-) -> Option<Sequence> {
+) -> Option<Result<Sequence, SeveralValuesError>> {
     let rest: Option<Vec<&TimePointSequence<T>>> = rest
         .iter()
         .map(|argument| argument.as_time_point::<T>())
@@ -259,7 +265,7 @@ fn combined<T: PointValue + SameValue>(
         Operator::Or => time_point::or(&sequences, label),
         _ => return None,
     };
-    result.ok().map(Sequence::from)
+    Some(result.map(Sequence::from))
 }
 
 /// The points of `sequence` whose value satisfies `comparison` with

@@ -10,7 +10,7 @@
 //! repeat one shifted argument), so every instant of a set operator over
 //! points has one value;
 //! outside it, the oracle reports [`SeveralValues`] where the engines report
-//! `EvaluationError::NotImplemented`.
+//! `EvaluationError::SeveralValues`, at the same instant.
 //!
 //! The leaves are bound to spans inside the domain, and every offset is at
 //! most [`LARGEST_OFFSET`], so a node at most `depth` levels above its leaves

@@ -341,8 +341,9 @@
   errors of compiling (so a stream the bindings do not know is
   `ShapeError::UnknownStream`, each name listed once, in order of first
   appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph
-  evaluated at another layer than it was compiled for; `NotImplemented`; and
-  over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
+  evaluated at another layer than it was compiled for; `NotImplemented`;
+  `SeveralValues { operator, timestamp }`, a `∧` or `∨` over points finding two
+  or more values at an instant; and over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
   `Operator(OperatorError)` for an interval sequence with an open span, `OperatorError`
   also re-exported from `expression`.
 - The set operators `∧` and `∨` over points: `Operator::And` and
@@ -351,7 +352,8 @@
   at each instant, valued by the set of the values present; over points, `∧`
   gives a point where every argument has one and `∨` where any has one, with
   the one value present there (a float compared by its bits). Two or more
-  values at an instant of the result are `EvaluationError::NotImplemented`;
+  values at an instant of the result are `EvaluationError::SeveralValues`,
+  naming the operator and the first such instant, on both engines;
   `¬` over points stays `WrongShape`. Implemented over events by
   `primitives::time_point::operators::and` and `or` (failing with
   `SeveralValuesError`, comparing values with the sealed trait `SameValue`)
@@ -360,7 +362,9 @@
   `less_or_equal(c)` (`X < c ∨ X = c`), `greater_or_equal(c)`
   (`X > c ∨ X = c`), `not_equals(c)` (`X < c ∨ X > c`, keeping no NaN),
   `within(low, high)` (`(X > low ∨ X = low) ∧ X < high`) and `is_in(values)`
-  (`X = a ∨ X = b ∨ …`, `None` for no value).
+  (`X = a ∨ X = b ∨ …`, `None` for no value). Expanding to `∧` and `∨` over
+  the same leaf, they refuse a point sequence holding two different values at
+  one instant (`SeveralValues`), even when both satisfy the comparison.
 - `Operator::StateActiveBetween`, the first shape operator, written
   `state_active_between(start, end)` and built by
   `Expression::state_active_between(start, end)`: two points of any dtypes,

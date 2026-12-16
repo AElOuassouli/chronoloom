@@ -13,9 +13,9 @@ mod streams;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use chronoloom::expression::{EvaluationError, Expression, Operator};
+use chronoloom::expression::{EvaluationError, EventList, Expression, Operator, SequenceBindings};
 use chronoloom::{
-    Event, IntervalError, ObservationTime, Sequence, StreamSystem, TimeIntervalEvent,
+    DType, Event, IntervalError, ObservationTime, Sequence, StreamSystem, TimeIntervalEvent,
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Value,
 };
 
@@ -1675,13 +1675,31 @@ fn random_trees_over_points_and_intervals_agree_with_the_oracle() {
     }
 }
 
+/// `sequence`, a result of the sequences engine over [`Leaves`], as the
+/// events engine gives it.
+fn as_event_list(sequence: &Sequence) -> EventList {
+    match sequence.as_time_interval() {
+        Some(intervals) => EventList::Intervals(intervals.as_slice().to_vec()),
+        None => EventList::Points {
+            dtype: DType::Integer,
+            points: sequence
+                .as_time_point::<i64>()
+                .expect("the points of the leaves are integers")
+                .iter()
+                .map(|point| point.map(Value::from))
+                .collect(),
+        },
+    }
+}
+
 /// Outside the singleton case (two values at one instant, a `shift` under a
-/// `∧` or `∨` of points), a tree gives what the oracle gives where every
-/// instant of a set operator over points has one value, and
-/// `EvaluationError::NotImplemented` for the operator, never a wrong result,
+/// `∧` or `∨` of points), a tree gives, over events and over sequences, what
+/// the oracle gives where every instant of a set operator over points has one
+/// value, and `EvaluationError::SeveralValues` for the operator at the
+/// instant the oracle finds, the same on both engines, never a wrong result,
 /// where one has several.
 #[test]
-fn random_trees_outside_the_singleton_case_report_not_implemented() {
+fn random_trees_outside_the_singleton_case_report_several_values() {
     let oracle = Oracle::for_depth(MIXED_DEPTH);
     let (mut agreed, mut refused) = (0, 0);
     for_each_seed(property_cases(), |random, seed| {
@@ -1692,6 +1710,9 @@ fn random_trees_outside_the_singleton_case_report_not_implemented() {
         };
         let leaves = Leaves::random(random, &INTERVAL_NAMES, points);
         let bindings = leaves.events();
+        let sequences = leaves.sequences();
+        let over_sequences =
+            SequenceBindings::new(&sequences).expect("the leaves have different names");
         // A set operator over a tree and a shifted tree meets two values
         // often, the random trees now and then.
         let operator = if random.chance(1, 2) {
@@ -1712,15 +1733,25 @@ fn random_trees_outside_the_singleton_case_report_not_implemented() {
             shifted,
         ];
         for tree in trees {
+            let from_sequences = tree.evaluate(&over_sequences);
             match (oracle.evaluate(&tree, &leaves), tree.evaluate(&bindings)) {
                 (Ok(expected), Ok(result)) => {
                     agreed += 1;
                     assert_eq!(result, oracle.expected(&expected), "seed {seed}: {tree}");
+                    let from_sequences = from_sequences.unwrap_or_else(|error| {
+                        panic!("seed {seed}: {tree}: the sequences engine gives {error:?}")
+                    });
+                    assert_eq!(
+                        as_event_list(&from_sequences),
+                        result,
+                        "seed {seed}: {tree}"
+                    );
                 }
                 (
-                    Err(_),
-                    Err(EvaluationError::NotImplemented {
-                        operator, layer, ..
+                    Err(expected),
+                    Err(EvaluationError::SeveralValues {
+                        operator,
+                        timestamp,
                     }),
                 ) => {
                     refused += 1;
@@ -1728,7 +1759,15 @@ fn random_trees_outside_the_singleton_case_report_not_implemented() {
                         matches!(operator, Operator::And | Operator::Or),
                         "seed {seed}: {tree}: {operator:?}"
                     );
-                    assert_eq!(layer, "events", "seed {seed}: {tree}");
+                    assert_eq!(timestamp, expected.timestamp, "seed {seed}: {tree}");
+                    assert_eq!(
+                        from_sequences.map(|_| ()),
+                        Err(EvaluationError::SeveralValues {
+                            operator,
+                            timestamp
+                        }),
+                        "seed {seed}: {tree}"
+                    );
                 }
                 (expected, result) => {
                     panic!(

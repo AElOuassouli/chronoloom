@@ -88,7 +88,8 @@ impl EventList {
 /// instant is in the result or it is not), and `¬` complements over the
 /// whole range, `[i64::MIN, i64::MAX)`. `∧` or `∨` over points that finds two
 /// or more values at an instant of its result is
-/// [`EvaluationError::NotImplemented`], as [`Operator`] says.
+/// [`EvaluationError::SeveralValues`] at the first such instant, as
+/// [`Operator`] says.
 ///
 /// [`Expression::evaluate`] evaluates one expression; [`Graph`]
 /// evaluates several at once, reading each leaf once.
@@ -305,7 +306,10 @@ impl Layer for EventBindings {
                 };
                 Ok(EventList::Points {
                     dtype: *dtype,
-                    points: combined.map_err(|_| not_implemented())?,
+                    points: combined.map_err(|error| EvaluationError::SeveralValues {
+                        operator: operator.clone(),
+                        timestamp: error.timestamp,
+                    })?,
                 })
             }
             _ => Err(not_implemented()),

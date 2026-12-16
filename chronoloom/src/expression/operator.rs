@@ -64,9 +64,9 @@ use crate::primitives::{Timestamp, Value};
 /// single value: where it holds two or more (two sequences differing at a
 /// shared instant, `shift(X, 1) ∧ X`, a sequence holding `3` and `7` at one
 /// instant), evaluation fails with
-/// [`EvaluationError::NotImplemented`](super::EvaluationError::NotImplemented)
-/// for the operator, rather than drop a value; points holding a set of values
-/// are not implemented. `Not` takes intervals only: the instants where a
+/// [`EvaluationError::SeveralValues`](super::EvaluationError::SeveralValues)
+/// for the operator at the first such instant, rather than drop a value;
+/// points holding a set of values are not implemented. `Not` takes intervals only: the instants where a
 /// point sequence is absent are not a point sequence. `Shift { alpha }` moves
 /// everything by `alpha`: a point at `t` to `t + alpha`, an interval `[s, e)`
 /// to `[s + alpha, e + alpha)`. `Transform { alpha, beta }` moves the two ends

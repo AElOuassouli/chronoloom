@@ -14,8 +14,11 @@ What is open:
   instants where points occur as intervals, holds a value until the next
   point, or turns intervals into points.
 - `¬` takes intervals only. `∧` and `∨` over points refuse an instant holding
-  two or more values: points holding a set of values are not implemented. A
-  value operator compares only with a constant of the dtype of its points (an
+  two or more values (`EvaluationError::SeveralValues`): points holding a set
+  of values are not implemented. So the builders refuse a point sequence
+  holding two different values at one instant, even when both satisfy the
+  comparison (`6.0` and `8.0` for `within(5.0, 10.0)`), where `>` alone keeps
+  both. A value operator compares only with a constant of the dtype of its points (an
   integer is not compared with a float).
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole

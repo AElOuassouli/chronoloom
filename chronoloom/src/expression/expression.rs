@@ -243,6 +243,18 @@ impl Expression {
     /// Built from the value operators and `∨`, with `self` written twice;
     /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is kept by
     /// neither side.
+    ///
+    /// A point sequence holding two different values at one instant is
+    /// refused ([`EvaluationError::SeveralValues`]), even when both values
+    /// satisfy the comparison, because the builder expands to `∨` over the
+    /// same leaf: `X` holding `6.0` and `8.0` at one instant gives
+    /// `{6.0, 8.0}` there for `X.less_or_equal(8.0)`, where
+    /// [`less`](Self::less) alone keeps both points. The same holds for
+    /// [`greater_or_equal`](Self::greater_or_equal),
+    /// [`not_equals`](Self::not_equals), [`within`](Self::within) (`∧` and
+    /// `∨`) and [`is_in`](Self::is_in).
+    ///
+    /// [`EvaluationError::SeveralValues`]: super::EvaluationError::SeveralValues
     pub fn less_or_equal(self, constant: impl Into<Value>) -> Self {
         let constant = constant.into();
         self.clone()
@@ -256,6 +268,11 @@ impl Expression {
     /// Built from the value operators and `∨`, with `self` written twice;
     /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is kept by
     /// neither side.
+    ///
+    /// A point sequence holding two different values at one instant is
+    /// refused, even when both values satisfy the comparison, because the
+    /// builder expands to `∨` over the same leaf: see
+    /// [`less_or_equal`](Self::less_or_equal).
     pub fn greater_or_equal(self, constant: impl Into<Value>) -> Self {
         let constant = constant.into();
         self.clone()
@@ -269,6 +286,11 @@ impl Expression {
     /// Built from the value operators and `∨`, with `self` written twice;
     /// a [`Graph`](super::Graph) reads a leaf once. A NaN point is below and
     /// above nothing, so it is not kept: a NaN is not `≠` a constant either.
+    ///
+    /// A point sequence holding two different values at one instant is
+    /// refused, even when both values satisfy the comparison, because the
+    /// builder expands to `∨` over the same leaf: see
+    /// [`less_or_equal`](Self::less_or_equal).
     pub fn not_equals(self, constant: impl Into<Value>) -> Self {
         let constant = constant.into();
         self.clone()
@@ -283,6 +305,11 @@ impl Expression {
     /// Built from the value operators, `∨` and `∧`, with `self` written three
     /// times; a [`Graph`](super::Graph) reads a leaf once. A NaN point is not
     /// kept, nor any point when `high ≤ low`.
+    ///
+    /// A point sequence holding two different values at one instant is
+    /// refused, even when both values satisfy the comparison, because the
+    /// builder expands to `∧` and `∨` over the same leaf: see
+    /// [`less_or_equal`](Self::less_or_equal).
     pub fn within(self, low: impl Into<Value>, high: impl Into<Value>) -> Self {
         self.clone().greater_or_equal(low).and(self.less(high))
     }
@@ -294,6 +321,11 @@ impl Expression {
     ///
     /// Built from `=` and `∨`, with `self` written once per value; a
     /// [`Graph`](super::Graph) reads a leaf once. A NaN value keeps no point.
+    ///
+    /// A point sequence holding two different values at one instant is
+    /// refused, even when both values satisfy the comparison, because the
+    /// builder expands to `∨` over the same leaf (given two or more values):
+    /// see [`less_or_equal`](Self::less_or_equal).
     pub fn is_in<V: Into<Value>>(self, values: impl IntoIterator<Item = V>) -> Option<Self> {
         let mut values = values.into_iter();
         let first = self.clone().equals(values.next()?);

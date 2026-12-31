@@ -247,8 +247,8 @@ impl Expression {
     /// A point sequence holding two different values at one instant is
     /// refused ([`EvaluationError::SeveralValues`]), even when both values
     /// satisfy the comparison, because the builder expands to `∨` over the
-    /// same leaf: `X` holding `6.0` and `8.0` at one instant gives
-    /// `{6.0, 8.0}` there for `X.less_or_equal(8.0)`, where
+    /// same leaf: with `X` holding `6.0` and `8.0` at one instant,
+    /// `X.less_or_equal(9.0)` is refused there, where
     /// [`less`](Self::less) alone keeps both points. The same holds for
     /// [`greater_or_equal`](Self::greater_or_equal),
     /// [`not_equals`](Self::not_equals), [`within`](Self::within) (`∧` and

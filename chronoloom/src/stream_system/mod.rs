@@ -2,6 +2,7 @@
 //!
 //! [`StreamSystem`] is the main abstraction; see its documentation.
 
+mod derive_error;
 mod description;
 mod mode;
 mod record_error;
@@ -9,6 +10,7 @@ pub(crate) mod streams;
 mod system;
 
 pub use crate::sequences::{PointValue, Sequence};
+pub use derive_error::DeriveError;
 pub use description::SystemDescription;
 pub use mode::DatasetMode;
 pub use record_error::RecordError;

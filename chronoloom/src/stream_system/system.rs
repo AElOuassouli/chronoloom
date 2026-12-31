@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 use std::ops::RangeBounds;
 
-use crate::expression::{EvaluationError, Expression, SequenceBindings};
+use crate::expression::{EvaluationError, Expression, Graph, SequenceBindings};
 use crate::primitives::{Event, Timestamp};
 use crate::sequences::{ObservationTime, TimeIntervalSequence, TimePointSequence};
 use crate::sequences::{PointValue, Sequence};
 
 use super::streams::{self, Streams};
-use super::{DatasetMode, RecordError};
+use super::{DatasetMode, DeriveError, RecordError};
 
 /// The streams of a subject, kept up to date as data arrives.
 ///
@@ -131,6 +131,13 @@ use super::{DatasetMode, RecordError};
 /// the result is the same as over the sequences on their own. The system is
 /// not changed; the result, labelled with the expression written out, can be
 /// inserted as a new stream.
+///
+/// [`derive`](StreamSystem::derive) evaluates several expressions at once,
+/// each under an output name, and inserts every result as a stream under its
+/// name, narrowed to the system's observation time, so the system keeps its
+/// own: results are stored beside the data, read and saved as any stream.
+/// It is all or nothing, and runs once: nothing is re-evaluated as data
+/// arrives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamSystem {
     /// How the system takes its data.
@@ -306,7 +313,9 @@ impl StreamSystem {
     /// it is, it widens every stream to the whole range, so instants nobody
     /// recorded read known inactive and an open span is stored up to the end
     /// of time. Narrow it to your own window first, with
-    /// [`Sequence::with_observation_time`].
+    /// [`Sequence::with_observation_time`], or let
+    /// [`derive`](Self::derive) evaluate and insert it narrowed to the
+    /// system's observation time.
     ///
     /// # Errors
     ///
@@ -470,5 +479,108 @@ impl StreamSystem {
     pub fn evaluate(&self, expression: &Expression) -> Result<Sequence, EvaluationError> {
         // The streams are keyed by their label, so no label is given twice.
         expression.evaluate(&SequenceBindings::new(self.streams.values())?)
+    }
+
+    /// Evaluate each of `outputs`, an expression under its name, over the
+    /// system's streams, and insert every result as a stream labelled with
+    /// its name, narrowed to the system's observation time.
+    ///
+    /// The outputs are compiled into one [`Graph`] over the streams, so a
+    /// stream read by several outputs is read once. Each output reads the
+    /// streams the system held before the call only: an output does not read
+    /// another output's result, so a name an output gives is not a leaf of
+    /// the others. Each result, observed over [`ObservationTime::everything`]
+    /// as an operator gives it, is narrowed with
+    /// [`Sequence::with_observation_time`] to the system's observation time,
+    /// which is therefore unchanged. A system observed over no instant gives
+    /// each result empty and observed over no instant, as its streams are:
+    /// `with_observation_time` takes an observation time, so the result is
+    /// [sliced](Sequence::slice) to an empty range instead.
+    ///
+    /// A derived stream is labelled observed over the system's observation
+    /// time, even where its expression read instants outside it
+    /// (`shift(X, -5)`, the sequence `transform`) or a
+    /// `state_active_between` span is still open (the unclosed tail is
+    /// dropped); there it reads as inactive, not unknown. The operators are
+    /// two-valued: propagating what is unknown through them is not
+    /// implemented.
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    ///
+    /// use chronoloom::expression::Expression;
+    /// use chronoloom::primitives::{Event, TimePointEvent, Value};
+    /// use chronoloom::{ObservationTime, StreamSystem, TimePointSequence};
+    ///
+    /// let point = |timestamp, value: &str| Event::Point(TimePointEvent::new(timestamp, Value::from(value)));
+    /// let mut room = StreamSystem::batch();
+    /// room.insert_stream(TimePointSequence::<String>::new("motion"))?;
+    /// room.record_batch(BTreeMap::from([(
+    ///     "motion".to_owned(),
+    ///     vec![point(10, "start"), point(25, "end"), point(40, "start"), point(50, "end")],
+    /// )]))?;
+    /// let window = ObservationTime::new(0, 100)?;
+    /// room.set_observation_time(window)?;
+    ///
+    /// let motion = Expression::leaf("motion");
+    /// let moving = Expression::state_active_between(motion.clone().equals("start"), motion.equals("end"));
+    /// room.derive([("moving".to_owned(), moving.clone()), ("still".to_owned(), !moving)])?;
+    ///
+    /// let spans = |label| room.intervals(label).unwrap().iter().map(|span| span.bounds()).collect::<Vec<_>>();
+    /// assert_eq!(spans("moving"), [(10, 25), (40, 50)]);
+    /// // `¬` is cut to the system's observation time, which is unchanged.
+    /// assert_eq!(spans("still"), [(0, 10), (25, 40), (50, 100)]);
+    /// assert_eq!(room.observation_time(), Some(window));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Nothing changes when it returns one of these:
+    ///
+    /// - [`DeriveError::Duplicate`] for the first output, in the order given,
+    ///   whose name a stream of the system already carries;
+    /// - [`DeriveError::Evaluation`] with what compiling and evaluating the
+    ///   outputs reports, as [`Expression::evaluate`] does: every error of
+    ///   compiling as [`EvaluationError::Shape`], an output name given twice
+    ///   ([`ShapeError::DuplicateOutput`](crate::expression::ShapeError::DuplicateOutput))
+    ///   among them, then the first error of evaluating.
+    pub fn derive(
+        &mut self,
+        outputs: impl IntoIterator<Item = (String, Expression)>,
+    ) -> Result<(), DeriveError> {
+        match self.mode {
+            DatasetMode::Batch | DatasetMode::Live => {
+                let outputs: Vec<(String, Expression)> = outputs.into_iter().collect();
+                if let Some((label, _)) = outputs
+                    .iter()
+                    .find(|(label, _)| self.streams.contains_key(label))
+                {
+                    return Err(DeriveError::Duplicate {
+                        label: label.clone(),
+                    });
+                }
+                // The streams are keyed by their label, so no label is given
+                // twice.
+                let bindings = SequenceBindings::new(self.streams.values())
+                    .map_err(DeriveError::Evaluation)?;
+                let graph = Graph::compile(outputs, &bindings)
+                    .map_err(|errors| DeriveError::Evaluation(EvaluationError::Shape(errors)))?;
+                let results = graph.evaluate(&bindings).map_err(DeriveError::Evaluation)?;
+                // Nothing can fail from here: no output name is a stream's
+                // and compiling refused a name given twice, so each result
+                // goes under a free label, which `SequenceBindings` gave it;
+                // each is observed over the system's observation time, so no
+                // stream needs widening.
+                for (label, result) in results {
+                    let narrowed = match self.observation_time {
+                        Some(observation_time) => result.with_observation_time(observation_time),
+                        None => result.slice(0..0),
+                    };
+                    self.streams.insert(label, narrowed);
+                }
+                Ok(())
+            }
+        }
     }
 }

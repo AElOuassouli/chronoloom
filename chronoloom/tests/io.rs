@@ -2,11 +2,15 @@
 //! sink and imported back with its own description, however its events are
 //! cut into chunks, and what an import refuses. With the `json-schema`
 //! feature, the full path too: the description saved as JSON and read back.
+//! And processing end to end: chunks imported, streams derived by
+//! expressions, and the derived streams exported.
 
 #[path = "common/random.rs"]
 mod common;
 #[path = "common/events.rs"]
 mod events;
+#[path = "common/expressions.rs"]
+mod expressions;
 #[path = "common/open_spans.rs"]
 mod open_spans;
 #[cfg(feature = "json-schema")]
@@ -16,6 +20,7 @@ mod validator;
 use std::error::Error as _;
 use std::fmt;
 
+use chronoloom::expression::{EventList, Expression};
 use chronoloom::io::{self, Chunk, ImportError, MemorySink, MemorySource, Sink, Source};
 use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem, SystemDescription};
 use chronoloom::{
@@ -23,7 +28,7 @@ use chronoloom::{
     TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit, Value,
 };
 
-use common::{for_each_seed, property_cases, Random};
+use common::{for_each_seed, property_cases, span, Random};
 use events::same_events;
 use open_spans::{assert_open_span_observed, maybe_open_timeline};
 
@@ -183,6 +188,165 @@ fn imported(
     chunks: Vec<Chunk>,
 ) -> Result<StreamSystem, ImportError<core::convert::Infallible>> {
     io::import_system(description, &mut MemorySource::new(chunks))
+}
+
+// Processing end to end
+
+/// `result`, of the events layer, narrowed to `window` as a derived stream
+/// is, as the events a sink is given.
+fn narrowed_events(result: &EventList, window: ObservationTime) -> Vec<Event> {
+    match result {
+        EventList::Intervals(spans) => spans
+            .iter()
+            .filter_map(|span| {
+                let start = span.start().max(window.start());
+                let end = span.end().min(window.end());
+                (start < end).then_some(interval(start, Some(end)))
+            })
+            .collect(),
+        EventList::Points { points, .. } => points
+            .iter()
+            .filter(|point| window.contains(point.timestamp()))
+            .cloned()
+            .map(Event::Point)
+            .collect(),
+        other => panic!("no events layer result is {other:?}"),
+    }
+}
+
+/// `events`, `(label, event)` in time order, cut into chunks at random.
+fn cut_at_random(random: &mut Random, events: Vec<(String, Event)>) -> Vec<Chunk> {
+    let mut chunks = vec![Chunk::new()];
+    for (label, event) in events {
+        if random.chance(1, 3) {
+            chunks.push(Chunk::new());
+        }
+        let current = chunks.last_mut().expect("there is always a chunk");
+        current.entry(label).or_default().push(event);
+    }
+    chunks.retain(|chunk| !chunk.is_empty());
+    chunks
+}
+
+#[test]
+fn streams_derived_from_imported_chunks_export_what_the_events_layer_gives() {
+    use expressions::{
+        mixed_tree, point_tree, singleton_points, Leaves, PointShifts, LARGEST_VALUE, POINT_NAME,
+    };
+
+    for_each_seed(property_cases(), |random, seed| {
+        // A point sequence of integers, one value per instant, and a timeline
+        // of closed spans.
+        let points = singleton_points(random, 16);
+        let mut door: Vec<(i64, i64)> =
+            events::accepted(random, None, common::DOMAIN_START, common::DOMAIN_END)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Interval {
+                        start,
+                        end: Some(end),
+                    } => Some((start, end)),
+                    _ => None,
+                })
+                .collect();
+        door.sort_unstable();
+
+        let window = ObservationTime::new(
+            common::DOMAIN_START - random.between(0, 10),
+            common::DOMAIN_END + random.between(0, 10),
+        )
+        .expect("the window is not empty");
+        let mut described = if random.chance(1, 2) {
+            StreamSystem::batch()
+        } else {
+            StreamSystem::live()
+        };
+        described
+            .insert_stream(TimePointSequence::<i64>::new(POINT_NAME))
+            .expect("the labels are distinct");
+        described
+            .insert_stream(TimeIntervalSequence::new("door"))
+            .expect("the labels are distinct");
+        described
+            .set_observation_time(window)
+            .expect("an empty system is widened to any window");
+
+        let mut timed: Vec<(i64, String, Event)> = points
+            .iter()
+            .map(|drawn| {
+                (
+                    drawn.timestamp(),
+                    POINT_NAME.to_owned(),
+                    point(drawn.timestamp(), *drawn.value()),
+                )
+            })
+            .chain(
+                door.iter()
+                    .map(|&(start, end)| (start, "door".to_owned(), interval(start, Some(end)))),
+            )
+            .collect();
+        // A stable sort: points at one instant keep the order they were drawn in.
+        timed.sort_by_key(|(at, _, _)| *at);
+        let chunks = cut_at_random(
+            random,
+            timed
+                .into_iter()
+                .map(|(_, label, event)| (label, event))
+                .collect(),
+        );
+
+        let mut system = imported(&described.description(), chunks)
+            .unwrap_or_else(|error| panic!("seed {seed}: {error}"));
+        assert_eq!(system.observation_time(), Some(window), "seed {seed}");
+
+        let x = || Expression::leaf(POINT_NAME);
+        let constant = random.between(0, LARGEST_VALUE + 1);
+        let active = Expression::state_active_between(x().greater(constant), x().equals(0_i64));
+        let outputs = [
+            ("high", x().greater(constant)),
+            ("middle", x().within(1_i64, 3_i64)),
+            ("moved", x().not_equals(constant).shift(-3)),
+            ("active", active.clone()),
+            ("active or door shut", active.or(!Expression::leaf("door"))),
+            (
+                "drawn intervals",
+                mixed_tree(random, 3, &["door"], PointShifts::OutsideSetOperators),
+            ),
+            (
+                "drawn points",
+                point_tree(random, 3, PointShifts::OutsideSetOperators),
+            ),
+        ];
+        system
+            .derive(
+                outputs
+                    .iter()
+                    .map(|(label, expression)| ((*label).to_owned(), expression.clone())),
+            )
+            .unwrap_or_else(|error| panic!("seed {seed}: {error}"));
+
+        let exported: Chunk = exported(&system).into_iter().flatten().collect();
+        let leaves = Leaves {
+            intervals: [(
+                "door".to_owned(),
+                door.iter().map(|&(start, end)| span(start, end)).collect(),
+            )]
+            .into(),
+            points: [(POINT_NAME.to_owned(), points)].into(),
+        };
+        let bindings = leaves.events();
+        for (label, expression) in &outputs {
+            let result = expression
+                .evaluate(&bindings)
+                .unwrap_or_else(|error| panic!("seed {seed}: {expression}: {error}"));
+            let expected = narrowed_events(&result, window);
+            let found = exported.get(*label).cloned().unwrap_or_default();
+            assert!(
+                same_events(&found, &expected),
+                "seed {seed}: {label} = {expression}: exported {found:?}, expected {expected:?}"
+            );
+        }
+    });
 }
 
 // Round trips

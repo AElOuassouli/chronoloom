@@ -4,6 +4,7 @@ use core::fmt;
 
 use super::operator::Operator;
 use super::shape::Shape;
+use crate::primitives::Timestamp;
 use crate::sequences::OperatorError;
 
 /// Why an expression, or one of its nodes, has no shape, or why expressions
@@ -223,6 +224,18 @@ pub enum EvaluationError {
         found: Vec<Shape>,
     },
 
+    /// `operator`, `∧` or `∨` over points, found two or more different values
+    /// at `timestamp`, the first such instant in time of its result. A result
+    /// point carries one value: points holding a set of values are not
+    /// implemented yet, and such a result is refused rather than one of its
+    /// values dropped.
+    SeveralValues {
+        /// The operator, `∧` or `∨`.
+        operator: Operator,
+        /// The first instant, in time order, with two or more values.
+        timestamp: Timestamp,
+    },
+
     /// The expressions do not compile: every error, as [`Graph::compile`]
     /// lists them.
     ///
@@ -267,6 +280,14 @@ impl fmt::Display for EvaluationError {
                     shapes.join(", ")
                 )
             }
+            Self::SeveralValues {
+                operator,
+                timestamp,
+            } => write!(
+                f,
+                "`{}` found two or more values at {timestamp}: points holding a set of values are not implemented yet",
+                operator.label()
+            ),
             Self::Shape(errors) => {
                 let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
                 write!(f, "the expressions do not compile: {}", errors.join("; "))

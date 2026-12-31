@@ -8,10 +8,12 @@
 #![allow(dead_code, reason = "each test file uses some of these")]
 
 use chronoloom::expression::{Expression, Operator};
+use chronoloom::Value;
 
 use super::common::Random;
 
-/// `expression` written with parentheses around every `¬`, `∧` and `∨` node.
+/// `expression` written with parentheses around every `¬`, `∧`, `∨` and
+/// value operator node.
 ///
 /// # Panics
 ///
@@ -28,9 +30,21 @@ pub fn fully_parenthesised(expression: &Expression) -> String {
                 Operator::Not => format!("(¬{})", written.join(", ")),
                 Operator::And => format!("({})", written.join(" ∧ ")),
                 Operator::Or => format!("({})", written.join(" ∨ ")),
+                Operator::Equals { constant } => {
+                    format!("({} = {})", written.join(", "), written_constant(constant))
+                }
+                Operator::Less { constant } => {
+                    format!("({} < {})", written.join(", "), written_constant(constant))
+                }
+                Operator::Greater { constant } => {
+                    format!("({} > {})", written.join(", "), written_constant(constant))
+                }
                 Operator::Shift { alpha } => format!("shift({}, {alpha})", written.join(", ")),
                 Operator::Transform { alpha, beta } => {
                     format!("transform({}, {alpha}, {beta})", written.join(", "))
+                }
+                Operator::StateActiveBetween => {
+                    format!("state_active_between({})", written.join(", "))
                 }
                 other => panic!("no notation for {other:?}"),
             }
@@ -54,15 +68,36 @@ pub fn written_name(name: &str) -> String {
     }
 }
 
+/// A constant as the notation writes it: a float always with a decimal
+/// point or an exponent, a text quoted like a name that needs quotes.
+pub fn written_constant(constant: &Value) -> String {
+    match constant {
+        Value::Bool(value) => value.to_string(),
+        Value::Integer(value) => value.to_string(),
+        Value::Float(value) => format!("{value:?}"),
+        Value::Text(text) => format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")),
+    }
+}
+
 /// A token of the notation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Token {
-    /// A bare name, or the name of a function (`shift`, `transform`).
+    /// A bare name, or the name of a function (`shift`, `transform`,
+    /// `state_active_between`).
     Identifier(String),
     /// A quoted name, unescaped.
     Quoted(String),
     /// A decimal integer, possibly negative.
     Integer(i64),
+    /// A float: a number with a decimal point or an exponent, or `-inf`
+    /// (`NaN` and `inf` are identifiers).
+    Float(u64),
+    /// `=`.
+    Equals,
+    /// `<`.
+    Less,
+    /// `>`.
+    Greater,
     /// `¬`.
     Not,
     /// `∧`.
@@ -86,11 +121,14 @@ pub fn tokens(text: &str) -> Result<Vec<Token>, String> {
         let character = characters[index];
         match character {
             ' ' => index += 1,
-            '¬' | '∧' | '∨' | '(' | ')' | ',' => {
+            '¬' | '∧' | '∨' | '(' | ')' | ',' | '=' | '<' | '>' => {
                 tokens.push(match character {
                     '¬' => Token::Not,
                     '∧' => Token::And,
                     '∨' => Token::Or,
+                    '=' => Token::Equals,
+                    '<' => Token::Less,
+                    '>' => Token::Greater,
                     '(' => Token::Open,
                     ')' => Token::Close,
                     _ => Token::Comma,
@@ -123,14 +161,43 @@ pub fn tokens(text: &str) -> Result<Vec<Token>, String> {
             '-' | '0'..='9' => {
                 let start = index;
                 index += 1;
-                while characters.get(index).is_some_and(char::is_ascii_digit) {
+                if character == '-' && characters[index..].starts_with(&['i', 'n', 'f']) {
+                    index += 3;
+                    tokens.push(Token::Float(f64::NEG_INFINITY.to_bits()));
+                    continue;
+                }
+                let digits = |characters: &[char], index: &mut usize| {
+                    while characters.get(*index).is_some_and(char::is_ascii_digit) {
+                        *index += 1;
+                    }
+                };
+                digits(&characters, &mut index);
+                let mut float = false;
+                if characters.get(index) == Some(&'.') {
+                    float = true;
                     index += 1;
+                    digits(&characters, &mut index);
+                }
+                if matches!(characters.get(index), Some('e' | 'E')) {
+                    float = true;
+                    index += 1;
+                    if matches!(characters.get(index), Some('-' | '+')) {
+                        index += 1;
+                    }
+                    digits(&characters, &mut index);
                 }
                 let written: String = characters[start..index].iter().collect();
-                let value = written
-                    .parse()
-                    .map_err(|_| format!("not an integer: {written}"))?;
-                tokens.push(Token::Integer(value));
+                if float {
+                    let value: f64 = written
+                        .parse()
+                        .map_err(|_| format!("not a float: {written}"))?;
+                    tokens.push(Token::Float(value.to_bits()));
+                } else {
+                    let value = written
+                        .parse()
+                        .map_err(|_| format!("not an integer: {written}"))?;
+                    tokens.push(Token::Integer(value));
+                }
             }
             _ if character.is_ascii_alphabetic() || character == '_' => {
                 let start = index;
@@ -224,7 +291,38 @@ impl Parser<'_> {
             self.position += 1;
             Ok(!self.not()?)
         } else {
-            self.atom()
+            self.comparison()
+        }
+    }
+
+    /// An atom, compared with a constant at most once: the comparisons do
+    /// not chain, so `X > 1.0 > 2.0` leaves tokens unread.
+    fn comparison(&mut self) -> Result<Expression, String> {
+        let argument = self.atom()?;
+        let build: fn(Expression, Value) -> Expression = match self.peek() {
+            Some(Token::Equals) => Expression::equals,
+            Some(Token::Less) => Expression::less,
+            Some(Token::Greater) => Expression::greater,
+            _ => return Ok(argument),
+        };
+        self.position += 1;
+        let constant = self.constant()?;
+        Ok(build(argument, constant))
+    }
+
+    fn constant(&mut self) -> Result<Value, String> {
+        match self.next() {
+            Some(Token::Integer(value)) => Ok(Value::from(value)),
+            Some(Token::Float(bits)) => Ok(Value::from(f64::from_bits(bits))),
+            Some(Token::Quoted(text)) => Ok(Value::from(text)),
+            Some(Token::Identifier(name)) => match name.as_str() {
+                "true" => Ok(Value::from(true)),
+                "false" => Ok(Value::from(false)),
+                "NaN" => Ok(Value::from(f64::NAN)),
+                "inf" => Ok(Value::from(f64::INFINITY)),
+                other => Err(format!("not a constant: {other}")),
+            },
+            found => Err(format!("expected a constant, found {found:?}")),
         }
     }
 
@@ -240,13 +338,16 @@ impl Parser<'_> {
                 self.position += 1;
                 let argument = self.or()?;
                 self.expect(&Token::Comma)?;
-                let alpha = self.integer()?;
                 let expression = match name.as_str() {
-                    "shift" => argument.shift(alpha),
+                    "shift" => argument.shift(self.integer()?),
                     "transform" => {
+                        let alpha = self.integer()?;
                         self.expect(&Token::Comma)?;
                         let beta = self.integer()?;
                         argument.transform(alpha, beta)
+                    }
+                    "state_active_between" => {
+                        Expression::state_active_between(argument, self.or()?)
                     }
                     other => return Err(format!("unknown function {other}")),
                 };
@@ -261,11 +362,12 @@ impl Parser<'_> {
 
 /// Names for random leaves: plain identifiers, the names of the functions,
 /// and names that need quotes.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 10] = [
     "a",
     "b",
     "_x1",
     "shift",
+    "state_active_between",
     "door open",
     "say \"hi\"",
     "back\\slash",
@@ -273,13 +375,49 @@ pub const NAMES: [&str; 9] = [
     "¬(",
 ];
 
+/// Constants for random value operators: each dtype, negative and special
+/// floats, and texts that need escapes.
+pub fn constants() -> [Value; 14] {
+    [
+        Value::from(true),
+        Value::from(false),
+        Value::from(-3_i64),
+        Value::from(i64::MIN),
+        Value::from(10.0),
+        Value::from(-0.5),
+        Value::from(-0.0),
+        Value::from(1e300),
+        Value::from(1e-7),
+        Value::from(f64::NAN),
+        Value::from(f64::NEG_INFINITY),
+        Value::from(f64::INFINITY),
+        Value::from("say \"hi\""),
+        Value::from("back\\slash ∧ ¬("),
+    ]
+}
+
 /// A random tree of at most `depth` levels of operators, built node by node
-/// with [`Expression::apply`], so an `∧` may hold an `∧`.
+/// with [`Expression::apply`], so an `∧` may hold an `∧` and a value operator
+/// another value operator.
 pub fn tree(random: &mut Random, depth: u64) -> Expression {
     if depth == 0 || random.chance(1, 4) {
         return Expression::leaf(NAMES[random.below(NAMES.len() as u64) as usize]);
     }
-    match random.below(5) {
+    match random.below(8) {
+        7 => {
+            let start = tree(random, depth - 1);
+            Expression::state_active_between(start, tree(random, depth - 1))
+        }
+        5 | 6 => {
+            let constants = constants();
+            let constant = constants[random.below(constants.len() as u64) as usize].clone();
+            let argument = tree(random, depth - 1);
+            match random.below(3) {
+                0 => argument.equals(constant),
+                1 => argument.less(constant),
+                _ => argument.greater(constant),
+            }
+        }
         0 => !tree(random, depth - 1),
         1 | 2 => {
             let count = 2 + random.below(2);

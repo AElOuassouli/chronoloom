@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use super::super::comparison;
 use super::super::errors::EvaluationError;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
@@ -80,11 +81,15 @@ impl EventList {
 /// every value is checked against), kept sorted by time. Binding a name
 /// again replaces what it was bound to.
 ///
-/// Every operator is implemented: `¬`, `∧`, `∨` and `transform` over
-/// intervals, `shift` over intervals and points. Each value is an
-/// [`EventList`], normalized; operators are two-valued (an instant is in the
-/// result or it is not), and `¬` complements over the whole range,
-/// `[i64::MIN, i64::MAX)`.
+/// Every operator is implemented: `=`, `<` and `>` over points of the dtype
+/// of their constant, `¬` and `transform` over intervals, `∧` and `∨` over
+/// intervals and over points of one dtype, `shift` over intervals and points,
+/// `state_active_between` over points of any two dtypes. Each value is an [`EventList`], normalized; operators are two-valued (an
+/// instant is in the result or it is not), and `¬` complements over the
+/// whole range, `[i64::MIN, i64::MAX)`. `∧` or `∨` over points that finds two
+/// or more values at an instant of its result is
+/// [`EvaluationError::SeveralValues`] at the first such instant, as
+/// [`Operator`] says.
 ///
 /// [`Expression::evaluate`] evaluates one expression; [`Graph`]
 /// evaluates several at once, reading each leaf once.
@@ -200,13 +205,16 @@ impl Layer for EventBindings {
     }
 
     fn implements(&self, operator: &Operator, arguments: &[Shape]) -> bool {
-        let _ = arguments;
         match operator {
+            Operator::Equals { constant }
+            | Operator::Less { constant }
+            | Operator::Greater { constant } => arguments == [Shape::Points(constant.dtype())],
             Operator::Not
             | Operator::And
             | Operator::Or
             | Operator::Shift { .. }
-            | Operator::Transform { .. } => true,
+            | Operator::Transform { .. }
+            | Operator::StateActiveBetween => true,
         }
     }
 
@@ -233,6 +241,19 @@ impl Layer for EventBindings {
             .iter()
             .map(|argument| argument.as_intervals())
             .collect();
+        if let (Some((comparison, constant)), [EventList::Points { dtype, points }]) =
+            (operator.comparison(), arguments)
+        {
+            if *dtype != constant.dtype() {
+                return Err(not_implemented());
+            }
+            return Ok(EventList::Points {
+                dtype: *dtype,
+                points: comparison::filter(points, |value| {
+                    comparison.holds_for_values(value, constant)
+                }),
+            });
+        }
         match (operator, arguments, intervals.as_deref()) {
             (Operator::Not, _, Some([only])) => Ok(EventList::Intervals(interval::not(only))),
             (Operator::And, _, Some([first, second, rest @ ..])) => Ok(EventList::Intervals(
@@ -259,6 +280,38 @@ impl Layer for EventBindings {
             (Operator::Transform { alpha, beta }, _, Some([only])) => Ok(EventList::Intervals(
                 interval::transform(only, *alpha, *beta),
             )),
+            (
+                Operator::StateActiveBetween,
+                [EventList::Points { points: start, .. }, EventList::Points { points: end, .. }],
+                _,
+            ) => Ok(EventList::Intervals(time_point::state_active_between(
+                start, end,
+            ))),
+            (Operator::And | Operator::Or, [EventList::Points { dtype, .. }, ..], None) => {
+                let points: Option<Vec<&[TimePointEvent<Value>]>> = arguments
+                    .iter()
+                    .map(|argument| match argument {
+                        EventList::Points {
+                            dtype: other,
+                            points,
+                        } if other == dtype => Some(points.as_slice()),
+                        _ => None,
+                    })
+                    .collect();
+                let points = points.ok_or_else(not_implemented)?;
+                let combined = if *operator == Operator::And {
+                    time_point::and(&points)
+                } else {
+                    time_point::or(&points)
+                };
+                Ok(EventList::Points {
+                    dtype: *dtype,
+                    points: combined.map_err(|error| EvaluationError::SeveralValues {
+                        operator: operator.clone(),
+                        timestamp: error.timestamp,
+                    })?,
+                })
+            }
             _ => Err(not_implemented()),
         }
     }

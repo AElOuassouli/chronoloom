@@ -864,6 +864,19 @@ fn the_expression_model_round_trips() {
             alpha: i64::MIN,
             beta: i64::MAX,
         },
+        Operator::Equals {
+            constant: chronoloom::Value::from(true),
+        },
+        Operator::Less {
+            constant: chronoloom::Value::from(i64::MIN),
+        },
+        Operator::Greater {
+            constant: chronoloom::Value::from(-0.0),
+        },
+        Operator::Equals {
+            constant: chronoloom::Value::from("say \"hi\""),
+        },
+        Operator::StateActiveBetween,
     ];
     for operator in operators {
         assert_eq!(json_round_trip(&operator), operator);
@@ -884,7 +897,12 @@ fn the_expression_model_round_trips() {
     ] {
         assert_eq!(json_round_trip(&causality), causality);
     }
-    for category in [Category::Logic, Category::Time] {
+    for category in [
+        Category::Value,
+        Category::Time,
+        Category::Set,
+        Category::Shape,
+    ] {
         assert_eq!(json_round_trip(&category), category);
     }
 }
@@ -915,6 +933,64 @@ fn an_expression_with_every_operator_round_trips_and_keeps_its_notation() {
     );
 }
 
+#[test]
+fn a_state_active_between_round_trips_and_keeps_its_notation() {
+    use chronoloom::expression::{Expression, Operator};
+
+    let leaf = Expression::leaf;
+    let expression = Expression::state_active_between(
+        leaf("motion").equals("start"),
+        leaf("motion").equals("end"),
+    );
+    let read = json_round_trip(&expression);
+
+    assert_eq!(read, expression);
+    assert_eq!(
+        read.to_string(),
+        "state_active_between(motion = \"start\", motion = \"end\")"
+    );
+    assert_eq!(
+        serde_json::to_value(Operator::StateActiveBetween).expect("an operator writes"),
+        json!("state_active_between")
+    );
+}
+
+#[test]
+fn an_expression_with_a_constant_of_each_dtype_round_trips_and_keeps_its_notation() {
+    use chronoloom::expression::{Expression, Operator};
+
+    let leaf = Expression::leaf;
+    let expression = leaf("X")
+        .greater(10.0)
+        .and(leaf("X").less(-0.5))
+        .or(leaf("count").less(3_i64).shift(2))
+        .or(leaf("flag").equals(true))
+        .or(leaf("motion").equals("say \"hi\""));
+    let read = json_round_trip(&expression);
+
+    assert_eq!(read, expression);
+    assert_eq!(read.to_string(), expression.to_string());
+    assert_eq!(
+        read.to_string(),
+        "X > 10.0 ∧ X < -0.5 ∨ shift(count < 3, 2) ∨ flag = true ∨ motion = \"say \\\"hi\\\"\""
+    );
+    assert_eq!(
+        serde_json::to_value(Operator::Greater {
+            constant: chronoloom::Value::from(30.0)
+        })
+        .expect("an operator writes"),
+        json!({"greater": {"constant": {"float": 30.0}}})
+    );
+    // The known caveat of `Value`: a float that is not finite writes as
+    // `null`, which does not load back.
+    let not_finite = serde_json::to_value(leaf("X").greater(f64::INFINITY)).expect("it writes");
+    assert_eq!(
+        not_finite["apply"]["operator"],
+        json!({"greater": {"constant": {"float": null}}})
+    );
+    assert!(serde_json::from_value::<Expression>(not_finite).is_err());
+}
+
 #[cfg(feature = "json-schema")]
 #[test]
 fn the_schema_of_an_expression_accepts_every_operator_and_refuses_other_trees() {
@@ -932,6 +1008,10 @@ fn the_schema_of_an_expression_accepts_every_operator_and_refuses_other_trees() 
             .or(leaf("say \"hi\"").shift(-3))
             .transform(i64::MIN, i64::MAX)
             .shift(i64::MAX),
+        leaf("X").greater(10.0).and(leaf("X").less(-1.5)),
+        leaf("count").less(3_i64),
+        leaf("flag").equals(true),
+        leaf("motion").equals("start"),
     ];
     for expression in accepted {
         let document = serde_json::to_value(&expression).unwrap();
@@ -946,6 +1026,10 @@ fn the_schema_of_an_expression_accepts_every_operator_and_refuses_other_trees() 
         json!({"apply": {"operator": {"shift": {}}, "arguments": [{"leaf": "a"}]}}),
         json!({"apply": {"operator": {"shift": {"alpha": 1.5}}, "arguments": [{"leaf": "a"}]}}),
         json!({"apply": {"operator": "not"}}),
+        json!({"apply": {"operator": {"greater": {}}, "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": {"greater": {"constant": 1.0}}, "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": {"less": {"constant": {"decimal": 1}}}, "arguments": [{"leaf": "a"}]}}),
+        json!({"apply": {"operator": {"equals": {"constant": {"text": 1}}}, "arguments": [{"leaf": "a"}]}}),
         json!({"apply": {"operator": "not", "arguments": [{"leaf": 2}]}}),
     ];
     for document in refused {

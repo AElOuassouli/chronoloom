@@ -30,3 +30,8 @@ json-schema = ["serde", "dep:schemars", "dep:serde_json"]
 
 [dev-dependencies]
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+
+# It prints each expression's JSON form, so it needs `serde`.
+[[example]]
+name = "processing"
+required-features = ["serde"]

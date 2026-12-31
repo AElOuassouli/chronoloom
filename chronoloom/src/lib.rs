@@ -3,8 +3,7 @@
 //! `chronoloom` is a small library, with no dependencies unless the optional
 //! `serde` feature is on, for reasoning about temporal data: instants,
 //! half-open intervals, the operations that combine them, and expressions that
-//! derive interval sequences from events. This page names
-//! the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
+//! derive new sequences from points and intervals. This page names the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
 //! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
 //! pages, and the full guide, saving included, is in the
@@ -104,7 +103,9 @@
 //! [`StreamSystem::record_batch`] records into the streams by
 //! label, all or nothing across them, refusing with a [`RecordError`]. A
 //! recorded stream is never rewritten: cleaning one is evaluating an expression
-//! and inserting its result as a new stream. The system's observation time,
+//! and inserting its result as a new stream, which
+//! [`StreamSystem::derive`] does for several at once, narrowed to the
+//! system's observation time, refusing with a [`DeriveError`]. The system's observation time,
 //! when it was recording, is every stream's: recording and inserting grow it,
 //! [`StreamSystem::set_observation_time`] widens it, and, as a dataset,
 //! [`StreamSystem::observe`] and [`StreamSystem::slice`] narrow it and every
@@ -112,11 +113,14 @@
 //!
 //! # Expressions
 //!
-//! The [`expression`] module describes interval sequences as data: an
-//! [`Expression`](expression::Expression) is a tree of operators (`¬`, `∧`,
-//! `∨`, `shift`, `transform`) over named leaves, a pattern that can be kept,
-//! written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`) and checked
-//! against the [`Shape`](expression::Shape) of each name. One
+//! The [`expression`] module describes sequences as data: an
+//! [`Expression`](expression::Expression) is a tree of operators over named
+//! leaves, in four families: value (`=`, `<`, `>`, which select points by
+//! their value), set (`¬`, `∧`, `∨`), time (`shift`, `transform`) and shape
+//! (`state_active_between`, from points to intervals). It is a pattern that
+//! can be kept, written out in a stable notation (`transform(a ∧ ¬b, 2, 5)`,
+//! `X > 5.0 ∧ X < 10.0`) and checked against the
+//! [`Shape`](expression::Shape) of each name. One
 //! [`Expression::evaluate`](expression::Expression::evaluate) evaluates it
 //! over events, each name bound to a list of intervals or points
 //! ([`EventBindings`](expression::EventBindings)), or over sequences, each
@@ -264,5 +268,5 @@ pub use sequences::{
     Unit,
 };
 pub use stream_system::{
-    DatasetMode, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
+    DatasetMode, DeriveError, PointValue, RecordError, Sequence, StreamSystem, SystemDescription,
 };

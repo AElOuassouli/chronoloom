@@ -23,11 +23,12 @@ use chronoloom::expression::{
 };
 use chronoloom::sequences::{ObservationTime, OperatorError};
 use chronoloom::{
-    DType, Sequence, TimeIntervalEvent, TimeIntervalSequence, TimePointEvent, TimePointSequence,
-    Value, ValueTypeError,
+    DType, DeriveError, Sequence, StreamSystem, TimeIntervalEvent, TimeIntervalSequence,
+    TimePointEvent, TimePointSequence, Value, ValueTypeError,
 };
 
 use common::{for_each_seed, property_cases, span, spans};
+use expressions::state_active_between as state_active_between_oracle;
 use expressions::{interval_tree, Oracle, TransformDefinition, INTERVAL_NAMES};
 use notation::{fully_parenthesised, parse, tokens, tree, Token};
 
@@ -73,11 +74,16 @@ fn logic_operators_take_intervals_and_give_intervals() {
 }
 
 #[test]
-fn logic_operators_and_transform_refuse_points() {
+fn not_transform_and_mixed_shapes_are_refused() {
     let wrong = [
         (Operator::Not, vec![POINTS]),
         (Operator::And, vec![Shape::Intervals, POINTS]),
-        (Operator::Or, vec![POINTS, POINTS]),
+        (Operator::Or, vec![POINTS, Shape::Intervals]),
+        (Operator::Or, vec![POINTS, Shape::Points(DType::Integer)]),
+        (
+            Operator::And,
+            vec![POINTS, POINTS, Shape::Points(DType::Text)],
+        ),
         (Operator::Transform { alpha: 1, beta: 2 }, vec![POINTS]),
     ];
     for (operator, shapes) in wrong {
@@ -159,9 +165,9 @@ fn each_operator_has_its_category() {
     assert_eq!(
         categories,
         [
-            Category::Logic,
-            Category::Logic,
-            Category::Logic,
+            Category::Set,
+            Category::Set,
+            Category::Set,
             Category::Time,
             Category::Time
         ]
@@ -335,6 +341,30 @@ fn random_trees_read_back_from_their_notation() {
             "{written}"
         );
     });
+}
+
+#[test]
+fn value_operators_read_back_from_their_notation() {
+    let x = || leaf("X");
+    for expression in [
+        x().greater(f64::NEG_INFINITY),
+        x().less(f64::INFINITY),
+        x().equals(f64::NAN),
+        x().equals(1e-7).and(x().less(-0.0)),
+        x().greater(1e300).greater(2.0),
+        !x().greater(5.0),
+        (!x()).greater(5.0),
+        x().shift(-2).less(i64::MIN),
+        leaf("flag").equals(false),
+        leaf("door open").equals("say \"hi\" ∧ ¬("),
+    ] {
+        let written = expression.to_string();
+        let read = tokens(&written).and_then(|tokens| parse(&tokens));
+        assert_eq!(read, Ok(expression), "{written}");
+    }
+    assert!(tokens("X > 1.0 > 2.0")
+        .and_then(|tokens| parse(&tokens))
+        .is_err());
 }
 
 #[test]
@@ -1402,6 +1432,1397 @@ fn the_sequence_methods_agree_with_the_operators_on_their_results() {
                 everything,
                 "for {by_operator}"
             );
+        }
+    });
+}
+
+// Value operators.
+
+fn value_operators(constant: impl Into<Value>) -> [Operator; 3] {
+    let constant = constant.into();
+    [
+        Operator::Equals {
+            constant: constant.clone(),
+        },
+        Operator::Less {
+            constant: constant.clone(),
+        },
+        Operator::Greater { constant },
+    ]
+}
+
+const DTYPES: [DType; 4] = [DType::Bool, DType::Integer, DType::Float, DType::Text];
+
+fn a_constant_of(dtype: DType) -> Value {
+    match dtype {
+        DType::Bool => Value::from(true),
+        DType::Integer => Value::from(3_i64),
+        DType::Float => Value::from(3.0),
+        _ => Value::from("start"),
+    }
+}
+
+/// `expression` evaluated over `X` bound to `points` at both layers: the
+/// points of the events layer, and the sequence of the sequences layer,
+/// checked to hold the same points.
+fn value_filter_at_both_layers<T>(
+    expression: &Expression,
+    points: &[TimePointEvent<T>],
+) -> Vec<TimePointEvent<T>>
+where
+    T: chronoloom::PointValue + Into<Value> + TryFrom<Value> + core::fmt::Debug,
+    <T as TryFrom<Value>>::Error: core::fmt::Debug,
+    Sequence: From<TimePointSequence<T>>,
+{
+    let events = EventBindings::new().points("X", points.to_vec());
+    let over_events = expression.evaluate(&events).expect("X is bound to points");
+    assert_eq!(over_events.shape(), Shape::Points(T::DTYPE));
+    let over_events: Vec<TimePointEvent<T>> = over_events
+        .as_points()
+        .expect("the result is points")
+        .iter()
+        .map(|point| {
+            point
+                .clone()
+                .map(|value| T::try_from(value).expect("of the dtype"))
+        })
+        .collect();
+
+    let sequences = [Sequence::from(TimePointSequence::from_events(
+        "X",
+        points.to_vec(),
+    ))];
+    let sequence = expression
+        .evaluate(&over(&sequences))
+        .expect("X is a point sequence");
+    assert_eq!(sequence.label(), expression.to_string());
+    assert_eq!(sequence.unit(), None);
+    assert_eq!(
+        sequence.observation_time(),
+        Some(ObservationTime::everything())
+    );
+    let over_sequences = sequence
+        .as_time_point::<T>()
+        .expect("the result is a point sequence of the dtype")
+        .as_slice()
+        .to_vec();
+
+    assert_eq!(over_events, over_sequences);
+    over_events
+}
+
+#[test]
+fn value_operators_keep_the_shape_of_points_of_any_dtype() {
+    for dtype in DTYPES {
+        for operator in value_operators(a_constant_of(dtype)) {
+            assert_eq!(
+                operator.signature(&[Shape::Points(dtype)]),
+                Ok(Shape::Points(dtype))
+            );
+        }
+    }
+}
+
+#[test]
+fn value_operators_refuse_intervals_and_two_arguments() {
+    for operator in value_operators(1.0) {
+        assert!(matches!(
+            operator.signature(&[Shape::Intervals]),
+            Err(ShapeError::WrongShape { .. })
+        ));
+        assert!(matches!(
+            operator.signature(&[POINTS, POINTS]),
+            Err(ShapeError::Arity {
+                minimum: 1,
+                maximum: Some(1),
+                found: 2,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn value_operators_are_past_only_values_and_never_expand() {
+    for operator in value_operators(1.0) {
+        assert_eq!(operator.category(), Category::Value);
+        assert_eq!(operator.causality(), Causality::PastOnly);
+        assert_eq!(operator.expand(&[leaf("X")]), None);
+    }
+    assert_eq!(
+        leaf("X").greater(1.0).shift(-2).causality(),
+        Causality::BoundedFuture(2)
+    );
+}
+
+#[test]
+fn the_builders_give_the_value_operators() {
+    let operators: Vec<Operator> = [
+        leaf("X").equals(1.0),
+        leaf("X").less(1.0),
+        leaf("X").greater(1.0),
+    ]
+    .into_iter()
+    .map(|expression| match expression {
+        Expression::Apply {
+            operator,
+            arguments,
+        } => {
+            assert_eq!(arguments, [leaf("X")]);
+            operator
+        }
+        Expression::Leaf(_) => panic!("a builder gives a node"),
+        _ => panic!("no other kind of node"),
+    })
+    .collect();
+    assert_eq!(operators, value_operators(1.0));
+    assert_eq!(
+        leaf("motion").equals("start"),
+        Expression::apply(
+            Operator::Equals {
+                constant: Value::from("start")
+            },
+            vec![leaf("motion")]
+        )
+    );
+}
+
+#[test]
+fn greater_keeps_the_points_above_the_constant_at_both_layers() {
+    let points = [
+        TimePointEvent::new(0, 4.0),
+        TimePointEvent::new(2, 12.0),
+        TimePointEvent::new(4, 10.0),
+        TimePointEvent::new(6, 30.5),
+    ];
+    let above = value_filter_at_both_layers(&leaf("X").greater(10.0), &points);
+    assert_eq!(
+        above,
+        [TimePointEvent::new(2, 12.0), TimePointEvent::new(6, 30.5)]
+    );
+}
+
+#[test]
+fn value_operators_compare_booleans_with_false_below_true() {
+    let points = [
+        TimePointEvent::new(1, false),
+        TimePointEvent::new(2, true),
+        TimePointEvent::new(3, true),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").equals(true)), [2, 3]);
+    assert_eq!(at(leaf("X").equals(false)), [1]);
+    assert_eq!(at(leaf("X").less(true)), [1]);
+    assert_eq!(at(leaf("X").less(false)), [] as [i64; 0]);
+    assert_eq!(at(leaf("X").greater(false)), [2, 3]);
+    assert_eq!(at(leaf("X").greater(true)), [] as [i64; 0]);
+}
+
+#[test]
+fn value_operators_compare_integers_at_the_ends_of_the_range() {
+    let points = [
+        TimePointEvent::new(i64::MIN, i64::MIN),
+        TimePointEvent::new(0, 0_i64),
+        TimePointEvent::new(i64::MAX, i64::MAX),
+    ];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(i64::MIN), &points),
+        points[1..]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").less(i64::MAX), &points),
+        points[..2]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(i64::MAX), &points),
+        points[2..]
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(i64::MIN), &points),
+        points[..1]
+    );
+}
+
+#[test]
+fn a_nan_point_passes_no_value_operator_and_a_nan_constant_keeps_nothing() {
+    let points = [
+        TimePointEvent::new(1, f64::NAN),
+        TimePointEvent::new(2, 1.0),
+        TimePointEvent::new(3, f64::INFINITY),
+        TimePointEvent::new(4, f64::NEG_INFINITY),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").greater(0.0)), [2, 3]);
+    assert_eq!(at(leaf("X").less(0.0)), [4]);
+    assert_eq!(at(leaf("X").equals(1.0)), [2]);
+    assert_eq!(at(leaf("X").greater(f64::NEG_INFINITY)), [2, 3]);
+    for operator in value_operators(f64::NAN) {
+        assert_eq!(
+            at(Expression::apply(operator, vec![leaf("X")])),
+            [] as [i64; 0]
+        );
+    }
+}
+
+#[test]
+fn value_operators_compare_text_lexicographically() {
+    let points = [
+        TimePointEvent::new(1, String::from("end")),
+        TimePointEvent::new(3, String::from("start")),
+        TimePointEvent::new(5, String::from("Start")),
+        TimePointEvent::new(7, String::from("starting")),
+    ];
+    let at = |expression: Expression| -> Vec<i64> {
+        value_filter_at_both_layers(&expression, &points)
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").equals("start")), [3]);
+    assert_eq!(at(leaf("X").less("start")), [1, 5]);
+    assert_eq!(at(leaf("X").greater("start")), [7]);
+}
+
+#[test]
+fn value_operators_over_no_point_give_no_point_of_the_dtype() {
+    let none: [TimePointEvent<i64>; 0] = [];
+    for operator in value_operators(3_i64) {
+        let expression = Expression::apply(operator, vec![leaf("X")]);
+        assert_eq!(value_filter_at_both_layers(&expression, &none), []);
+    }
+}
+
+#[test]
+fn value_operators_keep_every_point_or_none() {
+    let points = [TimePointEvent::new(0, 5_i64), TimePointEvent::new(1, 6)];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(0_i64), &points),
+        points
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").less(0_i64), &points),
+        []
+    );
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").equals(7_i64), &points),
+        []
+    );
+}
+
+#[test]
+fn value_operators_keep_points_at_one_instant_in_their_order() {
+    let points = [
+        TimePointEvent::new(4, 9_i64),
+        TimePointEvent::new(4, 1),
+        TimePointEvent::new(4, 7),
+        TimePointEvent::new(4, 8),
+    ];
+    assert_eq!(
+        value_filter_at_both_layers(&leaf("X").greater(5_i64), &points),
+        [
+            TimePointEvent::new(4, 9_i64),
+            TimePointEvent::new(4, 7),
+            TimePointEvent::new(4, 8)
+        ]
+    );
+}
+
+/// Whether `value` satisfies `operator`, by Rust's comparison operators on
+/// the values.
+fn satisfies(operator: &Operator, value: &Value) -> bool {
+    match (operator, value) {
+        (
+            Operator::Equals {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v == c,
+        (
+            Operator::Less {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v < c,
+        (
+            Operator::Greater {
+                constant: Value::Float(c),
+            },
+            Value::Float(v),
+        ) => v > c,
+        (
+            Operator::Equals {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v == c,
+        (
+            Operator::Less {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v < c,
+        (
+            Operator::Greater {
+                constant: Value::Integer(c),
+            },
+            Value::Integer(v),
+        ) => v > c,
+        _ => panic!("the property draws floats and integers"),
+    }
+}
+
+#[test]
+fn random_value_filters_agree_with_the_comparison_operators_at_both_layers() {
+    for_each_seed(property_cases(), |random, _| {
+        let count = random.below(12);
+        let instants: Vec<i64> = (0..count).map(|_| random.between(-4, 4)).collect();
+        let pick = random.below(3);
+        if random.chance(1, 2) {
+            let draw = |random: &mut common::Random| match random.below(8) {
+                0 => f64::NAN,
+                1 => -0.0,
+                drawn => drawn as f64 / 2.0 - 2.0,
+            };
+            let points: Vec<TimePointEvent<f64>> = instants
+                .iter()
+                .map(|&instant| TimePointEvent::new(instant, draw(random)))
+                .collect();
+            let operator = value_operators(draw(random))[pick as usize].clone();
+            let mut expected = points.clone();
+            expected.sort_by_key(TimePointEvent::timestamp);
+            expected.retain(|point| satisfies(&operator, &Value::from(*point.value())));
+            let found =
+                value_filter_at_both_layers(&Expression::apply(operator, vec![leaf("X")]), &points);
+            assert_eq!(found, expected);
+        } else {
+            let points: Vec<TimePointEvent<i64>> = instants
+                .iter()
+                .map(|&instant| TimePointEvent::new(instant, random.between(-3, 3)))
+                .collect();
+            let operator = value_operators(random.between(-3, 3))[pick as usize].clone();
+            let mut expected = points.clone();
+            expected.sort_by_key(TimePointEvent::timestamp);
+            expected.retain(|point| satisfies(&operator, &Value::from(*point.value())));
+            let found =
+                value_filter_at_both_layers(&Expression::apply(operator, vec![leaf("X")]), &points);
+            assert_eq!(found, expected);
+        }
+    });
+}
+
+#[test]
+fn a_constant_of_another_dtype_is_not_implemented_at_compile() {
+    let events = EventBindings::new().points("X", [TimePointEvent::new(0, 1.0)]);
+    let sequences = [Sequence::from(TimePointSequence::from_events(
+        "X",
+        vec![TimePointEvent::new(0, 1.0)],
+    ))];
+    let sequences = over(&sequences);
+    for constant in [Value::from(true), Value::from(30_i64), Value::from("30")] {
+        for operator in value_operators(constant) {
+            let expression = Expression::apply(operator.clone(), vec![leaf("X")]);
+            let expected = |layer: &str| {
+                vec![ShapeError::NotImplemented {
+                    node: expression.to_string(),
+                    operator: operator.clone(),
+                    layer: layer.to_owned(),
+                    found: vec![Shape::Points(DType::Float)],
+                }]
+            };
+            assert_eq!(
+                Graph::compile([output("x", expression.clone())], &events).unwrap_err(),
+                expected("events")
+            );
+            assert_eq!(
+                Graph::compile([output("x", expression.clone())], &sequences).unwrap_err(),
+                expected("sequences")
+            );
+        }
+    }
+    let error = &Graph::compile([output("x", leaf("X").greater(30_i64))], &events).unwrap_err()[0];
+    assert_eq!(
+        error.to_string(),
+        "`X > 30`: the events layer does not implement the operator over points of float"
+    );
+}
+
+#[test]
+fn value_operators_over_intervals_are_refused_at_compile() {
+    for operator in value_operators(1.0) {
+        let expression = Expression::apply(operator, vec![leaf("a")]);
+        let errors = Graph::compile([output("x", expression)], &bindings()).unwrap_err();
+        assert!(matches!(
+            &errors[..],
+            [ShapeError::WrongShape { found, .. }] if *found == [Shape::Intervals]
+        ));
+    }
+}
+
+#[test]
+fn the_layers_refuse_a_value_operator_over_values_they_cannot_compare() {
+    let events = bindings();
+    let mismatch = Operator::Greater {
+        constant: Value::from(1_i64),
+    };
+    assert_eq!(
+        events.apply(&mismatch, &[events.get("p").unwrap()]),
+        Err(EvaluationError::NotImplemented {
+            operator: mismatch.clone(),
+            layer: "events".to_owned(),
+            found: vec![Shape::Points(DType::Float)],
+        })
+    );
+    assert!(events
+        .apply(&mismatch, &[events.get("a").unwrap()])
+        .is_err());
+    let sequences = sequences();
+    let sequences = over(&sequences);
+    assert_eq!(
+        sequences.apply(&mismatch, &[sequences.get("p").unwrap()]),
+        Err(EvaluationError::NotImplemented {
+            operator: mismatch.clone(),
+            layer: "sequences".to_owned(),
+            found: vec![Shape::Points(DType::Float)],
+        })
+    );
+    assert!(sequences
+        .apply(&mismatch, &[sequences.get("a").unwrap()])
+        .is_err());
+}
+
+#[test]
+fn each_value_operator_is_written_out() {
+    assert_eq!(leaf("X").greater(10.0).to_string(), "X > 10.0");
+    assert_eq!(
+        leaf("motion").equals("start").to_string(),
+        "motion = \"start\""
+    );
+    assert_eq!(leaf("count").less(3_i64).to_string(), "count < 3");
+    assert_eq!(leaf("flag").equals(true).to_string(), "flag = true");
+    assert_eq!(leaf("X").less(-0.5).to_string(), "X < -0.5");
+    assert_eq!(leaf("X").equals(-0.0).to_string(), "X = -0.0");
+    assert_eq!(leaf("X").greater(1e300).to_string(), "X > 1e300");
+    assert_eq!(leaf("X").greater(f64::NAN).to_string(), "X > NaN");
+    assert_eq!(
+        leaf("door open").equals("say \"hi\" \\").to_string(),
+        r#""door open" = "say \"hi\" \\""#
+    );
+    assert_eq!(leaf("X").equals("").to_string(), "X = \"\"");
+}
+
+#[test]
+fn value_operators_bind_tighter_than_logic_and_parenthesise_compound_arguments() {
+    let x = || leaf("X");
+    assert_eq!(
+        x().greater(5.0).and(x().less(10.0)).to_string(),
+        "X > 5.0 ∧ X < 10.0"
+    );
+    assert_eq!(
+        x().greater(5.0).or(x().less(1.0)).to_string(),
+        "X > 5.0 ∨ X < 1.0"
+    );
+    assert_eq!((!x().greater(5.0)).to_string(), "¬X > 5.0");
+    assert_eq!(x().shift(2).greater(1.0).to_string(), "shift(X, 2) > 1.0");
+    assert_eq!(x().greater(1.0).shift(2).to_string(), "shift(X > 1.0, 2)");
+    assert_eq!(x().greater(1.0).greater(2.0).to_string(), "(X > 1.0) > 2.0");
+    assert_eq!((!x()).greater(1.0).to_string(), "(¬X) > 1.0");
+    assert_eq!(x().and(leaf("Y")).greater(1.0).to_string(), "(X ∧ Y) > 1.0");
+    assert_eq!(
+        Expression::apply(
+            Operator::Less {
+                constant: Value::from(1.0)
+            },
+            vec![x(), leaf("Y")]
+        )
+        .to_string(),
+        "<(X, Y, 1.0)"
+    );
+}
+
+#[test]
+fn a_value_operator_is_labelled_with_its_comparison_in_a_graph() {
+    let events =
+        EventBindings::new().points("motion", [TimePointEvent::new(0, String::from("start"))]);
+    let graph =
+        Graph::compile([output("starts", leaf("motion").equals("start"))], &events).unwrap();
+    assert!(
+        graph.to_dot().contains(r#"label="= \"start\"\n"#),
+        "{}",
+        graph.to_dot()
+    );
+}
+
+#[test]
+fn operators_with_float_constants_compare_and_hash_by_their_bits() {
+    let state = std::hash::RandomState::new();
+    let hash = |operator: &Operator| std::hash::BuildHasher::hash_one(&state, operator);
+    let nan = Operator::Greater {
+        constant: Value::from(f64::NAN),
+    };
+    assert_eq!(nan, nan.clone());
+    assert_eq!(hash(&nan), hash(&nan.clone()));
+    let positive = Operator::Equals {
+        constant: Value::from(0.0),
+    };
+    let negative = Operator::Equals {
+        constant: Value::from(-0.0),
+    };
+    assert_ne!(positive, negative);
+    assert_ne!(hash(&positive), hash(&negative));
+    assert_eq!(
+        positive,
+        Operator::Equals {
+            constant: Value::from(0.0)
+        }
+    );
+    assert_ne!(
+        Operator::Equals {
+            constant: Value::from(1.0)
+        },
+        Operator::Less {
+            constant: Value::from(1.0)
+        }
+    );
+    assert_ne!(
+        Operator::Equals {
+            constant: Value::from(1.0)
+        },
+        Operator::Equals {
+            constant: Value::from(1_i64)
+        }
+    );
+    assert_eq!(
+        Operator::Less {
+            constant: Value::from("a")
+        },
+        Operator::Less {
+            constant: Value::from("a")
+        }
+    );
+}
+
+// Set operators on points, and the comparisons built from them.
+
+/// `expression` evaluated over the point lists `bound`, each under its name,
+/// at both layers: the points of the events layer, checked to be the points
+/// of the sequences layer, or the error of both, the same but for the name
+/// of the layer.
+fn points_at_both_layers<T>(
+    expression: &Expression,
+    bound: &[(&str, Vec<TimePointEvent<T>>)],
+) -> Result<Vec<TimePointEvent<T>>, EvaluationError>
+where
+    T: chronoloom::PointValue + Into<Value> + TryFrom<Value> + core::fmt::Debug,
+    <T as TryFrom<Value>>::Error: core::fmt::Debug,
+    Sequence: From<TimePointSequence<T>>,
+{
+    let events = bound
+        .iter()
+        .fold(EventBindings::new(), |bindings, (name, points)| {
+            bindings.points(*name, points.clone())
+        });
+    let over_events = expression.evaluate(&events).map(|result| {
+        assert_eq!(result.shape(), Shape::Points(T::DTYPE));
+        result
+            .as_points()
+            .expect("the result is points")
+            .iter()
+            .map(|point| {
+                point
+                    .clone()
+                    .map(|value| T::try_from(value).expect("of the dtype"))
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let sequences: Vec<Sequence> = bound
+        .iter()
+        .map(|(name, points)| Sequence::from(TimePointSequence::from_events(*name, points.clone())))
+        .collect();
+    let over_sequences = expression.evaluate(&over(&sequences)).map(|sequence| {
+        assert_eq!(sequence.label(), expression.to_string());
+        assert_eq!(sequence.unit(), None);
+        assert_eq!(
+            sequence.observation_time(),
+            Some(ObservationTime::everything())
+        );
+        sequence
+            .as_time_point::<T>()
+            .expect("the result is a point sequence of the dtype")
+            .as_slice()
+            .to_vec()
+    });
+
+    match (over_events, over_sequences) {
+        (Ok(events), Ok(sequences)) => {
+            // Written out, so a NaN compares equal to a NaN.
+            assert_eq!(format!("{events:?}"), format!("{sequences:?}"));
+            Ok(events)
+        }
+        (
+            Err(EvaluationError::NotImplemented {
+                operator,
+                layer,
+                found,
+            }),
+            Err(EvaluationError::NotImplemented {
+                operator: operator_over_sequences,
+                layer: sequences_layer,
+                found: found_over_sequences,
+            }),
+        ) => {
+            assert_eq!(operator, operator_over_sequences);
+            assert_eq!(found, found_over_sequences);
+            assert_eq!(
+                (layer.as_str(), sequences_layer.as_str()),
+                ("events", "sequences")
+            );
+            Err(EvaluationError::NotImplemented {
+                operator,
+                layer,
+                found,
+            })
+        }
+        (Err(events), Err(sequences)) if events == sequences => Err(events),
+        (events, sequences) => panic!("the layers disagree: {events:?} and {sequences:?}"),
+    }
+}
+
+fn pairs<T>(pairs: impl IntoIterator<Item = (i64, T)>) -> Vec<TimePointEvent<T>> {
+    pairs
+        .into_iter()
+        .map(|(timestamp, value)| TimePointEvent::new(timestamp, value))
+        .collect()
+}
+
+/// Whether `result` is the error of `operator` holding two or more values,
+/// first at `timestamp`.
+fn several_values(
+    result: &Result<Vec<TimePointEvent<impl core::fmt::Debug>>, EvaluationError>,
+    operator: &Operator,
+    timestamp: i64,
+) -> bool {
+    matches!(
+        result,
+        Err(EvaluationError::SeveralValues { operator: named, timestamp: found })
+            if named == operator && *found == timestamp
+    )
+}
+
+#[test]
+fn and_and_or_take_points_of_one_dtype_and_give_the_same() {
+    for operator in [Operator::And, Operator::Or] {
+        assert_eq!(operator.signature(&[POINTS, POINTS]), Ok(POINTS));
+        assert_eq!(operator.signature(&[POINTS, POINTS, POINTS]), Ok(POINTS));
+        let text = Shape::Points(DType::Text);
+        assert_eq!(operator.signature(&[text, text]), Ok(text));
+        assert_eq!(operator.category(), Category::Set);
+        assert_eq!(operator.causality(), Causality::PastOnly);
+    }
+}
+
+#[test]
+fn not_over_points_is_refused_at_compile() {
+    let events = EventBindings::new().points("X", [TimePointEvent::new(0, 1.0)]);
+    let sequences = [Sequence::from(TimePointSequence::from_events(
+        "X",
+        vec![TimePointEvent::new(0, 1.0)],
+    ))];
+    let expected = vec![ShapeError::WrongShape {
+        node: "¬X".to_owned(),
+        operator: Operator::Not,
+        found: vec![POINTS],
+    }];
+    assert_eq!(
+        Graph::compile([output("x", !leaf("X"))], &events).unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        Graph::compile([output("x", !leaf("X"))], &over(&sequences)).unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        (!leaf("X").greater(5.0)).evaluate(&events),
+        Err(EvaluationError::Shape(vec![ShapeError::WrongShape {
+            node: "¬X > 5.0".to_owned(),
+            operator: Operator::Not,
+            found: vec![POINTS],
+        }]))
+    );
+}
+
+#[test]
+fn and_and_or_over_point_sequences_of_three_arguments() {
+    let bound = [
+        ("X", pairs([(1, 5_i64), (2, 5), (3, 5)])),
+        ("Y", pairs([(3, 5_i64), (2, 5)])),
+        ("Z", pairs([(2, 5_i64), (4, 5)])),
+    ];
+    let three =
+        |operator: Operator| Expression::apply(operator, vec![leaf("X"), leaf("Y"), leaf("Z")]);
+    assert_eq!(
+        points_at_both_layers(&three(Operator::And), &bound),
+        Ok(pairs([(2, 5)]))
+    );
+    assert_eq!(
+        points_at_both_layers(&three(Operator::Or), &bound),
+        Ok(pairs([(1, 5), (2, 5), (3, 5), (4, 5)]))
+    );
+}
+
+#[test]
+fn and_and_or_over_empty_point_sequences() {
+    let bound = [("X", pairs([(1, 2.0)])), ("E", Vec::new())];
+    assert_eq!(
+        points_at_both_layers(&leaf("X").and(leaf("E")), &bound),
+        Ok(Vec::new())
+    );
+    assert_eq!(
+        points_at_both_layers(&leaf("X").or(leaf("E")), &bound),
+        Ok(pairs([(1, 2.0)]))
+    );
+    assert_eq!(
+        points_at_both_layers(&leaf("E").or(leaf("E")), &bound),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn and_and_or_when_every_instant_or_none_is_shared() {
+    let bound = [
+        ("X", pairs([(1, 2_i64), (3, 1)])),
+        ("Y", pairs([(3, 1_i64), (1, 2)])),
+        ("Z", pairs([(2, 7_i64), (4, 8)])),
+    ];
+    for operator in [Operator::And, Operator::Or] {
+        assert_eq!(
+            points_at_both_layers(
+                &Expression::apply(operator, vec![leaf("X"), leaf("Y")]),
+                &bound
+            ),
+            Ok(pairs([(1, 2), (3, 1)]))
+        );
+    }
+    assert_eq!(
+        points_at_both_layers(&leaf("X").and(leaf("Z")), &bound),
+        Ok(Vec::new())
+    );
+    assert_eq!(
+        points_at_both_layers(&leaf("X").or(leaf("Z")), &bound),
+        Ok(pairs([(1, 2), (2, 7), (3, 1), (4, 8)]))
+    );
+}
+
+#[test]
+fn a_nan_sample_is_the_same_as_itself_in_and_and_or() {
+    let bound = [("X", pairs([(1, f64::NAN), (2, 1.0)]))];
+    let found = points_at_both_layers(&leaf("X").and(leaf("X")), &bound).unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(found[0].value().is_nan());
+    assert_eq!(found[1], TimePointEvent::new(2, 1.0));
+}
+
+#[test]
+fn and_and_or_keep_points_at_the_ends_of_the_range() {
+    let bound = [
+        ("X", pairs([(i64::MIN, i64::MIN), (i64::MAX, i64::MAX)])),
+        ("Y", pairs([(i64::MAX, i64::MAX), (0, 0)])),
+    ];
+    assert_eq!(
+        points_at_both_layers(&leaf("X").and(leaf("Y")), &bound),
+        Ok(pairs([(i64::MAX, i64::MAX)]))
+    );
+    assert_eq!(
+        points_at_both_layers(&leaf("X").or(leaf("Y")), &bound),
+        Ok(pairs([(i64::MIN, i64::MIN), (0, 0), (i64::MAX, i64::MAX)]))
+    );
+}
+
+#[test]
+fn two_values_at_an_instant_are_refused_at_the_first_such_instant() {
+    let bound = [
+        ("X", pairs([(1, 3.0), (2, 4.0)])),
+        ("Y", pairs([(1, 3.0), (2, 9.0)])),
+    ];
+    // Two sequences differing at a shared instant, the second one.
+    let found = points_at_both_layers(&leaf("X").and(leaf("Y")), &bound);
+    assert!(several_values(&found, &Operator::And, 2), "{found:?}");
+    assert_eq!(
+        found.unwrap_err().to_string(),
+        "`∧` found two or more values at 2: points holding a set of values are not implemented yet"
+    );
+    let found = points_at_both_layers(&leaf("X").or(leaf("Y")), &bound);
+    assert!(several_values(&found, &Operator::Or, 2), "{found:?}");
+    assert_eq!(
+        found.unwrap_err().to_string(),
+        "`∨` found two or more values at 2: points holding a set of values are not implemented yet"
+    );
+    // A sequence and itself moved onto its next point.
+    let found = points_at_both_layers(&leaf("X").shift(1).and(leaf("X")), &bound);
+    assert!(several_values(&found, &Operator::And, 2), "{found:?}");
+    // Two values at one instant, both through the range's lower bound.
+    let repeated = [("X", pairs([(4, 3.0), (4, 7.0)]))];
+    let found = points_at_both_layers(&leaf("X").within(5.0, 10.0), &repeated);
+    assert!(several_values(&found, &Operator::And, 4), "{found:?}");
+}
+
+#[test]
+fn the_first_conflicting_instant_is_reported_not_the_first_point() {
+    let bound = [
+        ("X", pairs([(1, 1_i64), (3, 2), (5, 3), (7, 4)])),
+        ("Y", pairs([(1, 1_i64), (3, 2), (5, 9), (7, 8)])),
+    ];
+    for operator in [Operator::And, Operator::Or] {
+        let found = points_at_both_layers(
+            &Expression::apply(operator.clone(), vec![leaf("X"), leaf("Y")]),
+            &bound,
+        );
+        assert!(several_values(&found, &operator, 5), "{found:?}");
+    }
+    // Three arguments: an instant only the first has, one where all agree,
+    // then the conflict.
+    let bound = [
+        ("X", pairs([(0, 0_i64), (2, 1), (4, 1)])),
+        ("Y", pairs([(2, 1_i64), (4, 2)])),
+        ("Z", pairs([(4, 1_i64)])),
+    ];
+    let found = points_at_both_layers(
+        &Expression::apply(Operator::Or, vec![leaf("X"), leaf("Y"), leaf("Z")]),
+        &bound,
+    );
+    assert!(several_values(&found, &Operator::Or, 4), "{found:?}");
+}
+
+#[test]
+fn two_values_at_an_instant_are_refused_through_derive() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "X",
+            pairs([(1, 3.0), (6, 4.0)]),
+        ))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::from_events(
+            "Y",
+            pairs([(1, 3.0), (6, 9.0)]),
+        ))
+        .unwrap();
+    let before = system.clone();
+    let found = system.derive([("both".to_owned(), leaf("X").and(leaf("Y")))]);
+    assert!(
+        matches!(
+            &found,
+            Err(DeriveError::Evaluation(EvaluationError::SeveralValues {
+                operator: Operator::And,
+                timestamp: 6,
+            }))
+        ),
+        "{found:?}"
+    );
+    assert_eq!(system, before);
+}
+
+#[test]
+fn a_builder_refuses_two_values_both_satisfying_it_where_its_primitive_keeps_both() {
+    let bound = [("X", pairs([(0, 1.0), (4, 6.0), (4, 8.0)]))];
+    let found = points_at_both_layers(&leaf("X").within(5.0, 10.0), &bound);
+    assert!(several_values(&found, &Operator::Or, 4), "{found:?}");
+    assert_eq!(
+        points_at_both_layers(&leaf("X").greater(5.0), &bound),
+        Ok(pairs([(4, 6.0), (4, 8.0)]))
+    );
+}
+
+#[test]
+fn the_layers_refuse_points_beside_intervals_or_of_another_dtype() {
+    let events = bindings().points("n", [TimePointEvent::new(0, 1_i64)]);
+    let points = events.get("p").unwrap();
+    let integers = events.get("n").unwrap();
+    let a = events.get("a").unwrap();
+    for arguments in [[points, a], [points, integers]] {
+        assert!(matches!(
+            events.apply(&Operator::Or, &arguments),
+            Err(EvaluationError::NotImplemented { .. })
+        ));
+    }
+    let mut sequences = sequences();
+    sequences.push(Sequence::from(TimePointSequence::from_events(
+        "n",
+        vec![TimePointEvent::new(0, 1_i64)],
+    )));
+    let bindings = over(&sequences);
+    let points = bindings.get("p").unwrap();
+    let integers = bindings.get("n").unwrap();
+    let a = bindings.get("a").unwrap();
+    for arguments in [[points, a], [points, integers]] {
+        assert!(matches!(
+            bindings.apply(&Operator::And, &arguments),
+            Err(EvaluationError::NotImplemented { .. })
+        ));
+    }
+}
+
+#[test]
+fn within_keeps_exactly_the_points_from_its_low_bound_to_before_its_high_bound() {
+    let bound = [(
+        "X",
+        pairs([
+            (0, 4.5),
+            (1, 5.0),
+            (2, 7.0),
+            (3, 10.0),
+            (4, f64::NAN),
+            (5, 9.999),
+            (6, 12.0),
+        ]),
+    )];
+    assert_eq!(
+        points_at_both_layers(&leaf("X").within(5.0, 10.0), &bound),
+        Ok(pairs([(1, 5.0), (2, 7.0), (5, 9.999)]))
+    );
+}
+
+#[test]
+fn the_comparisons_built_handle_the_ends_of_the_integer_range() {
+    let bound = [("X", pairs([(0, i64::MIN), (1, 0), (2, i64::MAX)]))];
+    let at = |expression: Expression| -> Vec<i64> {
+        points_at_both_layers(&expression, &bound)
+            .unwrap()
+            .iter()
+            .map(TimePointEvent::timestamp)
+            .collect()
+    };
+    assert_eq!(at(leaf("X").within(i64::MIN, i64::MAX)), [0, 1]);
+    assert_eq!(at(leaf("X").less_or_equal(i64::MAX)), [0, 1, 2]);
+    assert_eq!(at(leaf("X").greater_or_equal(i64::MIN)), [0, 1, 2]);
+    assert_eq!(at(leaf("X").not_equals(i64::MIN)), [1, 2]);
+    assert_eq!(at(leaf("X").is_in([i64::MAX, i64::MIN]).unwrap()), [0, 2]);
+}
+
+/// A comparison built from the primitives, and the direct filter it stands for.
+type Built = (Expression, Box<dyn Fn(f64) -> bool>);
+
+/// A random comparison built over `X`, with constants from `draw`.
+fn random_built(random: &mut common::Random, draw: impl Fn(&mut common::Random) -> f64) -> Built {
+    let x = leaf("X");
+    let first = draw(random);
+    let second = draw(random);
+    match random.below(5) {
+        0 => (x.less_or_equal(first), Box::new(move |v| v <= first)),
+        1 => (x.greater_or_equal(first), Box::new(move |v| v >= first)),
+        // A NaN is below and above nothing, so it is not `≠` either: not `v != first`.
+        2 => (
+            x.not_equals(first),
+            Box::new(move |v| {
+                matches!(
+                    v.partial_cmp(&first),
+                    Some(core::cmp::Ordering::Less | core::cmp::Ordering::Greater)
+                )
+            }),
+        ),
+        3 => (
+            x.within(first, second),
+            Box::new(move |v| first <= v && v < second),
+        ),
+        _ => {
+            let values: Vec<f64> = (0..1 + random.below(3)).map(|_| draw(random)).collect();
+            let expression = x.is_in(values.clone()).expect("at least one value");
+            (expression, Box::new(move |v| values.contains(&v)))
+        }
+    }
+}
+
+#[test]
+fn random_comparisons_built_agree_with_a_direct_filter_at_both_layers() {
+    for_each_seed(property_cases(), |random, _| {
+        let draw = |random: &mut common::Random| match random.below(8) {
+            0 => f64::NAN,
+            1 => -0.0,
+            drawn => drawn as f64 / 2.0 - 2.0,
+        };
+        // An instant drawn again repeats its value: one value per instant.
+        let mut by_instant: BTreeMap<i64, f64> = BTreeMap::new();
+        let points: Vec<TimePointEvent<f64>> = (0..random.below(12))
+            .map(|_| {
+                let instant = random.between(-4, 8);
+                let value = *by_instant.entry(instant).or_insert_with(|| draw(random));
+                TimePointEvent::new(instant, value)
+            })
+            .collect();
+        let (expression, keeps) = random_built(random, draw);
+        let mut expected = points.clone();
+        expected.sort_by_key(TimePointEvent::timestamp);
+        expected.retain(|point| keeps(*point.value()));
+        // A set operator gives one point per instant; `is_in` of one value
+        // is the value operator `=` alone, which keeps every point.
+        if !matches!(
+            expression,
+            Expression::Apply {
+                operator: Operator::Equals { .. },
+                ..
+            }
+        ) {
+            expected.dedup_by_key(|point| point.timestamp());
+        }
+        let found = points_at_both_layers(&expression, &[("X", points)])
+            .unwrap_or_else(|error| panic!("{expression}: {error}"));
+        let bits = |points: &[TimePointEvent<f64>]| -> Vec<(i64, u64)> {
+            points
+                .iter()
+                .map(|point| (point.timestamp(), point.value().to_bits()))
+                .collect()
+        };
+        assert_eq!(bits(&found), bits(&expected), "{expression}");
+    });
+}
+
+#[test]
+fn each_comparison_built_is_written_as_its_expansion() {
+    let x = || leaf("X");
+    let cases = [
+        (x().less_or_equal(5.0), "X < 5.0 ∨ X = 5.0"),
+        (x().greater_or_equal(5_i64), "X > 5 ∨ X = 5"),
+        (x().not_equals("off"), "X < \"off\" ∨ X > \"off\""),
+        (x().within(5.0, 10.0), "(X > 5.0 ∨ X = 5.0) ∧ X < 10.0"),
+        (x().is_in([1_i64, 2, 3]).unwrap(), "X = 1 ∨ X = 2 ∨ X = 3"),
+        (x().is_in([1_i64]).unwrap(), "X = 1"),
+        (
+            x().shift(2).within(0.0, 1.0),
+            "(shift(X, 2) > 0.0 ∨ shift(X, 2) = 0.0) ∧ shift(X, 2) < 1.0",
+        ),
+    ];
+    for (expression, written) in cases {
+        assert_eq!(expression.to_string(), written);
+        let read = tokens(written).and_then(|tokens| parse(&tokens));
+        assert_eq!(read, Ok(expression), "{written}");
+    }
+}
+
+#[test]
+fn is_in_of_no_value_is_no_expression() {
+    assert_eq!(leaf("X").is_in(Vec::<f64>::new()), None);
+    assert_eq!(leaf("X").is_in(core::iter::empty::<i64>()), None);
+}
+
+#[test]
+fn a_comparison_built_reads_its_leaf_once_in_a_graph() {
+    let layer = Counting::new(EventBindings::new().points(
+        "X",
+        [TimePointEvent::new(0, 5.0), TimePointEvent::new(1, 11.0)],
+    ));
+    let graph = Graph::compile([output("range", leaf("X").within(5.0, 10.0))], &layer).unwrap();
+    let outputs = graph.evaluate(&layer).unwrap();
+    assert_eq!(
+        outputs[0].1.as_points(),
+        Some(&[TimePointEvent::new(0, Value::from(5.0))][..])
+    );
+    assert_eq!(*layer.reads.borrow(), BTreeMap::from([("X".to_owned(), 1)]));
+}
+
+// `state_active_between`: points to an interval sequence.
+
+/// Point lists bound under their names at both layers.
+#[derive(Default)]
+struct BothLayers {
+    events: EventBindings,
+    sequences: Vec<Sequence>,
+}
+
+impl BothLayers {
+    fn points<T>(mut self, name: &str, points: Vec<TimePointEvent<T>>) -> Self
+    where
+        T: chronoloom::PointValue + Into<Value>,
+        Sequence: From<TimePointSequence<T>>,
+    {
+        self.events = self.events.points(name, points.clone());
+        self.sequences
+            .push(Sequence::from(TimePointSequence::from_events(name, points)));
+        self
+    }
+
+    /// `expression` evaluated at both layers, as the bounds of its
+    /// intervals, checked to be the same at both and the sequence to be
+    /// closed, observed over everything, with no unit.
+    fn intervals(&self, expression: &Expression) -> Vec<(i64, i64)> {
+        let events = expression
+            .evaluate(&self.events)
+            .expect("the leaves are bound to points");
+        let events: Vec<(i64, i64)> = intervals(&events)
+            .iter()
+            .map(TimeIntervalEvent::bounds)
+            .collect();
+        let sequence = expression
+            .evaluate(&over(&self.sequences))
+            .expect("the leaves are point sequences");
+        let timeline = sequence
+            .as_time_interval()
+            .expect("the result is an interval sequence");
+        assert_eq!(timeline.label(), expression.to_string());
+        assert_eq!(timeline.unit(), None);
+        assert!(!timeline.is_open());
+        assert_eq!(
+            timeline.observation_time(),
+            Some(ObservationTime::everything())
+        );
+        let sequences: Vec<(i64, i64)> = timeline.iter().map(TimeIntervalEvent::bounds).collect();
+        assert_eq!(events, sequences, "{expression}");
+        events
+    }
+}
+
+fn texts(pairs: impl IntoIterator<Item = (i64, &'static str)>) -> Vec<TimePointEvent<String>> {
+    pairs
+        .into_iter()
+        .map(|(timestamp, text)| TimePointEvent::new(timestamp, text.to_owned()))
+        .collect()
+}
+
+fn motion_between() -> Expression {
+    Expression::state_active_between(leaf("motion").equals("start"), leaf("motion").equals("end"))
+}
+
+#[test]
+fn state_active_between_takes_points_of_any_dtypes_and_gives_intervals() {
+    let operator = Operator::StateActiveBetween;
+    let text = Shape::Points(DType::Text);
+    assert_eq!(operator.signature(&[POINTS, POINTS]), Ok(Shape::Intervals));
+    assert_eq!(operator.signature(&[text, POINTS]), Ok(Shape::Intervals));
+    assert_eq!(
+        operator.signature(&[Shape::Points(DType::Bool), Shape::Points(DType::Integer)]),
+        Ok(Shape::Intervals)
+    );
+    for shapes in [
+        vec![Shape::Intervals, POINTS],
+        vec![POINTS, Shape::Intervals],
+        vec![Shape::Intervals, Shape::Intervals],
+    ] {
+        let error = operator.signature(&shapes).unwrap_err();
+        assert!(
+            matches!(&error, ShapeError::WrongShape { operator: named, found, node }
+                if *named == operator && *found == shapes && node == "state_active_between(_, _)"),
+            "{shapes:?}: {error:?}"
+        );
+    }
+    for shapes in [vec![], vec![POINTS], vec![POINTS, POINTS, POINTS]] {
+        let error = operator.signature(&shapes).unwrap_err();
+        assert!(
+            matches!(&error, ShapeError::Arity { minimum: 2, maximum: Some(2), found, .. }
+                if *found == shapes.len()),
+            "{shapes:?}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn state_active_between_is_a_shape_operator_reading_an_unbounded_future() {
+    let operator = Operator::StateActiveBetween;
+    assert_eq!(operator.category(), Category::Shape);
+    assert_eq!(operator.causality(), Causality::UnboundedFuture);
+    assert_eq!(operator.expand(&[leaf("a"), leaf("b")]), None);
+    assert_eq!(
+        Expression::state_active_between(leaf("a"), leaf("b").shift(-3))
+            .transform(1, 2)
+            .causality(),
+        Causality::UnboundedFuture
+    );
+    assert_eq!(
+        Expression::state_active_between(leaf("a"), leaf("b")),
+        Expression::apply(operator, vec![leaf("a"), leaf("b")])
+    );
+}
+
+#[test]
+fn state_active_between_is_written_as_a_call_and_reads_back() {
+    let cases = [
+        (
+            motion_between(),
+            "state_active_between(motion = \"start\", motion = \"end\")",
+        ),
+        (
+            Expression::state_active_between(leaf("a").or(leaf("b")), leaf("c").shift(-2)),
+            "state_active_between(a ∨ b, shift(c, -2))",
+        ),
+        (
+            !Expression::state_active_between(leaf("X"), leaf("X")).and(leaf("i")),
+            "¬(state_active_between(X, X) ∧ i)",
+        ),
+        (
+            Expression::state_active_between(leaf("door open"), leaf("X")),
+            "state_active_between(\"door open\", X)",
+        ),
+    ];
+    for (expression, written) in cases {
+        assert_eq!(expression.to_string(), written);
+        let read = tokens(written).and_then(|tokens| parse(&tokens));
+        assert_eq!(read, Ok(expression), "{written}");
+    }
+}
+
+#[test]
+fn state_active_between_reads_one_sequence_twice_at_both_layers() {
+    // The motion example: starts at 1, 3 and 9, ends at 5 and 7.
+    let motion = texts([
+        (1, "start"),
+        (3, "start"),
+        (5, "end"),
+        (7, "end"),
+        (9, "start"),
+    ]);
+    let layers = BothLayers::default().points("motion", motion);
+    assert_eq!(layers.intervals(&motion_between()), [(1, 5)]);
+}
+
+#[test]
+fn state_active_between_of_a_sequence_and_itself_is_each_of_its_instants() {
+    let layers = BothLayers::default().points("X", pairs([(2, 1.0), (5, 2.0), (6, 3.0), (6, 4.0)]));
+    assert_eq!(
+        layers.intervals(&Expression::state_active_between(leaf("X"), leaf("X"))),
+        [(2, 3), (5, 7)]
+    );
+}
+
+/// The instants of the starts, of the ends, and the bounds of the spans
+/// expected between them.
+type BetweenCase = (Vec<i64>, Vec<i64>, Vec<(i64, i64)>);
+
+#[test]
+fn state_active_between_at_both_layers_in_its_edge_cases() {
+    let between = || Expression::state_active_between(leaf("start"), leaf("end"));
+    let cases: [BetweenCase; 10] = [
+        // A start and an end at one instant.
+        (vec![4], vec![4], vec![(4, 5)]),
+        // Back-to-back episodes merge: open from 1, the end at 4 closes and
+        // the start at 4 reopens.
+        (vec![1, 4], vec![4, 8], vec![(1, 8)]),
+        (vec![1, 4, 8], vec![4, 8, 10], vec![(1, 10)]),
+        // Repeated starts and ends.
+        (vec![1, 1, 2, 3], vec![6, 6, 8], vec![(1, 6)]),
+        // No start, no end, or a start never closed.
+        (vec![], vec![1, 2], vec![]),
+        (vec![1, 2], vec![], vec![]),
+        (vec![5], vec![2], vec![]),
+        // A start at `i64::MAX` opens nothing.
+        (vec![i64::MAX], vec![i64::MAX], vec![]),
+        // An end at `i64::MIN` closes nothing, unless a start shares it.
+        (vec![0], vec![i64::MIN, 3], vec![(0, 3)]),
+        (
+            vec![i64::MIN],
+            vec![i64::MIN, i64::MAX],
+            vec![(i64::MIN, i64::MIN + 1)],
+        ),
+    ];
+    for (starts, ends, expected) in cases {
+        let layers = BothLayers::default()
+            .points(
+                "start",
+                starts
+                    .iter()
+                    .map(|&at| TimePointEvent::new(at, true))
+                    .collect(),
+            )
+            .points(
+                "end",
+                ends.iter()
+                    .map(|&at| TimePointEvent::new(at, 0_i64))
+                    .collect(),
+            );
+        assert_eq!(
+            layers.intervals(&between()),
+            expected,
+            "{starts:?} {ends:?}"
+        );
+    }
+}
+
+#[test]
+fn state_active_between_takes_two_dtypes_and_feeds_the_set_operators() {
+    let layers = BothLayers::default()
+        .points("door", texts([(0, "opened"), (10, "opened")]))
+        .points(
+            "temperature",
+            pairs([(4, 21.5), (12, f64::NAN), (30, 19.0)]),
+        );
+    let open = Expression::state_active_between(leaf("door"), leaf("temperature"));
+    assert_eq!(layers.intervals(&open), [(0, 4), (10, 12)]);
+    assert_eq!(
+        layers.intervals(&!open.clone()),
+        [(i64::MIN, 0), (4, 10), (12, i64::MAX)]
+    );
+}
+
+#[test]
+fn state_active_between_reads_its_leaf_once_in_a_graph() {
+    let layer =
+        Counting::new(EventBindings::new().points("motion", texts([(1, "start"), (5, "end")])));
+    let graph = Graph::compile([output("moving", motion_between())], &layer).unwrap();
+    let outputs = graph.evaluate(&layer).unwrap();
+    assert_eq!(intervals(&outputs[0].1), [span(1, 5)]);
+    assert_eq!(
+        *layer.reads.borrow(),
+        BTreeMap::from([("motion".to_owned(), 1)])
+    );
+}
+
+#[test]
+fn random_state_active_between_agrees_with_its_definition_at_both_layers() {
+    for_each_seed(property_cases(), |random, _| {
+        let draw = |random: &mut common::Random| -> Vec<TimePointEvent<i64>> {
+            let drawn = random.below(8);
+            (0..drawn)
+                .map(|_| TimePointEvent::new(random.between(0, 16), random.between(0, 2)))
+                .collect()
+        };
+        let points = draw(random);
+        let other = draw(random);
+        let layers = BothLayers::default()
+            .points("X", points.clone())
+            .points("Y", other.clone());
+        // Two sequences, one sequence twice, and one sequence split by value.
+        let cases = [
+            (
+                Expression::state_active_between(leaf("X"), leaf("Y")),
+                points.clone(),
+                other.clone(),
+            ),
+            (
+                Expression::state_active_between(leaf("X"), leaf("X")),
+                points.clone(),
+                points.clone(),
+            ),
+            (
+                Expression::state_active_between(leaf("X").equals(1_i64), leaf("X").equals(0_i64)),
+                points
+                    .iter()
+                    .filter(|point| *point.value() == 1)
+                    .cloned()
+                    .collect(),
+                points
+                    .iter()
+                    .filter(|point| *point.value() == 0)
+                    .cloned()
+                    .collect(),
+            ),
+        ];
+        for (expression, starts, ends) in cases {
+            let result = layers.intervals(&expression);
+            assert_eq!(
+                state_active_between_oracle::covered(result.iter().copied()),
+                state_active_between_oracle::active_instants(&starts, &ends, 0..16),
+                "{expression} over {points:?} and {other:?}"
+            );
+            // Normalized: no two spans overlapping or touching.
+            assert!(result.windows(2).all(|pair| pair[0].1 < pair[1].0));
         }
     });
 }

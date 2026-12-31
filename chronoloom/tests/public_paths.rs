@@ -11,7 +11,9 @@ use chronoloom::configuration;
 use chronoloom::expression::OperatorError as ExpressionOperatorError;
 use chronoloom::primitives::interval::operators::{and, not, or, shift, transform};
 use chronoloom::primitives::interval::{IntervalError, TimeIntervalEvent};
-use chronoloom::primitives::time_point::operators::shift as shift_points;
+use chronoloom::primitives::time_point::operators::{
+    and as and_points, or as or_points, shift as shift_points, SameValue, SeveralValuesError,
+};
 use chronoloom::primitives::time_point::TimePointEvent;
 use chronoloom::primitives::{
     DType as PrimitivesDType, Event, PointValue as PrimitivesPointValue, Temporal, Timestamp,
@@ -22,27 +24,29 @@ use chronoloom::sequences::interval::operators::{
     transform as transform_timeline,
 };
 use chronoloom::sequences::interval::TimeIntervalSequence;
-use chronoloom::sequences::time_point::operators::shift as shift_point_sequence;
+use chronoloom::sequences::time_point::operators::{
+    and as and_point_sequences, or as or_point_sequences, shift as shift_point_sequence,
+};
 use chronoloom::sequences::time_point::TimePointSequence;
 use chronoloom::sequences::OperatorError as SequencesOperatorError;
 use chronoloom::sequences::{
     DType as SequencesDType, PointValue as SequencesPointValue, Sequence as SequencesSequence,
     SequenceError as SequencesSequenceError, Unit as SequencesUnit,
 };
-use chronoloom::stream_system::{DatasetMode, PointValue, RecordError, Sequence};
+use chronoloom::stream_system::{DatasetMode, DeriveError, PointValue, RecordError, Sequence};
 use chronoloom::{
     DType as RootDType, DatasetMode as RootDatasetMode, StreamSystem as RootStreamSystem,
 };
 use chronoloom::{
-    Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
-    ValueTypeError as RootValueTypeError,
-};
-use chronoloom::{
-    IntervalError as RootError, PointValue as RootPointValue, RecordError as RootRecordError,
-    Sequence as RootSequence, SequenceError as RootSequenceError,
+    DeriveError as RootDeriveError, IntervalError as RootError, PointValue as RootPointValue,
+    RecordError as RootRecordError, Sequence as RootSequence, SequenceError as RootSequenceError,
     TimeIntervalEvent as RootIntervalEvent, TimeIntervalSequence as RootIntervalSequence,
     TimePointEvent as RootPointEvent, TimePointSequence as RootPointSequence,
     Timestamp as RootTimestamp, Unit as RootUnit,
+};
+use chronoloom::{
+    Event as RootEvent, Temporal as RootTemporal, Value as RootValue,
+    ValueTypeError as RootValueTypeError,
 };
 
 /// Compiling the imports above is the real assertion; this only gives the
@@ -95,6 +99,10 @@ fn the_sequences_paths_name_the_same_items_as_the_old_ones() {
     same(
         core::marker::PhantomData::<SequencesOperatorError>,
         core::marker::PhantomData::<ExpressionOperatorError>,
+    );
+    same(
+        core::marker::PhantomData::<DeriveError>,
+        core::marker::PhantomData::<RootDeriveError>,
     );
     same(
         core::marker::PhantomData::<Value>,

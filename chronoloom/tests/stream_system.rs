@@ -1,5 +1,6 @@
 //! A stream system: its mode and its sequences by label, recording by
-//! delegating to them, and evaluating expressions over them.
+//! delegating to them, evaluating expressions over them and deriving streams
+//! from them.
 
 #[path = "common/random.rs"]
 mod common;
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::error::Error as _;
 
 use chronoloom::expression::{EvaluationError, Expression, SequenceBindings, ShapeError};
-use chronoloom::stream_system::{DatasetMode, RecordError, StreamSystem};
+use chronoloom::stream_system::{DatasetMode, DeriveError, RecordError, StreamSystem};
 use chronoloom::{
     DType, Event, IntervalError, ObservationTime, Sequence, SequenceError, TimeIntervalSequence,
     TimePointEvent, TimePointSequence, Value,
@@ -1028,4 +1029,290 @@ fn inserting_a_result_widens_the_system_unless_it_is_narrowed_first() {
     assert_observed_over(&system, Some(window));
     assert_eq!(system.intervals("a ∧ b").unwrap()[0].bounds(), (5, 10));
     assert!(!system.intervals("a").unwrap().is_observed(500));
+}
+
+// Deriving streams
+
+/// A system observed over `[0, 100)`: `a` recording `[0, 10)`, `b`
+/// `[5, 30)`, and `p`, float points at 5 and 60.
+fn derivable() -> StreamSystem {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::new("b"))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::<f64>::new("p"))
+        .unwrap();
+    system
+        .record_batch(batch([
+            ("a", vec![interval(0, Some(10))]),
+            ("b", vec![interval(5, Some(30))]),
+            ("p", vec![point(5, 1.5_f64), point(60, 2.5_f64)]),
+        ]))
+        .unwrap();
+    system.set_observation_time(observed(0, 100)).unwrap();
+    system
+}
+
+fn output(name: &str, expression: Expression) -> (String, Expression) {
+    (name.to_owned(), expression)
+}
+
+#[test]
+fn derive_inserts_every_output_narrowed_to_the_system_observation_time() {
+    let window = observed(0, 100);
+    let mut system = derivable();
+    let before = system.clone();
+    let both = Expression::leaf("a").and(Expression::leaf("b"));
+    let not_a = !Expression::leaf("a");
+    let later = Expression::leaf("p").shift(50);
+
+    system
+        .derive([
+            output("both", both.clone()),
+            output("not a", not_a.clone()),
+            output("later", later.clone()),
+        ])
+        .unwrap();
+
+    assert_observed_over(&system, Some(window));
+    assert_eq!(system.len(), before.len() + 3);
+    for (name, expression) in [("both", both), ("not a", not_a), ("later", later)] {
+        let mut expected = before
+            .evaluate(&expression)
+            .unwrap()
+            .with_observation_time(window);
+        expected.set_label(name);
+        assert_eq!(system.get(name), Some(&expected), "{name}");
+    }
+    assert_eq!(system.intervals("both").unwrap()[0].bounds(), (5, 10));
+    // `¬a` is cut to the window rather than reaching the end of time.
+    let not_a = system.intervals("not a").unwrap();
+    assert_eq!(not_a.len(), 1);
+    assert_eq!(not_a[0].bounds(), (10, 100));
+    assert!(!not_a.is_observed(100));
+    // The point shifted to 110 is outside the window and dropped.
+    let later = system.points::<f64>("later").unwrap();
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].timestamp(), 55);
+    // The streams read are untouched.
+    for label in before.labels() {
+        assert_eq!(system.get(label), before.get(label), "{label}");
+    }
+}
+
+#[test]
+fn derive_outputs_read_the_streams_and_not_each_other() {
+    let mut system = derivable();
+    system
+        .derive([output("copy of a", Expression::leaf("a"))])
+        .unwrap();
+    let mut copy = system.get("a").unwrap().clone();
+    copy.set_label("copy of a");
+    assert_eq!(system.get("copy of a"), Some(&copy));
+
+    let before = system.clone();
+    assert_eq!(
+        system.derive([
+            output("x", !Expression::leaf("a")),
+            output("y", !Expression::leaf("x")),
+        ]),
+        Err(DeriveError::Evaluation(EvaluationError::Shape(vec![
+            ShapeError::UnknownStream {
+                name: "x".to_owned()
+            }
+        ])))
+    );
+    assert_eq!(system, before);
+}
+
+#[test]
+fn derive_changes_nothing_on_any_error() {
+    let mut system = derivable();
+    let before = system.clone();
+
+    assert_eq!(
+        system.derive([
+            output("fresh", !Expression::leaf("a")),
+            output("b", !Expression::leaf("a")),
+        ]),
+        Err(DeriveError::Duplicate {
+            label: "b".to_owned()
+        })
+    );
+    assert_eq!(system, before);
+
+    assert_eq!(
+        system.derive([
+            output("twice", !Expression::leaf("a")),
+            output("twice", !Expression::leaf("b")),
+        ]),
+        Err(DeriveError::Evaluation(EvaluationError::Shape(vec![
+            ShapeError::DuplicateOutput {
+                name: "twice".to_owned()
+            }
+        ])))
+    );
+    assert_eq!(system, before);
+
+    assert_eq!(
+        system.derive([
+            output("fine", !Expression::leaf("a")),
+            output("unknown", Expression::leaf("z").and(Expression::leaf("a"))),
+        ]),
+        Err(DeriveError::Evaluation(EvaluationError::Shape(vec![
+            ShapeError::UnknownStream {
+                name: "z".to_owned()
+            }
+        ])))
+    );
+    assert_eq!(system, before);
+
+    // The first taken name in the order given, not in label order.
+    assert_eq!(
+        system.derive([
+            output("p", !Expression::leaf("a")),
+            output("a", !Expression::leaf("b")),
+        ]),
+        Err(DeriveError::Duplicate {
+            label: "p".to_owned()
+        })
+    );
+    assert_eq!(system, before);
+
+    // A taken name is reported before a name given twice and an unknown leaf.
+    assert_eq!(
+        system.derive([
+            output("twice", !Expression::leaf("a")),
+            output("b", !Expression::leaf("a")),
+            output("twice", Expression::leaf("z")),
+        ]),
+        Err(DeriveError::Duplicate {
+            label: "b".to_owned()
+        })
+    );
+    assert_eq!(system, before);
+
+    // An open span in `a`: operators refuse it when evaluating.
+    system.record_stream_event("a", interval(50, None)).unwrap();
+    let open = system.clone();
+    let refused = system.derive([
+        output("fine", Expression::leaf("p").shift(1)),
+        output("not a", !Expression::leaf("a")),
+    ]);
+    assert!(
+        matches!(
+            refused,
+            Err(DeriveError::Evaluation(EvaluationError::Operator(_)))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(system, open);
+}
+
+#[test]
+fn derive_over_a_system_observed_over_no_instant_gives_empty_unobserved_results() {
+    let mut system = StreamSystem::batch();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimePointSequence::<i64>::new("p"))
+        .unwrap();
+
+    system
+        .derive([
+            output("not a", !Expression::leaf("a")),
+            output("later", Expression::leaf("p").shift(3)),
+        ])
+        .unwrap();
+
+    assert_observed_over(&system, None);
+    let not_a = system.intervals("not a").unwrap();
+    assert!(not_a.is_empty());
+    assert_eq!(not_a.label(), "not a");
+    assert!(system.points::<i64>("later").unwrap().is_empty());
+}
+
+#[test]
+fn derive_in_live_mode_inserts_every_output_narrowed_as_in_batch_mode() {
+    let mut system = StreamSystem::live();
+    system
+        .insert_stream(TimeIntervalSequence::new("a"))
+        .unwrap();
+    system
+        .insert_stream(TimeIntervalSequence::new("b"))
+        .unwrap();
+    system
+        .record_batch(batch([
+            ("a", vec![interval(0, Some(10)), interval(20, None)]),
+            ("b", vec![interval(5, Some(15))]),
+        ]))
+        .unwrap();
+    let window = observed(0, 40);
+    system.set_observation_time(window).unwrap();
+    assert!(system.intervals("a").unwrap().is_open());
+
+    system
+        .derive([
+            output("not b", !Expression::leaf("b")),
+            output("copy of a", Expression::leaf("a")),
+        ])
+        .unwrap();
+
+    assert_eq!(system.mode(), DatasetMode::Live);
+    assert_observed_over(&system, Some(window));
+    let not_b: Vec<(i64, i64)> = system
+        .intervals("not b")
+        .unwrap()
+        .iter()
+        .map(|span| span.bounds())
+        .collect();
+    assert_eq!(not_b, [(0, 5), (15, 40)]);
+    let mut copy = system.get("a").unwrap().clone();
+    copy.set_label("copy of a");
+    assert_eq!(system.get("copy of a"), Some(&copy));
+    assert!(system.intervals("copy of a").unwrap().is_open());
+}
+
+#[test]
+fn derive_with_no_outputs_changes_nothing() {
+    let mut system = derivable();
+    let before = system.clone();
+    system.derive([]).unwrap();
+    assert_eq!(system, before);
+
+    let mut empty = StreamSystem::live();
+    empty.derive([]).unwrap();
+    assert_eq!(empty, StreamSystem::live());
+}
+
+#[test]
+fn derive_errors_describe_themselves_and_their_source() {
+    let duplicate = DeriveError::Duplicate {
+        label: "b".to_owned(),
+    };
+    assert_eq!(
+        duplicate.to_string(),
+        "the system already holds a stream labelled `b`, the name of an output"
+    );
+    assert!(duplicate.source().is_none());
+
+    let cause = EvaluationError::UnknownStream {
+        name: "z".to_owned(),
+    };
+    let evaluation = DeriveError::Evaluation(cause.clone());
+    assert_eq!(
+        evaluation.to_string(),
+        format!("the outputs do not evaluate: {cause}")
+    );
+    assert_eq!(
+        evaluation.source().map(ToString::to_string),
+        Some(cause.to_string())
+    );
+    let keys: HashSet<DeriveError> = [duplicate.clone(), evaluation, duplicate].into();
+    assert_eq!(keys.len(), 2);
 }

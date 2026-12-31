@@ -4,13 +4,19 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use super::super::comparison::{self, Comparison};
 use super::super::errors::EvaluationError;
 use super::super::layer::Layer;
 use super::super::operator::Operator;
 use super::super::shape::Shape;
+use crate::primitives::time_point::operators::{SameValue, SeveralValuesError};
+use crate::primitives::{PointValue, Value};
 use crate::sequences::interval::operators as interval;
 use crate::sequences::time_point::operators as time_point;
-use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequence};
+use crate::sequences::{
+    match_sequence, ObservationTime, OperatorError, Sequence, TimeIntervalSequence,
+    TimePointSequence,
+};
 
 /// The layer of sequences: a collection of [`Sequence`]s, each leaf of an
 /// [`Expression`] the label of one, evaluated by the operators on sequences
@@ -24,8 +30,14 @@ use crate::sequences::{match_sequence, OperatorError, Sequence, TimeIntervalSequ
 /// sequence observed over [`ObservationTime::everything`], nothing in it
 /// unknown, with no unit, as the `operators` modules say.
 ///
-/// Every operator is implemented: `¬`, `∧`, `∨` and `transform` over
-/// interval sequences, `shift` over interval sequences and point sequences.
+/// Every operator is implemented: `=`, `<` and `>` over point sequences of
+/// the dtype of their constant, `¬` and `transform` over interval sequences,
+/// `∧` and `∨` over interval sequences and over point sequences of one dtype,
+/// `shift` over interval sequences and point sequences, `state_active_between`
+/// over point sequences of any two dtypes, giving a closed interval sequence.
+/// `∧` or `∨` over point sequences that finds two or more values at an
+/// instant of its result is [`EvaluationError::SeveralValues`] at the first
+/// such instant, as [`Operator`] says.
 /// An interval sequence with an open interval is not supported by the operators yet: an operator given
 /// one gives [`EvaluationError::Operator`] holding
 /// [`OperatorError::OpenInterval`] with its label. A leaf only read is
@@ -116,13 +128,16 @@ impl Layer for SequenceBindings<'_> {
     }
 
     fn implements(&self, operator: &Operator, arguments: &[Shape]) -> bool {
-        let _ = arguments;
         match operator {
+            Operator::Equals { constant }
+            | Operator::Less { constant }
+            | Operator::Greater { constant } => arguments == [Shape::Points(constant.dtype())],
             Operator::Not
             | Operator::And
             | Operator::Or
             | Operator::Shift { .. }
-            | Operator::Transform { .. } => true,
+            | Operator::Transform { .. }
+            | Operator::StateActiveBetween => true,
         }
     }
 
@@ -141,51 +156,83 @@ impl Layer for SequenceBindings<'_> {
         arguments: &[&Sequence],
     ) -> Result<Sequence, EvaluationError> {
         let label = operator.label();
-        let timelines: Option<Vec<&TimeIntervalSequence>> = arguments
+        let not_implemented = || EvaluationError::NotImplemented {
+            operator: operator.clone(),
+            layer: self.name().to_owned(),
+            found: arguments
+                .iter()
+                .map(|argument| shape_of(argument))
+                .collect(),
+        };
+        if let (Some((comparison, constant)), [only]) = (operator.comparison(), arguments) {
+            return match_sequence!(
+                *only,
+                points => filtered(points, comparison, constant, label).ok_or_else(not_implemented),
+                _interval_sequence => Err(not_implemented())
+            );
+        }
+        let interval_sequences: Option<Vec<&TimeIntervalSequence>> = arguments
             .iter()
             .map(|argument| argument.as_time_interval())
             .collect();
-        let timeline: Result<TimeIntervalSequence, OperatorError> =
-            match (operator, arguments, timelines.as_deref()) {
-                (Operator::Not, _, Some([only])) => interval::not(only, label),
-                (Operator::And, _, Some([first, second, rest @ ..])) => {
-                    interval::and(first, second, label.clone()).and_then(|start| {
-                        rest.iter().try_fold(start, |result, next| {
-                            interval::and(&result, next, label.clone())
-                        })
+        let interval_sequence: Result<TimeIntervalSequence, OperatorError> = match (
+            operator,
+            arguments,
+            interval_sequences.as_deref(),
+        ) {
+            (Operator::Not, _, Some([only])) => interval::not(only, label),
+            (Operator::And, _, Some([first, second, rest @ ..])) => {
+                interval::and(first, second, label.clone()).and_then(|start| {
+                    rest.iter().try_fold(start, |result, next| {
+                        interval::and(&result, next, label.clone())
                     })
-                }
-                (Operator::Or, _, Some([first, second, rest @ ..])) => {
-                    interval::or(first, second, label.clone()).and_then(|start| {
-                        rest.iter().try_fold(start, |result, next| {
-                            interval::or(&result, next, label.clone())
-                        })
+                })
+            }
+            (Operator::Or, _, Some([first, second, rest @ ..])) => {
+                interval::or(first, second, label.clone()).and_then(|start| {
+                    rest.iter().try_fold(start, |result, next| {
+                        interval::or(&result, next, label.clone())
                     })
-                }
-                (Operator::Shift { alpha }, [only], _) => {
-                    return match_sequence!(
-                        *only,
-                        points => Ok(Sequence::from(time_point::shift(points, *alpha, label))),
-                        timeline => interval::shift(timeline, *alpha, label)
-                            .map(Sequence::from)
-                            .map_err(EvaluationError::Operator)
-                    );
-                }
-                (Operator::Transform { alpha, beta }, _, Some([only])) => {
-                    interval::transform(only, *alpha, *beta, label)
-                }
-                _ => {
-                    return Err(EvaluationError::NotImplemented {
-                        operator: operator.clone(),
-                        layer: self.name().to_owned(),
-                        found: arguments
-                            .iter()
-                            .map(|argument| shape_of(argument))
-                            .collect(),
-                    })
-                }
-            };
-        timeline
+                })
+            }
+            (Operator::Shift { alpha }, [only], _) => {
+                return match_sequence!(
+                    *only,
+                    points => Ok(Sequence::from(time_point::shift(points, *alpha, label))),
+                    interval_sequence => interval::shift(interval_sequence, *alpha, label)
+                        .map(Sequence::from)
+                        .map_err(EvaluationError::Operator)
+                );
+            }
+            (Operator::Transform { alpha, beta }, _, Some([only])) => {
+                interval::transform(only, *alpha, *beta, label)
+            }
+            (Operator::StateActiveBetween, [start, end], _) => {
+                return match_sequence!(
+                    *start,
+                    start => match_sequence!(
+                        *end,
+                        end => Ok(Sequence::from(time_point::state_active_between(start, end, label))),
+                        _interval_sequence => Err(not_implemented())
+                    ),
+                    _interval_sequence => Err(not_implemented())
+                );
+            }
+            (Operator::And | Operator::Or, [first, rest @ ..], None) => {
+                return match_sequence!(
+                    *first,
+                    points => combined(operator, points, rest, label)
+                        .ok_or_else(not_implemented)?
+                        .map_err(|error| EvaluationError::SeveralValues {
+                            operator: operator.clone(),
+                            timestamp: error.timestamp,
+                        }),
+                    _interval_sequence => Err(not_implemented())
+                );
+            }
+            _ => return Err(not_implemented()),
+        };
+        interval_sequence
             .map(Sequence::from)
             .map_err(EvaluationError::Operator)
     }
@@ -194,4 +241,51 @@ impl Layer for SequenceBindings<'_> {
         value.set_label(name);
         value
     }
+}
+
+/// `operator`, `∧` or `∨`, over `first` and `rest`, as a sequence of
+/// `label`, or the [`SeveralValuesError`] at the first instant of the result
+/// where two or more values are present; `None` when an argument of `rest` is
+/// not a point sequence of the dtype of `first`, or for another operator.
+fn combined<T: PointValue + SameValue>(
+    operator: &Operator,
+    first: &TimePointSequence<T>,
+    rest: &[&Sequence],
+    label: String,
+) -> Option<Result<Sequence, SeveralValuesError>> {
+    let rest: Option<Vec<&TimePointSequence<T>>> = rest
+        .iter()
+        .map(|argument| argument.as_time_point::<T>())
+        .collect();
+    let mut sequences = vec![first];
+    sequences.extend(rest?);
+    let result = match operator {
+        Operator::And => time_point::and(&sequences, label),
+        Operator::Or => time_point::or(&sequences, label),
+        _ => return None,
+    };
+    Some(result.map(Sequence::from))
+}
+
+/// The points of `sequence` whose value satisfies `comparison` with
+/// `constant`, values and order kept, as a sequence of `label` observed over
+/// [`ObservationTime::everything`] with no unit; `None` when `constant` is of
+/// another dtype than the points.
+fn filtered<T>(
+    sequence: &TimePointSequence<T>,
+    comparison: Comparison,
+    constant: &Value,
+    label: String,
+) -> Option<Sequence>
+where
+    T: PointValue + PartialOrd + TryFrom<Value>,
+{
+    let constant = T::try_from(constant.clone()).ok()?;
+    let points = comparison::filter(sequence.as_slice(), |value| {
+        comparison.holds(value, &constant)
+    });
+    let mut result = TimePointSequence::from_events(label, points);
+    // Widened, not set: a point at `i64::MAX` is kept.
+    result.widen_observation_time(ObservationTime::everything());
+    Some(Sequence::from(result))
 }

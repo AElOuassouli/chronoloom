@@ -292,19 +292,29 @@
   three-valued methods `union`, `intersection`, `complement` and `transform`,
   and `TimeIntervalEvent::intersection`, `union` and `merged`, are unchanged.
 - Module `expression`: `Expression`, a tree of operators over named leaves, a
-  value independent of any data. Built with `Expression::leaf`, `and`, `or`,
-  `!`, `shift`, `transform` and `Expression::apply`; `leaves()` lists its
-  names, `causality()` how far ahead it reads (an upper bound: each operator
-  counts a negative lookahead as zero), and `Display` writes it in a stable
-  notation (`transform(a ∧ ¬b, 2, 5)`, `¬` before `∧` before `∨`, names that
-  are not identifiers quoted). `Operator` (`Not`, `And`, `Or`,
-  `Shift { alpha }`, `Transform { alpha, beta }`) declares its `signature`
-  over `Shape`s (`Points(dtype)` or `Intervals`), its `Category` (`Logic`,
-  `Time`) and its `Causality` (`PastOnly`, `BoundedFuture(lookahead)`,
-  `UnboundedFuture`); `expand`, the hook for derived operators, returns `None`
-  for every operator today. `Expression`, `Operator`, `Shape`, `Category` and
-  `Causality` are saved with `serde` (and described with `json-schema`), an
-  expression read back writing the same notation.
+  value independent of any data. Built with `Expression::leaf`, `equals`,
+  `less`, `greater`, `and`, `or`, `!`, `shift`, `transform` and
+  `Expression::apply`; `leaves()` lists its names, `causality()` how far
+  ahead it reads (an upper bound: each operator counts a negative lookahead
+  as zero), and `Display` writes it in a stable notation
+  (`transform(a ∧ ¬b, 2, 5)`, `X > 5.0 ∧ X < 10.0`, the value operators
+  before `¬` before `∧` before `∨`, names that are not identifiers quoted, a
+  float constant always written as a float and a text constant quoted).
+  `Operator` (`Equals { constant }`, `Less { constant }`,
+  `Greater { constant }`, `Not`, `And`, `Or`, `Shift { alpha }`,
+  `Transform { alpha, beta }`) declares its `signature` over `Shape`s
+  (`Points(dtype)` or `Intervals`), its `Category` (`Value`, `Time`, `Set`,
+  `Shape`, the four families of operators) and its `Causality` (`PastOnly`,
+  `BoundedFuture(lookahead)`, `UnboundedFuture`); `expand`, the hook for
+  derived operators, returns `None` for every operator today. The value
+  operators keep the points whose value is equal to, below or above a
+  constant `Value`, values and order kept, by the natural ordering of the
+  dtype (a NaN passes none); a constant of another dtype than the points is
+  not implemented by either layer. Operators compare and hash a float
+  constant by its bits. `Expression`, `Operator`, `Shape`, `Category` and
+  `Causality` are saved with `serde` (and described with `json-schema`, which
+  `Value` now derives too), an expression read back writing the same
+  notation; a float constant that is not finite writes as `null`.
   `Expression::shape(leaf_shape)` checks a tree and lists every `ShapeError`
   (`UnknownStream` for a leaf with no known shape, `Arity`, `WrongShape`,
   naming the node), an argument's error not repeated by its parent.
@@ -331,15 +341,67 @@
   errors of compiling (so a stream the bindings do not know is
   `ShapeError::UnknownStream`, each name listed once, in order of first
   appearance, on either engine); `UnknownStream` and `LeafShape`, for a graph
-  evaluated at another layer than it was compiled for; `NotImplemented`; and
-  over sequences `DuplicateLabel` (from `SequenceBindings::new`) and
-  `Operator(OperatorError)` for an interval sequence with an open span, `OperatorError`
-  also re-exported from `expression`.
+  evaluated at another layer than it was compiled for; `NotImplemented`;
+  `SeveralValues { operator, timestamp }`, a `∧` or `∨` over points finding
+  two or more values at an instant; and over sequences `DuplicateLabel` (from
+  `SequenceBindings::new`) and `Operator(OperatorError)` for an interval
+  sequence with an open span, `OperatorError` also re-exported from
+  `expression`.
+- The set operators `∧` and `∨` over points: `Operator::And` and
+  `Operator::Or` also take two or more `Points(dtype)` of one dtype and give
+  the same. A set operator reads a sequence as an attribute present or absent
+  at each instant, valued by the set of the values present; over points, `∧`
+  gives a point where every argument has one and `∨` where any has one, with
+  the one value present there (a float compared by its bits). Two or more
+  values at an instant of the result are `EvaluationError::SeveralValues`,
+  naming the operator and the first such instant, on both engines;
+  `¬` over points stays `WrongShape`. Implemented over events by
+  `primitives::time_point::operators::and` and `or` (failing with
+  `SeveralValuesError`, comparing values with the sealed trait `SameValue`)
+  and over sequences by `sequences::time_point::operators::and` and `or`.
+- The comparisons built from the value and set operators, on `Expression`:
+  `less_or_equal(c)` (`X < c ∨ X = c`), `greater_or_equal(c)`
+  (`X > c ∨ X = c`), `not_equals(c)` (`X < c ∨ X > c`, keeping no NaN),
+  `within(low, high)` (`(X > low ∨ X = low) ∧ X < high`) and `is_in(values)`
+  (`X = a ∨ X = b ∨ …`, `None` for no value). Expanding to `∧` and `∨` over
+  the same leaf, they refuse a point sequence holding two different values at
+  one instant (`SeveralValues`), even when both satisfy the comparison, and
+  all but `is_in` of one value keep one point for equal samples at one
+  instant, where the value operators keep every sample.
+- `Operator::StateActiveBetween`, the first shape operator, written
+  `state_active_between(start, end)` and built by
+  `Expression::state_active_between(start, end)`: two points of any dtypes,
+  possibly different, to intervals, the state active from a start to the next
+  end (a start opens a span when none is open, an end closes it; at an
+  instant holding both, the start is read first when no span is open, giving
+  `[t, t + 1)`, and the end first when one is, so back-to-back episodes
+  merge: starts `{1, 4}` and ends `{4, 8}` give `[1, 8)`).
+  Values are not read, a span never closed is dropped, and a start at
+  `i64::MAX` opens nothing; its causality is `UnboundedFuture`. Implemented by
+  `primitives::time_point::operators::state_active_between` and
+  `sequences::time_point::operators::state_active_between`, which gives a
+  closed interval sequence observed over everything, with no unit.
 - `Sequence::with_observation_time(observation_time)`, which sets the
   observation time of the sequence inside as that sequence's own
   `with_observation_time` does: the result of an `evaluate`, observed
   everywhere, narrows to a window of the caller's without a match on its
   variant.
+- `StreamSystem::derive(outputs)`, named expressions compiled into one graph
+  over the system's streams and evaluated once, every result inserted as a
+  stream under its name, narrowed to the system's observation time, which is
+  unchanged (empty and observed over no instant in a system observed over
+  none). A result is labelled observed over that whole observation time,
+  even where its expression read instants outside it or a
+  `state_active_between` span was left open: the operators are two-valued.
+  Outputs read the streams only, not each other's results. All or
+  nothing, refusing with `DeriveError` (`#[non_exhaustive]`, in
+  `stream_system` and at the crate root): `Duplicate { label }` for an output
+  name a stream already carries, `Evaluation(EvaluationError)` for any error
+  of compiling (a name given twice among them) or evaluating.
+- The `processing` example (`cargo run --features serde --example
+  processing`): a stream system of motion and temperature readings, four
+  streams derived from it (`state_active_between`, `within`, `∧`), each
+  printed with its notation, its JSON form and its points or spans.
 
 ## Changed
 

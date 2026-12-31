@@ -497,6 +497,14 @@ impl StreamSystem {
     /// `with_observation_time` takes an observation time, so the result is
     /// [sliced](Sequence::slice) to an empty range instead.
     ///
+    /// A derived stream is labelled observed over the system's observation
+    /// time, even where its expression read instants outside it
+    /// (`shift(X, -5)`, the sequence `transform`) or a
+    /// `state_active_between` span is still open (the unclosed tail is
+    /// dropped); there it reads as inactive, not unknown. The operators are
+    /// two-valued: propagating what is unknown through them is not
+    /// implemented.
+    ///
     /// ```
     /// use std::collections::BTreeMap;
     ///

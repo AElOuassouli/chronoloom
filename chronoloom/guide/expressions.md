@@ -72,7 +72,10 @@ the temporal-database sense of Böhlen, Snodgrass and Soo, 1996).
 Value operators are filters: `X > 10.0` keeps the points of `X`
 whose value is above 10, values and order kept. Each compares by the natural
 ordering of the dtype: `false < true`, integers and floats by their numeric
-order, text lexicographically. A NaN is never `=`, `<` or `>` anything, so a
+order, text lexicographically. Text compares by Unicode code point, the order
+of Rust's `String`, not by a collation, so `"Z" < "a"`. For the value
+operators a point sequence is a multiset of samples: every sample is kept,
+equal duplicates at one instant included. A NaN is never `=`, `<` or `>` anything, so a
 NaN point passes none of them. The constant must be of the dtype of the
 points: `X > 30` over floats is refused when the expression is compiled, as
 an operator the layer does not implement (comparing an integer with a float
@@ -114,8 +117,11 @@ are present at an instant of the result (two sequences differing at a shared
 instant, `shift(X, 1) ∧ X`), evaluation fails with
 `EvaluationError::SeveralValues`, naming the operator and the first such
 instant, rather than drop one: points holding a set of values are not
-implemented. `¬` takes intervals only, since the instants where a point
-sequence is absent are not a point sequence.
+implemented. So for `∧` and `∨` a point sequence is a set, one point per
+instant, where the value operators read it as a multiset of samples: equal
+duplicates at one instant become one point, and `X ∨ X` can differ from `X`.
+`¬` takes intervals only, since the instants where a point sequence is absent
+are not a point sequence.
 
 The comparisons beyond `=`, `<` and `>` are built from them and the set
 operators, so an expression shows what they stand for: `less_or_equal(c)` is
@@ -126,7 +132,9 @@ operators, so an expression shows what they stand for: `less_or_equal(c)` is
 over the same leaf, a point sequence holding two different values at one
 instant is refused (`EvaluationError::SeveralValues`), even when both values
 satisfy the comparison, where a value operator alone (`>` for both) keeps
-every point that satisfies it:
+every point that satisfies it. For the same reason the builders other than
+`is_in` of one value, which is `X = a` alone, deduplicate equal samples at one
+instant:
 
 ```rust
 use chronoloom::expression::{EvaluationError, EventBindings, Expression};
@@ -188,7 +196,8 @@ sequences, of any dtypes, possibly different, into the interval sequence
 active from a start to the next end. The two are walked one instant at a
 time. A start opens a span when none is open; an end closes the open one,
 giving `[from, t)`, or `[t, t + 1)` when it closes at the instant the span
-opened. Starts while a span is open and ends while none is are ignored, and
+opened. Spans are `[Ts, Te)`, active from the start and no longer at the end,
+where the Event Calculus uses `(Ts, Te]`. Starts while a span is open and ends while none is are ignored, and
 values are never read. At an instant holding both a start and an end, the
 start is read first when no span is open, giving `[t, t + 1)`, and the end
 first when one is: the open span closes and a new one opens at that instant.
@@ -448,6 +457,13 @@ output does not read another output's result. It is all or nothing: a name a
 stream already carries (`DeriveError::Duplicate`), a name given twice, or any
 error of compiling or evaluating (`DeriveError::Evaluation`) leaves the system
 as it was. It runs once: nothing is re-evaluated as data arrives.
+
+A derived stream is labelled observed over the system's observation time,
+even where its expression read instants outside it (`shift(X, -5)` near the
+end, or the sequence `transform`) or a `state_active_between` span is still
+open (the unclosed tail is dropped); there it reads as inactive, not unknown.
+The operators are two-valued: propagating what is unknown through them, a
+three-valued propagation, is not implemented.
 
 ```rust
 use std::collections::BTreeMap;

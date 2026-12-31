@@ -20,9 +20,17 @@ What is open:
   comparison (`6.0` and `8.0` for `within(5.0, 10.0)`), where `>` alone keeps
   both. A value operator compares only with a constant of the dtype of its
   points (an integer is not compared with a float).
+- A point sequence is a multiset of samples for the value operators (every
+  sample is kept, equal duplicates at one instant included) and a set for `∧`
+  and `∨` (one point per instant): so the builders other than `is_in` of one
+  value deduplicate, and `X ∨ X` can differ from `X`.
 - The operators of an expression are two-valued: they ignore the observation
   time, so nothing in their result is unknown (it is observed over the whole
-  range), and they refuse an interval sequence with an open span. A subexpression
+  range), and they refuse an interval sequence with an open span. So a derived
+  stream is labelled observed over the system's observation time, even where
+  its expression read instants outside it or a `state_active_between` span is
+  still open; there it reads as inactive, not unknown: propagating what is
+  unknown through the operators is not implemented. A subexpression
   written twice in a graph is evaluated twice.
 - A `Unit` is one of `Seconds` and `Milliseconds`, and only names the unit:
   nothing converts values between units or prints a value with its unit.

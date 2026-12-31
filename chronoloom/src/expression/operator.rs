@@ -32,9 +32,10 @@ use crate::primitives::{Timestamp, Value};
 /// points whose value is equal to, below or above its constant, values and
 /// order kept, so `X > 10.0` gives the points of `X` above 10. Values compare
 /// by the natural ordering of their dtype: `false < true`, integers and floats
-/// by their numeric order, text lexicographically; a NaN is never `=`, `<` or
-/// `>` anything, so a NaN point passes none of them, and a NaN constant keeps
-/// no point. The signature takes points of any dtype, but a layer implements a
+/// by their numeric order, text by Unicode code point (not a collation, so
+/// `"Z" < "a"`); a NaN is never `=`, `<` or `>` anything, so a NaN point
+/// passes none of them, and a NaN constant keeps no point. Every sample is
+/// kept, equal duplicates at one instant included. The signature takes points of any dtype, but a layer implements a
 /// value operator only over points of the dtype of its constant: `X > 30` over
 /// points of floats is [`ShapeError::NotImplemented`] when a
 /// [`Graph`](super::Graph) is compiled (comparing an integer with a float is

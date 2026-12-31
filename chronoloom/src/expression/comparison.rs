@@ -43,7 +43,7 @@ impl Comparison {
 
     /// Whether `value` compares with `constant` as the comparison says, both
     /// of one dtype: `false < true`, integers and floats by their numeric
-    /// order, text lexicographically. Values of two dtypes satisfy no
+    /// order, text by Unicode code point. Values of two dtypes satisfy no
     /// comparison.
     pub(crate) fn holds_for_values(self, value: &Value, constant: &Value) -> bool {
         match (value, constant) {

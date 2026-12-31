@@ -365,7 +365,9 @@
   `within(low, high)` (`(X > low ∨ X = low) ∧ X < high`) and `is_in(values)`
   (`X = a ∨ X = b ∨ …`, `None` for no value). Expanding to `∧` and `∨` over
   the same leaf, they refuse a point sequence holding two different values at
-  one instant (`SeveralValues`), even when both satisfy the comparison.
+  one instant (`SeveralValues`), even when both satisfy the comparison, and
+  all but `is_in` of one value keep one point for equal samples at one
+  instant, where the value operators keep every sample.
 - `Operator::StateActiveBetween`, the first shape operator, written
   `state_active_between(start, end)` and built by
   `Expression::state_active_between(start, end)`: two points of any dtypes,
@@ -388,7 +390,10 @@
   over the system's streams and evaluated once, every result inserted as a
   stream under its name, narrowed to the system's observation time, which is
   unchanged (empty and observed over no instant in a system observed over
-  none). Outputs read the streams only, not each other's results. All or
+  none). A result is labelled observed over that whole observation time,
+  even where its expression read instants outside it or a
+  `state_active_between` span was left open: the operators are two-valued.
+  Outputs read the streams only, not each other's results. All or
   nothing, refusing with `DeriveError` (`#[non_exhaustive]`, in
   `stream_system` and at the crate root): `Duplicate { label }` for an output
   name a stream already carries, `Evaluation(EvaluationError)` for any error

@@ -72,11 +72,11 @@ the temporal-database sense of Böhlen, Snodgrass and Soo, 1996).
 Value operators are filters: `X > 10.0` keeps the points of `X`
 whose value is above 10, values and order kept. Each compares by the natural
 ordering of the dtype: `false < true`, integers and floats by their numeric
-order, text lexicographically. Text compares by Unicode code point, the order
-of Rust's `String`, not by a collation, so `"Z" < "a"`. For the value
-operators a point sequence is a multiset of samples: every sample is kept,
-equal duplicates at one instant included. A NaN is never `=`, `<` or `>` anything, so a
-NaN point passes none of them. The constant must be of the dtype of the
+order, text by Unicode code point (the order of Rust's `String`, not a
+collation, so `"Z" < "a"`). For the value operators a point sequence is a
+multiset of samples: every sample is kept, equal duplicates at one instant
+included. A NaN is never `=`, `<` or `>` anything, so a NaN point passes none
+of them. The constant must be of the dtype of the
 points: `X > 30` over floats is refused when the expression is compiled, as
 an operator the layer does not implement (comparing an integer with a float
 is not implemented). A float constant always prints as a float, `10.0`, and a
@@ -194,20 +194,21 @@ with a saturating add.
 `state_active_between(start, end)`, the one shape operator, turns two point
 sequences, of any dtypes, possibly different, into the interval sequence
 active from a start to the next end. The two are walked one instant at a
-time. A start opens a span when none is open; an end closes the open one,
-giving `[from, t)`, or `[t, t + 1)` when it closes at the instant the span
-opened. Spans are `[Ts, Te)`, active from the start and no longer at the end,
-where the Event Calculus uses `(Ts, Te]`. Starts while a span is open and ends while none is are ignored, and
-values are never read. At an instant holding both a start and an end, the
-start is read first when no span is open, giving `[t, t + 1)`, and the end
-first when one is: the open span closes and a new one opens at that instant.
-So back-to-back episodes merge: starts at 1 and 4 with ends at 4 and 8 give
-`[1, 8)`. The result is a set of instants, so episode boundaries are not
-kept: `[4, 5)` and `[5, 7)` merge into `[4, 7)`. A span still open after the
-last point is dropped, since open intervals are not produced, and a start at
-`i64::MAX` covers no instant, so it opens nothing. Reading one sequence twice
-is the typical use; reading it twice unfiltered, `state_active_between(X, X)`,
-gives `[t, t + 1)` at each instant of `X`:
+time, and values are never read. A start opens a span when none is open, and
+an end closes the open one, giving `[from, t)`: active from the start and no
+longer at the end, where the Event Calculus uses `(Ts, Te]`. Starts while a
+span is open and ends while none is are ignored.
+
+At an instant holding both a start and an end, the start is read first when
+no span is open, giving `[t, t + 1)`, and the end first when one is: the open
+span closes and a new one opens at that instant. So back-to-back episodes
+merge: starts at 1 and 4 with ends at 4 and 8 give `[1, 8)`. The result is a
+set of instants, so episode boundaries are not kept: `[4, 5)` and `[5, 7)`
+merge into `[4, 7)`. A span still open after the last point is dropped, since
+open intervals are not produced, and a start at `i64::MAX` covers no instant,
+so it opens nothing. Reading one sequence twice is the typical use; reading
+it twice unfiltered, `state_active_between(X, X)`, gives `[t, t + 1)` at each
+instant of `X`:
 
 ```rust
 use chronoloom::expression::{EventBindings, Expression};

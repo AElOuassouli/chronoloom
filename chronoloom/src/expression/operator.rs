@@ -90,11 +90,15 @@ use crate::primitives::{Timestamp, Value};
 /// interval sequence active from a start to the next end, written
 /// `state_active_between(start, end)`. Reading one sequence twice is the
 /// typical use: `state_active_between(motion = "start", motion = "end")`.
-/// The two point lists are merged by time, the points of `start` before those
-/// of `end` at a shared instant. A start opens a span when none is open; an
-/// end closes the open one, giving `[from, t)`, or `[t, t + 1)` when it closes
-/// at the instant the span opened. Starts while a span is open and ends while
-/// none is are ignored, and values are never read. A span still open after the
+/// The two point lists are walked one instant at a time. A start opens a span
+/// when none is open; an end closes the open one, giving `[from, t)`, or
+/// `[t, t + 1)` when it closes at the instant the span opened. Starts while a
+/// span is open and ends while none is are ignored, and values are never read.
+/// At an instant holding both, the start is read first when no span is open,
+/// giving `[t, t + 1)`, and the end first when one is: `[from, t)` closes and
+/// a span reopens at `t`, so starts `{1, 4}` and ends `{4, 8}` give `[1, 8)`.
+/// The result is a set of instants, so episode boundaries are not kept:
+/// `[4, 5)` and `[5, 7)` merge into `[4, 7)`. A span still open after the
 /// last point is dropped (open intervals are not produced), and a start at
 /// `i64::MAX` covers no instant, so it opens nothing. So
 /// `state_active_between(X, X)` is `[t, t + 1)` at each instant of `X`.

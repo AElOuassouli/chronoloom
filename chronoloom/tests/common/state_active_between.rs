@@ -14,33 +14,41 @@ use chronoloom::TimePointEvent;
 /// walking `range` one instant at a time; `range` holds every point of both
 /// lists, in any order, and their values are not read.
 ///
-/// At each instant, every start there is read, then every end there. A start
-/// opens a span when none is open; an end closes the open one, which then
-/// covers every instant from its start to before the end, or the one instant
-/// of both when they are the same. A span still open after `range` covers
-/// nothing.
+/// At each instant, while no span is open, a start there opens one and an end
+/// there then closes it, covering that one instant. While a span is open, an
+/// end there closes it, covering every instant from its start to before the
+/// end, and a start there then reopens one. A span still open after `range`
+/// covers nothing.
 pub fn active_instants<S, E>(
     start: &[TimePointEvent<S>],
     end: &[TimePointEvent<E>],
     range: Range<i64>,
 ) -> BTreeSet<i64> {
-    // Of several points at one instant, the first may open or close; the
-    // others are ignored, a span being open or closed by then.
+    // Several starts, or several ends, at one instant count as one.
     let starts_at = |instant: i64| start.iter().any(|point| point.timestamp() == instant);
     let ends_at = |instant: i64| end.iter().any(|point| point.timestamp() == instant);
 
     let mut active = BTreeSet::new();
     let mut open: Option<i64> = None;
     for instant in range {
-        if starts_at(instant) && open.is_none() {
-            open = Some(instant);
-        }
-        if ends_at(instant) {
-            if let Some(from) = open.take() {
-                if from == instant {
-                    active.insert(instant);
-                } else {
+        match open {
+            // Open from `from`: an end there closes first, then a start
+            // reopens, so back-to-back episodes cover every instant between.
+            Some(from) => {
+                if ends_at(instant) {
                     active.extend(from..instant);
+                    open = starts_at(instant).then_some(instant);
+                }
+            }
+            // Closed: a start there opens first, then an end closes the one
+            // instant of both.
+            None => {
+                if starts_at(instant) {
+                    if ends_at(instant) {
+                        active.insert(instant);
+                    } else {
+                        open = Some(instant);
+                    }
                 }
             }
         }

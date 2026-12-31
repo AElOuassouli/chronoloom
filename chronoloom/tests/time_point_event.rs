@@ -352,14 +352,20 @@ fn state_active_between_spans_from_a_start_to_the_next_end() {
 }
 
 #[test]
-fn state_active_between_reads_a_start_before_an_end_at_the_same_instant() {
+fn state_active_between_at_a_start_and_an_end_at_the_same_instant_depends_on_the_state() {
     // Closed at 4, a start at 4 opens a span closed by the end at 4.
     assert_eq!(spans_between(&[4], &[4]), [(4, 5)]);
-    // Open from 1, the start at 4 is ignored and the end at 4 closes.
+    // Open from 1, the end at 4 closes `[1, 4)` and the start at 4 reopens a
+    // span, never closed, so dropped.
     assert_eq!(spans_between(&[1, 4], &[4]), [(1, 4)]);
-    // A start is read first, so no span opens where one closes: the start at
-    // 4 comes while open, and the end at 8 while closed.
-    assert_eq!(spans_between(&[1, 4], &[4, 8]), [(1, 4)]);
+    // Back-to-back episodes merge: `[1, 4)` closes and `[4, 8)` follows.
+    assert_eq!(spans_between(&[1, 4], &[4, 8]), [(1, 8)]);
+    // A chain of three episodes.
+    assert_eq!(spans_between(&[1, 4, 8], &[4, 8, 10]), [(1, 10)]);
+    // Repeated points at the shared instant count once each.
+    assert_eq!(spans_between(&[1, 4, 4], &[4, 4, 8]), [(1, 8)]);
+    // Reopened at 4, a start-and-end at 6 closes `[4, 6)` and reopens.
+    assert_eq!(spans_between(&[1, 4, 6], &[4, 6, 9]), [(1, 9)]);
     // A one-instant span and the span opened just after it merge too.
     assert_eq!(spans_between(&[4, 5], &[4, 7]), [(4, 7)]);
 }

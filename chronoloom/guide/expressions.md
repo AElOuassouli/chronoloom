@@ -185,15 +185,20 @@ with a saturating add.
 
 `state_active_between(start, end)`, the one shape operator, turns two point
 sequences, of any dtypes, possibly different, into the interval sequence
-active from a start to the next end. The two are merged by time, the points
-of `start` before those of `end` at a shared instant. A start opens a span
-when none is open; an end closes the open one, giving `[from, t)`, or
-`[t, t + 1)` when it closes at the instant the span opened. Starts while a
-span is open and ends while none is are ignored, and values are never read. A
-span still open after the last point is dropped, since open intervals are not
-produced, and a start at `i64::MAX` covers no instant, so it opens nothing.
-Reading one sequence twice is the typical use; reading it twice unfiltered,
-`state_active_between(X, X)`, gives `[t, t + 1)` at each instant of `X`:
+active from a start to the next end. The two are walked one instant at a
+time. A start opens a span when none is open; an end closes the open one,
+giving `[from, t)`, or `[t, t + 1)` when it closes at the instant the span
+opened. Starts while a span is open and ends while none is are ignored, and
+values are never read. At an instant holding both a start and an end, the
+start is read first when no span is open, giving `[t, t + 1)`, and the end
+first when one is: the open span closes and a new one opens at that instant.
+So back-to-back episodes merge: starts at 1 and 4 with ends at 4 and 8 give
+`[1, 8)`. The result is a set of instants, so episode boundaries are not
+kept: `[4, 5)` and `[5, 7)` merge into `[4, 7)`. A span still open after the
+last point is dropped, since open intervals are not produced, and a start at
+`i64::MAX` covers no instant, so it opens nothing. Reading one sequence twice
+is the typical use; reading it twice unfiltered, `state_active_between(X, X)`,
+gives `[t, t + 1)` at each instant of `X`:
 
 ```rust
 use chronoloom::expression::{EventBindings, Expression};

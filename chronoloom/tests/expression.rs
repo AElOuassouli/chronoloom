@@ -2699,9 +2699,13 @@ type BetweenCase = (Vec<i64>, Vec<i64>, Vec<(i64, i64)>);
 #[test]
 fn state_active_between_at_both_layers_in_its_edge_cases() {
     let between = || Expression::state_active_between(leaf("start"), leaf("end"));
-    let cases: [BetweenCase; 8] = [
+    let cases: [BetweenCase; 10] = [
         // A start and an end at one instant.
         (vec![4], vec![4], vec![(4, 5)]),
+        // Back-to-back episodes merge: open from 1, the end at 4 closes and
+        // the start at 4 reopens.
+        (vec![1, 4], vec![4, 8], vec![(1, 8)]),
+        (vec![1, 4, 8], vec![4, 8, 10], vec![(1, 10)]),
         // Repeated starts and ends.
         (vec![1, 1, 2, 3], vec![6, 6, 8], vec![(1, 6)]),
         // No start, no end, or a start never closed.

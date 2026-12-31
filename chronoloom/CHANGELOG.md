@@ -370,8 +370,10 @@
   `state_active_between(start, end)` and built by
   `Expression::state_active_between(start, end)`: two points of any dtypes,
   possibly different, to intervals, the state active from a start to the next
-  end (a start opens a span when none is open, an end closes it, `[t, t + 1)`
-  when both are at one instant, the starts read first at a shared instant).
+  end (a start opens a span when none is open, an end closes it; at an
+  instant holding both, the start is read first when no span is open, giving
+  `[t, t + 1)`, and the end first when one is, so back-to-back episodes
+  merge: starts `{1, 4}` and ends `{4, 8}` give `[1, 8)`).
   Values are not read, a span never closed is dropped, and a start at
   `i64::MAX` opens nothing; its causality is `UnboundedFuture`. Implemented by
   `primitives::time_point::operators::state_active_between` and

@@ -1,8 +1,8 @@
 # chronoloom
 
 Set algebra over time points and intervals, in a small Rust library with no
-dependencies unless you ask for the optional `serde` or `json-schema`
-feature. Events become interval sequences, which combine with set
+dependencies unless you ask for the optional `serde`, `json-schema`
+or `parquet` feature. Events become interval sequences, which combine with set
 operations, and expressions describe new sequences as data.
 
 The library is three layers, each usable on its own and each built on the one
@@ -22,6 +22,7 @@ over named leaves (`transform(a ∧ ¬b, 2, 5)`), evaluated over events or over
 sequences, a stream system's included. Behind the `serde` feature, the
 descriptions of sequences and systems, their configuration without the data,
 save and load; the data goes in and out in chunks of events through `io`.
+Behind the `parquet` feature, both are saved together in Parquet files.
 
 Intervals are **half-open**: `start` is included, `end` is excluded. Two
 intervals that merely touch (`[0, 5)` and `[5, 9)`) therefore share no instant.

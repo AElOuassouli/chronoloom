@@ -38,6 +38,7 @@ test: ## Run all tests, doc tests included, with all features, then run the exam
 	@# overview are on the site).
 	cargo run --quiet --all-features --example home
 	cargo run --quiet --all-features --example overview
+	cargo run --quiet --all-features --example files
 	cargo run --quiet --all-features --example processing
 
 check: fmt lint test ## Format, lint and test

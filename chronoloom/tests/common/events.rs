@@ -2,10 +2,12 @@
 //! record into them: mostly ones the sequence accepts, sometimes a point of
 //! another dtype, an event of the other shape, or an interval that breaks the
 //! rules of a timeline, so that both outcomes of recording are frequent. And
-//! the oracle that compares values and events bit for bit, [`same_value`].
+//! the oracles that compare values, events and chunks bit for bit, from
+//! [`same_value`] up.
 
 #![allow(dead_code, reason = "each test file uses some of these")]
 
+use chronoloom::io::Chunk;
 use chronoloom::{
     DType, Event, Sequence, TimeIntervalSequence, TimePointEvent, TimePointSequence, Unit, Value,
 };
@@ -133,13 +135,13 @@ pub fn batch(random: &mut Random, sequence: &Sequence) -> Vec<Event> {
     let open = sequence
         .as_time_interval()
         .and_then(TimeIntervalSequence::open_start);
-    if let Some(start) = open {
-        if random.chance(1, 2) {
-            events.push(Event::Interval {
-                start,
-                end: Some(start + random.between(1, 9)),
-            });
-        }
+    if let Some(start) = open
+        && random.chance(1, 2)
+    {
+        events.push(Event::Interval {
+            start,
+            end: Some(start + random.between(1, 9)),
+        });
     }
     if random.chance(1, 3) {
         for _ in 0..random.between(1, 3) {
@@ -170,6 +172,21 @@ pub fn same_events(left: &[Event], right: &[Event]) -> bool {
             }
             (left, right) => left == right,
         })
+}
+
+/// Asserts that `back` holds the chunks of `written`, floats by their bits.
+pub fn assert_same_chunks(back: &[Chunk], written: &[Chunk], context: &str) {
+    assert_eq!(back.len(), written.len(), "{context}");
+    for (back, written) in back.iter().zip(written) {
+        assert!(
+            back.keys().eq(written.keys())
+                && back
+                    .values()
+                    .zip(written.values())
+                    .all(|(back, written)| same_events(back, written)),
+            "{context}: {back:?} is not {written:?}"
+        );
+    }
 }
 
 fn shuffle<T>(random: &mut Random, items: &mut [T]) {

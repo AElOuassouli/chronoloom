@@ -1,5 +1,9 @@
 # Saving and loading
 
+A sequence or a system is saved in two parts: its configuration, as a
+description, and its data, as chunks of events. To save both to files in one
+call, see [Parquet files](#parquet-files).
+
 Behind the `serde` feature, which is off by default and adds the `serde`
 dependency (`cargo add chronoloom --features serde`), the configuration of a
 sequence or a system is saved and loaded with any self-describing format. The
@@ -80,7 +84,8 @@ JSON Schema of each description document.
 A `Value` and an `Event` are saved as `serde` derives them. Their float is
 written as `serde` writes an `f64`, which `serde_json` writes as `null` when
 it is not finite: a `Value::Float` of a NaN saved with `serde_json` reads
-`{"float": null}`, and does not load back.
+`{"float": null}`, and does not load back. [Parquet files](#parquet-files)
+keep every float.
 
 ## The data
 
@@ -93,7 +98,8 @@ builds the system a description describes, records each chunk of a source
 into it, all or nothing per chunk, and widens it to the description's
 observation time. `io::export_sequence` and `io::import_sequence` do the same
 for one sequence. `MemorySink` keeps the chunks in memory and `MemorySource`
-gives them back: there is no other backend yet.
+gives them back; `io::parquet::ParquetSink` and `io::parquet::ParquetSource` do
+so with files (see [Parquet files](#parquet-files)).
 
 ```rust
 use chronoloom::io::{self, MemorySink, MemorySource};
@@ -141,3 +147,61 @@ not accept (`RecordError::Refused`), data outside the description's
 observation time (`RecordError::NotCovering`) and a description that
 describes no system; a source that fails gives its own error, as
 `ImportError::Source`. Nothing is imported then.
+
+## Parquet files
+
+Behind the `parquet` feature, which turns `serde` on
+(`cargo add chronoloom --features parquet`), three pairs of functions of
+the `io::parquet` module save the description and the data together, and load
+them back:
+
+| save | load | on disk |
+| --- | --- | --- |
+| `save_sequence` | `load_sequence` | one file |
+| `save_sequences` | `load_sequences`, in label order | a folder, a file for each sequence |
+| `save_system` | `load_system` | a folder, a file for each stream, and `description.json` |
+
+```text
+room/
+├── description.json          the system's description
+├── door%2Fopen.parquet       intervals, labelled "door/open"
+├── motion.parquet            points of text
+└── temperature.parquet       points of float
+```
+
+What is loaded is equal to what was saved, streams without events and
+intervals not closed included, and a float NaN comes back bit for bit. The
+[`files` example](../examples/files.rs) saves and loads a room in each of the
+three ways; it runs with `cargo run --features parquet --example files`.
+
+A stream file is an ordinary Parquet file, which other tools can read. Points
+are a `timestamp` and a `value` column, intervals a `start` and an `end`
+column, `end` being null while the interval is not closed. The stream's
+description is in the file's metadata, as JSON under the key
+`chronoloom.description`; pyarrow shows it in a table's metadata, and keeps it
+when it writes the table back. It alone says which stream the file holds: the
+name of a file in a folder is only the label made safe for a file system, every
+byte other than an ASCII letter, a digit, `_` and `-` written as `%` and two
+hexadecimal digits.
+
+Nothing is overwritten: saving refuses a file that exists and a folder that is
+not empty, with `ParquetFileError::AlreadyExists`. Saving to a folder also
+refuses two labels whose file names differ only by case, such as `motion` and
+`Motion`. `load_system` refuses a folder whose `description.json` and stream
+files do not agree, naming the label; `load_sequences` does not read
+`description.json`, so it also loads the folder of a system. The save functions
+fail with a `ParquetFileError`, which names the path, and the load functions
+with an `ImportError` that holds one when the files are at fault.
+
+Every stream file of a folder stays open until the save or the load ends, so
+the operating system's limit on open files bounds the number of streams: it is
+256 by default on macOS, for about 250 streams. A save that reaches it fails
+with `ParquetFileError::Io` and leaves files that cannot be read in the folder.
+Delete the folder before trying again: a second save to it fails with
+`ParquetFileError::AlreadyExists`.
+
+`ParquetSink` and `ParquetSource` write and read the same files chunk by chunk.
+The sink is created with the descriptions of its streams, writes each stream's
+events of a chunk as one row group, and must be ended with `finish`: dropped
+without it, it leaves files that cannot be read. The source gives one chunk per
+row group, the streams of a folder in label order.

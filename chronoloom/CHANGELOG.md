@@ -249,12 +249,41 @@
   an open span recorded across that start only in one chunk, are never
   separated. Exported, then imported with its own description, a system or a
   sequence is equal to itself, a float NaN aside (as above).
+- The optional `parquet` feature (implies `serde`; adds `parquet`, two Arrow
+  crates and `serde_json`): a stream in a Parquet file, or several in a folder
+  with a file for each. `io::parquet::ParquetSink` (`create_file`,
+  `create_folder`, `finish`) writes each stream with its description in the
+  file's metadata, one row group per chunk, floats bit for bit, and never
+  overwrites a file or writes to a folder that is not empty; in a folder, every
+  stream gets a file named after its label, an empty one included.
+  `io::parquet::ParquetSource` (`open_file`, `open_folder`, `descriptions()`)
+  gives the same chunks back, those of a folder in label order. Both fail with
+  `io::parquet::ParquetFileError`, which names the path and gives the
+  underlying error, when there is one, as its `source()`. Other tools read the
+  files too, and pyarrow shows the description in a table's metadata and keeps
+  it when it writes the table back. Every file of a folder stays open until the
+  sink is finished or the source dropped, so the operating system's limit on
+  open files bounds the number of streams.
+- With the `parquet` feature, `io::parquet::save_system` and
+  `io::parquet::load_system` save a `StreamSystem` to a folder, a file per
+  stream and its `SystemDescription` in `description.json`, and load it back
+  equal; `io::parquet::save_sequence` and `io::parquet::load_sequence` do so
+  for one `Sequence` in one file, and `io::parquet::save_sequences` and
+  `io::parquet::load_sequences` for several in a folder, given back in label
+  order. `load_system` refuses a folder whose `description.json` and files
+  disagree on a stream (`ParquetFileError::DescriptionDiffers`). The folder of
+  a system also loads with `load_sequences`.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two interval sequences recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
 - A runnable `home` example (`cargo run --example home`), the one the site's
   home page shows and draws: a temperature and two interval sequences recorded in one
   batch, then read back at one instant.
+- A runnable `files` example (`cargo run --features parquet --example files`):
+  a system saved to a folder of Parquet files and loaded back, as a system and
+  as a set of sequences, and one stream saved to a file of its own.
+- The API reference on docs.rs covers the optional features (`serde`,
+  `json-schema` and `parquet`).
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage. It publishes the guide's core chapters (primitives,
   sequences, stream systems) after Concepts pages that introduce the basic
@@ -408,6 +437,8 @@
 - The crates.io page: the README's narrative moved to the guide, so the README
   is now a short introduction with links to the site, and the crate's
   description, which agrees with it, no longer claims online processing.
+- The minimum supported Rust version is 1.88, which the `parquet` crate needs,
+  and the crate is on the 2024 edition.
 
 ## Removed
 
@@ -440,8 +471,6 @@
   `StreamSystem::points`, `Sequence::as_time_point` and
   `Sequence::into_time_point` are bounded by `PointValue`, so a wrong type is a
   compile error rather than `None`.
-- Support for Rust older than 1.85: the crate is now on the 2024 edition, and
-  its minimum supported Rust version is 1.85.
 
 # 0.3.1 - 2026-10-22
 

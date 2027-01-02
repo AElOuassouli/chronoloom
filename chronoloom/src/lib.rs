@@ -1,10 +1,12 @@
 //! Set algebra over time points and intervals.
 //!
-//! `chronoloom` is a small library, with no dependencies unless the optional
-//! `serde` feature is on, for reasoning about temporal data: instants,
-//! half-open intervals, the operations that combine them, and expressions that
-//! derive new sequences from points and intervals. This page names the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
-//! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
+//! `chronoloom` is a small library, with no dependencies unless an optional
+//! feature (`serde`, `json-schema`, `parquet`) is on, for reasoning about
+//! temporal data: instants, half-open intervals, the operations that combine
+//! them, and expressions that derive new sequences from points and intervals.
+//! This page names the types; the
+//! [guide](https://aelouassouli.github.io/chronoloom/guide/) on the
+//! [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
 //! pages, and the full guide, saving included, is in the
 //! [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).
@@ -142,7 +144,10 @@
 //! module apart: a [`Source`](io::Source) gives chunks of events by stream
 //! label, a [`Sink`](io::Sink) takes them, and
 //! [`io::import_system`] and [`io::export_system`] join them with a
-//! description, kept in memory for now.
+//! description. The chunks are kept in memory or, with the `parquet` feature,
+//! in a Parquet file for each stream; `io::parquet::save_system` and
+//! `io::parquet::load_system` save and load a whole system that way in one
+//! call.
 //!
 //! # Intervals are half-open
 //!
@@ -182,8 +187,9 @@
 
 /// Compiles and runs the README's examples under `cargo test`, so its code
 /// cannot drift away from the API it documents. Exists only during doctest
-/// collection, and never appears in the rendered documentation.
-#[cfg(doctest)]
+/// collection, and never appears in the rendered documentation. Its example of
+/// saving to files needs the `parquet` feature.
+#[cfg(all(doctest, feature = "parquet"))]
 #[doc = include_str!("../README.md")]
 struct Readme;
 

@@ -186,13 +186,13 @@ impl TimeIntervalSequence {
                 start: at,
             });
         }
-        if let Some(last) = self.spans.last() {
-            if at < last.end() {
-                return Err(IntervalError::StartBeforeLastEnd {
-                    end: last.end(),
-                    start: at,
-                });
-            }
+        if let Some(last) = self.spans.last()
+            && at < last.end()
+        {
+            return Err(IntervalError::StartBeforeLastEnd {
+                end: last.end(),
+                start: at,
+            });
         }
         if at == Timestamp::MAX {
             return Err(IntervalError::EndNotAfterStart { start: at, end: at });
@@ -252,12 +252,12 @@ impl TimeIntervalSequence {
         // the spans there, then put back the closed span and what was recorded.
         let first = self.spans.partition_point(|span| span.end() <= open.since);
         let mut dropped = 0u64;
-        if let Some(holding) = self.spans.get_mut(first) {
-            if holding.start() < open.since {
-                let kept = TimeIntervalEvent::raw(holding.start(), open.since);
-                dropped = span_ticks(holding) - span_ticks(&kept);
-                *holding = kept;
-            }
+        if let Some(holding) = self.spans.get_mut(first)
+            && holding.start() < open.since
+        {
+            let kept = TimeIntervalEvent::raw(holding.start(), open.since);
+            dropped = span_ticks(holding) - span_ticks(&kept);
+            *holding = kept;
         }
         let cut = self.spans.partition_point(|span| span.start() < open.since);
         dropped = self.spans.drain(cut..).fold(dropped, |total, span| {

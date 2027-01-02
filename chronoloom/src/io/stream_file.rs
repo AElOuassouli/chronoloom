@@ -26,6 +26,30 @@ const DESCRIPTION_KEY: &str = "chronoloom.description";
 /// at most 2 GiB, which a whole row group may exceed.
 pub(super) const EVENTS_PER_BATCH: usize = 1024;
 
+/// The extension of a stream file in a folder.
+pub(super) const EXTENSION: &str = "parquet";
+
+/// The name of the file, in a folder, of the stream labelled `label`: every
+/// byte but the ASCII letters, the digits, `_` and `-` is written `%XX`, and
+/// an empty label is `%`. Two labels never have the same name, but two names
+/// may differ by the case of their letters alone.
+pub(super) fn file_name(label: &str) -> String {
+    let stem: String = if label.is_empty() {
+        "%".to_owned()
+    } else {
+        label
+            .bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' => {
+                    char::from(byte).to_string()
+                }
+                _ => format!("%{byte:02X}"),
+            })
+            .collect()
+    };
+    format!("{stem}.{EXTENSION}")
+}
+
 /// The columns of a stream of points of `dtype`, or of intervals when it is
 /// `None`.
 pub(super) fn schema(dtype: Option<DType>) -> Schema {

@@ -6,8 +6,8 @@
 //! source's chunks into it, [`export_system`] and [`export_sequence`] write
 //! the data to a sink. [`MemorySource`] and [`MemorySink`] keep the chunks in
 //! memory; see [`Source`] for a round trip. With the `parquet` feature,
-//! `ParquetSink` writes a stream to a Parquet file and `ParquetSource` reads it
-//! back.
+//! `ParquetSink` writes a stream to a Parquet file, or several to a folder of
+//! them, and `ParquetSource` reads them back.
 
 mod chunk;
 mod import_error;

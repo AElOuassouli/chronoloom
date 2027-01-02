@@ -22,7 +22,8 @@ use crate::io::Chunk;
 /// [`export_system`] and [`export_sequence`] never separate such a pair.
 ///
 /// [`MemorySource`] is a source over chunks held in memory, and
-/// `ParquetSource`, behind the `parquet` feature, reads a Parquet file.
+/// `ParquetSource`, behind the `parquet` feature, reads a Parquet file
+/// or a folder of them.
 ///
 /// ```
 /// use chronoloom::io::{self, MemorySink, MemorySource};

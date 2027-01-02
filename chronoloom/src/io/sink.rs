@@ -16,7 +16,7 @@ use crate::io::Chunk;
 ///
 /// [`MemorySink`] keeps the chunks in memory (see [`Source`] for a round
 /// trip), and `ParquetSink`, behind the `parquet` feature, writes a stream to a
-/// Parquet file, its description included.
+/// Parquet file, or several to a folder of them, their descriptions included.
 ///
 /// [`export_sequence`]: crate::io::export_sequence
 /// [`export_system`]: crate::io::export_system

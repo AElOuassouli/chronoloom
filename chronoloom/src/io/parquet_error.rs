@@ -95,14 +95,17 @@ pub enum ParquetFileError {
         taken_by: String,
     },
 
-    /// Two files of one folder describe a stream of the same label.
+    /// Two streams of one folder have the same label: two files describe it,
+    /// or two of the descriptions a sink was asked to write.
     DuplicateLabel {
-        /// The second file.
+        /// The second file, or the file both descriptions would be written
+        /// to.
         path: PathBuf,
-        /// The label both describe.
+        /// The label both have.
         label: String,
-        /// The first file.
-        first: PathBuf,
+        /// The first file; `None` when the label is twice among the
+        /// descriptions given to a sink.
+        first: Option<PathBuf>,
     },
 
     /// The description of a system, `description.json`, is missing from its
@@ -222,10 +225,23 @@ impl fmt::Display for ParquetFileError {
                 "the streams `{taken_by}` and `{label}` would share the file `{}`",
                 path.display()
             ),
-            Self::DuplicateLabel { path, label, first } => write!(
+            Self::DuplicateLabel {
+                path,
+                label,
+                first: Some(first),
+            } => write!(
                 f,
                 "`{}` and `{}` both describe the stream `{label}`",
                 first.display(),
+                path.display()
+            ),
+            Self::DuplicateLabel {
+                path,
+                label,
+                first: None,
+            } => write!(
+                f,
+                "two descriptions of the stream `{label}` were given for `{}`",
                 path.display()
             ),
             Self::Description { path, cause } => write!(

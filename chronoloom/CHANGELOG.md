@@ -250,11 +250,14 @@
   separated. Exported, then imported with its own description, a system or a
   sequence is equal to itself, a float NaN aside (as above).
 - The optional `parquet` feature (implies `serde`; adds `parquet`, two Arrow
-  crates and `serde_json`): a stream in a Parquet file. `io::ParquetSink`
-  (`create_file`, `finish`) writes one stream with its description in the
-  file's metadata, one row group per chunk, floats bit for bit, and never
-  overwrites a file; `io::ParquetSource` (`open_file`, `descriptions()`) gives
-  the same chunks back. Both fail with `io::ParquetFileError`, which names the
+  crates and `serde_json`): a stream in a Parquet file, or several in a folder
+  with a file for each. `io::ParquetSink` (`create_file`, `create_folder`,
+  `finish`) writes each stream with its description in the file's metadata,
+  one row group per chunk, floats bit for bit, and never overwrites a file or
+  writes to a folder that is not empty; in a folder, every stream gets a file
+  named after its label, an empty one included. `io::ParquetSource`
+  (`open_file`, `open_folder`, `descriptions()`) gives the same chunks back,
+  those of a folder in label order. Both fail with `io::ParquetFileError`, which names the
   path and holds the underlying error as its `source()`.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two interval sequences recorded in one batch, then

@@ -1,6 +1,7 @@
 //! Reading streams from Parquet files.
 
-use std::fs::File;
+use std::ffi::OsStr;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use parquet::arrow::arrow_reader::{
@@ -13,20 +14,33 @@ use crate::primitives::Event;
 use crate::sequences::SequenceDescription;
 
 /// A [`Source`] that reads a stream from a Parquet file a [`ParquetSink`]
-/// wrote. It needs the `parquet` feature.
+/// wrote, or several from a folder of them. It needs the `parquet` feature.
 ///
-/// Opening a file reads its metadata alone, and
-/// [`descriptions`](Self::descriptions) gives the description it holds, for
-/// [`import_sequence`]. Each chunk is then read as it is asked for: one per
-/// row group, in the order of the file, under the label of the description, so
-/// the chunks are those the sink took. The label comes from the file's
+/// Opening reads the metadata of each file alone, and
+/// [`descriptions`](Self::descriptions) gives the descriptions they hold, in
+/// label order, for [`import_sequence`] or [`import_system`]. Each chunk is
+/// then read as it is asked for: one per row group, holding one stream's
+/// events under the label of its description. The label comes from the file's
 /// metadata, never from its name.
 ///
+/// The chunks of a file come in the order they were written. Those of a folder
+/// come file after file, in label order, whatever the order the sink took the
+/// streams in. [`export_system`] writes one chunk per stream in that same
+/// order, so a folder gives back exactly the chunks it wrote.
+///
+/// In a folder, every file named `*.parquet` is a stream, one without events
+/// included. Other files, such as a `description.json`, and the folders inside
+/// it are ignored. Every file is kept open, so the operating system's limit on
+/// open files bounds the number of streams.
+///
 /// A file must hold `chronoloom`'s own metadata and the columns of its type:
-/// [`ParquetSink`] documents both, and shows a round trip.
+/// [`ParquetSink`] documents both, with the layout of a folder, and shows a
+/// round trip.
 ///
 /// [`ParquetSink`]: crate::io::ParquetSink
+/// [`export_system`]: crate::io::export_system
 /// [`import_sequence`]: crate::io::import_sequence
+/// [`import_system`]: crate::io::import_system
 #[derive(Debug)]
 pub struct ParquetSource {
     /// The files, in the order they are read.
@@ -37,6 +51,21 @@ pub struct ParquetSource {
     file: usize,
     /// The index in that file of the next row group.
     row_group: usize,
+}
+
+/// The paths of the `*.parquet` files directly in `folder`, sorted, so that
+/// which file an error names does not depend on the file system's order.
+fn stream_paths(folder: &Path) -> Result<Vec<PathBuf>, ParquetFileError> {
+    let failed = |error| ParquetFileError::io(folder, error);
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(folder).map_err(failed)? {
+        let path = entry.map_err(failed)?.path();
+        if path.extension() == Some(OsStr::new(stream_file::EXTENSION)) && !path.is_dir() {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
 }
 
 /// The file of one stream, open for reading.
@@ -58,17 +87,54 @@ impl ParquetSource {
     /// - [`ParquetFileError::NotAStreamFile`] when it does not hold a
     ///   description, or its columns are not those of the description's type.
     pub fn open_file(path: impl AsRef<Path>) -> Result<Self, ParquetFileError> {
-        let (file, description) = StreamFile::open(path.as_ref())?;
-        Ok(Self {
-            files: vec![file],
-            descriptions: vec![description],
-            file: 0,
-            row_group: 0,
-        })
+        StreamFile::open(path.as_ref()).map(|stream| Self::new(vec![stream]))
     }
 
-    /// The descriptions of the streams the source reads: the one its file
-    /// holds.
+    /// A source reading the streams in the `*.parquet` files of the folder at
+    /// `path`, those of its subfolders left out.
+    ///
+    /// # Errors
+    ///
+    /// - [`ParquetFileError::Io`] when the folder or a file cannot be opened
+    ///   or read;
+    /// - [`ParquetFileError::Parquet`] and [`ParquetFileError::NotAStreamFile`]
+    ///   when a file is refused as [`open_file`](Self::open_file) refuses it;
+    /// - [`ParquetFileError::DuplicateLabel`] when two files describe streams
+    ///   of the same label.
+    pub fn open_folder(path: impl AsRef<Path>) -> Result<Self, ParquetFileError> {
+        let mut streams = stream_paths(path.as_ref())?
+            .iter()
+            .map(|path| StreamFile::open(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        streams.sort_by(|(_, left), (_, right)| left.label().cmp(right.label()));
+        for pair in streams.windows(2) {
+            let [(first, description), (second, other)] = pair else {
+                continue;
+            };
+            if description.label() == other.label() {
+                return Err(ParquetFileError::DuplicateLabel {
+                    path: second.path.clone(),
+                    label: other.label().to_owned(),
+                    first: Some(first.path.clone()),
+                });
+            }
+        }
+        Ok(Self::new(streams))
+    }
+
+    /// A source reading `streams`, in order, from the start.
+    fn new(streams: Vec<(StreamFile, SequenceDescription)>) -> Self {
+        let (files, descriptions) = streams.into_iter().unzip();
+        Self {
+            files,
+            descriptions,
+            file: 0,
+            row_group: 0,
+        }
+    }
+
+    /// The descriptions of the streams the source reads, one per file, in
+    /// label order.
     #[must_use]
     pub fn descriptions(&self) -> &[SequenceDescription] {
         &self.descriptions

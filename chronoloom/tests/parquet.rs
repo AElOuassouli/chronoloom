@@ -1,6 +1,6 @@
 //! Parquet stream files: every type of sequence written to a file and read
-//! back, chunk for chunk and floats bit for bit, the format on disk, and what
-//! the sink and the source refuse.
+//! back, chunk for chunk and floats bit for bit, the format on disk, folders
+//! of stream files, and what the sink and the source refuse.
 #![cfg(feature = "parquet")]
 
 #[path = "common/random.rs"]
@@ -15,10 +15,12 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
-use chronoloom::io::{self, Chunk, ParquetFileError, ParquetSink, ParquetSource, Sink, Source};
+use chronoloom::io::{
+    self, Chunk, MemorySink, ParquetFileError, ParquetSink, ParquetSource, Sink, Source,
+};
 use chronoloom::{
-    DType, Event, ObservationTime, Sequence, SequenceDescription, SequenceError, TimePointEvent,
-    Unit, Value,
+    DType, Event, ObservationTime, Sequence, SequenceDescription, SequenceError, StreamSystem,
+    TimePointEvent, Unit, Value,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ArrowWriter;
@@ -64,6 +66,46 @@ impl Drop for TemporaryFile {
     }
 }
 
+/// A path in the temporary folder, whose folder is removed when it is dropped.
+struct TemporaryFolder(PathBuf);
+
+impl TemporaryFolder {
+    /// A path named after `test`, with nothing there yet.
+    fn new(test: &str) -> Self {
+        let name = format!("chronoloom-parquet-{test}-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&path);
+        Self(path)
+    }
+
+    fn join(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// The names in the folder, sorted.
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.0)
+            .expect("the folder is listed")
+            .map(|entry| entry.expect("the entry is read").file_name())
+            .map(|name| name.into_string().expect("the name is text"))
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl AsRef<Path> for TemporaryFolder {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 const fn interval(start: i64, end: Option<i64>) -> Event {
     Event::Interval { start, end }
 }
@@ -81,13 +123,23 @@ fn chunk(label: &str, events: Vec<Event>) -> Chunk {
 }
 
 /// A finished file at `path` holding `chunks`.
-fn write(path: &TemporaryFile, description: &SequenceDescription, chunks: &[Chunk]) {
+fn write(path: impl AsRef<Path>, description: &SequenceDescription, chunks: &[Chunk]) {
     let mut sink = ParquetSink::create_file(path, description).expect("the file is created");
     for chunk in chunks {
         sink.write_chunk(chunk.clone())
             .expect("the chunk is written");
     }
     sink.finish().expect("the file is finished");
+}
+
+/// A finished folder at `path` holding `chunks`.
+fn write_folder(path: &TemporaryFolder, descriptions: &[SequenceDescription], chunks: &[Chunk]) {
+    let mut sink = ParquetSink::create_folder(path, descriptions).expect("the folder is created");
+    for chunk in chunks {
+        sink.write_chunk(chunk.clone())
+            .expect("the chunk is written");
+    }
+    sink.finish().expect("the files are finished");
 }
 
 /// Every chunk left in `source`.
@@ -133,7 +185,7 @@ fn assert_round_trips(path: &TemporaryFile, sequence: &Sequence, context: &str) 
 
 /// A Parquet file written without `chronoloom`, with `metadata` and one
 /// non-null column of each of `columns`.
-fn write_foreign(path: &TemporaryFile, metadata: Option<&str>, columns: Vec<(&str, ArrayRef)>) {
+fn write_foreign(path: impl AsRef<Path>, metadata: Option<&str>, columns: Vec<(&str, ArrayRef)>) {
     let fields: Vec<Field> = columns
         .iter()
         .map(|(name, column)| Field::new(*name, column.data_type().clone(), false))
@@ -679,4 +731,334 @@ fn a_corrupt_row_group_fails_at_its_chunk() {
         assert_names(&error, &path.0);
         assert!(error.source().is_some());
     }
+}
+
+// Folders
+
+/// The chunks `system` exports to memory.
+fn exported(system: &StreamSystem) -> Vec<Chunk> {
+    let mut sink = MemorySink::new();
+    match io::export_system(system, &mut sink) {
+        Ok(()) => sink.into_chunks(),
+        Err(never) => match never {},
+    }
+}
+
+/// The error of opening the folder at `path`, which names `named`.
+fn open_folder_error(path: &TemporaryFolder, named: &Path) -> ParquetFileError {
+    let error = ParquetSource::open_folder(path).expect_err("the folder is refused");
+    assert_names(&error, named);
+    error
+}
+
+#[test]
+fn a_system_round_trips_through_a_folder() {
+    // Equality holds without a NaN; with one, the events say the same.
+    for reading in [21.5, f64::NAN] {
+        let streams = [
+            (
+                described("temperature", Some(DType::Float)),
+                vec![point(1, reading), point(4, f64::INFINITY)],
+            ),
+            (
+                described("door/open", None),
+                vec![interval(0, Some(2)), interval(5, None)],
+            ),
+            (
+                SequenceDescription::new(
+                    "motion",
+                    Some(DType::Text),
+                    Some(Unit::Milliseconds),
+                    None,
+                ),
+                vec![point(3, "idle")],
+            ),
+            (described("empty", Some(DType::Bool)), Vec::new()),
+        ];
+        let mut system = StreamSystem::batch();
+        for (description, events) in streams {
+            let mut sequence = Sequence::from_description(&description);
+            sequence.record_batch(events).expect("the events fit");
+            system
+                .insert_stream(sequence)
+                .expect("the labels are distinct");
+        }
+        system
+            .set_observation_time(ObservationTime::new(-10, 20).expect("the span is not empty"))
+            .expect("the span covers the system");
+        let description = system.description();
+
+        let folder = TemporaryFolder::new("system");
+        let mut sink = ParquetSink::create_folder(&folder, description.streams())
+            .expect("the folder is created");
+        io::export_system(&system, &mut sink).expect("the system is exported");
+        sink.finish().expect("the files are finished");
+
+        assert_eq!(
+            folder.names(),
+            [
+                "door%2Fopen.parquet",
+                "empty.parquet",
+                "motion.parquet",
+                "temperature.parquet"
+            ]
+        );
+        let empty = File::open(folder.join("empty.parquet")).expect("the file opens");
+        let empty = ParquetRecordBatchReaderBuilder::try_new(empty).expect("the file is Parquet");
+        assert_eq!(empty.metadata().num_row_groups(), 0);
+
+        let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+        assert_eq!(source.descriptions(), description.streams());
+        assert_same_chunks(&read(&mut source), &exported(&system), "the chunks");
+
+        let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+        let back = io::import_system(&description, &mut source).expect("the system is imported");
+        assert_eq!(back.description(), description);
+        assert_same_chunks(&exported(&back), &exported(&system), "the system");
+        assert!(reading.is_nan() || back == system);
+    }
+}
+
+#[test]
+fn a_folder_gives_its_streams_in_label_order_and_their_chunks_in_file_order() {
+    let folder = TemporaryFolder::new("label-order");
+    let integers = Some(DType::Integer);
+    // Labels sort by their bytes, so `B` comes before `a/`, and the empty label
+    // first; the sink takes them in another order.
+    let descriptions = ["c", "a0", "B", "a/", ""].map(|label| described(label, integers));
+    let both = Chunk::from([
+        ("B".to_owned(), vec![point(2, 2_i64)]),
+        ("c".to_owned(), vec![point(3, 3_i64)]),
+        ("a0".to_owned(), Vec::new()),
+    ]);
+    let chunks = [
+        chunk("c", vec![point(9, 1_i64)]),
+        both,
+        chunk("a/", vec![point(4, 4_i64)]),
+        chunk("c", vec![point(1, 5_i64)]),
+    ];
+    write_folder(&folder, &descriptions, &chunks);
+
+    let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+    assert_eq!(
+        source.descriptions(),
+        ["", "B", "a/", "a0", "c"].map(|label| described(label, integers))
+    );
+    assert_eq!(
+        read(&mut source),
+        [
+            chunk("B", vec![point(2, 2_i64)]),
+            chunk("a/", vec![point(4, 4_i64)]),
+            chunk("c", vec![point(9, 1_i64)]),
+            chunk("c", vec![point(3, 3_i64)]),
+            chunk("c", vec![point(1, 5_i64)]),
+        ]
+    );
+    assert!(matches!(source.next_chunk(), Ok(None)));
+}
+
+#[test]
+fn a_file_is_named_after_its_label_and_read_back_under_it() {
+    let cases = [
+        ("motion_2-B", "motion_2-B.parquet"),
+        ("door/open", "door%2Fopen.parquet"),
+        ("50%", "50%25.parquet"),
+        ("%2F", "%252F.parquet"),
+        ("é", "%C3%A9.parquet"),
+        ("a b.c\n", "a%20b%2Ec%0A.parquet"),
+        ("..", "%2E%2E.parquet"),
+        ("%", "%25.parquet"),
+        ("", "%.parquet"),
+    ];
+    for (label, name) in cases {
+        let folder = TemporaryFolder::new("file-name");
+        let chunks = [chunk(label, vec![interval(1, Some(2))])];
+        write_folder(&folder, &[described(label, None)], &chunks);
+        assert_eq!(folder.names(), [name], "{label:?}");
+
+        let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+        assert_eq!(source.descriptions(), [described(label, None)]);
+        assert_eq!(read(&mut source), chunks);
+    }
+}
+
+#[test]
+fn a_folder_of_no_stream_gives_nothing() {
+    let folder = TemporaryFolder::new("no-stream");
+    write_folder(&folder, &[], &[]);
+    let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+    assert_eq!(source.descriptions(), []);
+    assert_eq!(read(&mut source), []);
+}
+
+#[test]
+fn an_empty_folder_is_written_to() {
+    let folder = TemporaryFolder::new("empty-folder");
+    fs::create_dir(&folder).expect("the folder is created");
+    write_folder(&folder, &[described("x", None)], &[]);
+    assert_eq!(folder.names(), ["x.parquet"]);
+}
+
+#[test]
+fn files_that_are_not_parquet_and_subfolders_are_ignored() {
+    let folder = TemporaryFolder::new("other-files");
+    write_folder(&folder, &[described("x", None)], &[]);
+    for name in ["description.json", "notes.txt", "parquet"] {
+        fs::write(folder.join(name), "not a stream").expect("the file is written");
+    }
+    // A folder is not a file, whatever its name and what it holds.
+    let inner = folder.join("inner.parquet");
+    fs::create_dir(&inner).expect("the folder is created");
+    write(inner.join("y.parquet"), &described("y", None), &[]);
+
+    let source = ParquetSource::open_folder(&folder).expect("the folder opens");
+    assert_eq!(source.descriptions(), [described("x", None)]);
+}
+
+#[test]
+fn a_folder_that_is_not_empty_is_left_unchanged() {
+    let folder = TemporaryFolder::new("not-empty");
+    fs::create_dir(&folder).expect("the folder is created");
+    let kept = folder.join("notes.txt");
+    fs::write(&kept, "kept").expect("the file is written");
+
+    // The folder itself, and a file where the folder would be.
+    for path in [&folder.0, &kept] {
+        let error =
+            ParquetSink::create_folder(path, &[described("x", None)]).expect_err("it exists");
+        assert!(
+            matches!(&error, ParquetFileError::AlreadyExists { path: named } if named == path),
+            "{error:?}"
+        );
+        assert_names(&error, path);
+    }
+    assert_eq!(folder.names(), ["notes.txt"]);
+    assert_eq!(fs::read(&kept).expect("the file is read"), b"kept");
+}
+
+#[test]
+fn a_folder_in_a_missing_folder_is_an_io_error() {
+    let missing = TemporaryFolder::new("missing-parent");
+    let path = missing.join("inner");
+    let error = ParquetSink::create_folder(&path, &[]).expect_err("no folder above");
+    assert!(matches!(&error, ParquetFileError::Io { path: named, .. } if *named == path));
+
+    let error = open_folder_error(&missing, &missing.0);
+    assert!(matches!(&error, ParquetFileError::Io { path: named, .. } if *named == missing.0));
+}
+
+#[test]
+fn two_descriptions_of_one_label_are_refused_before_writing() {
+    let folder = TemporaryFolder::new("duplicate-description");
+    let descriptions = [
+        described("x", None),
+        described("y", None),
+        described("x", Some(DType::Bool)),
+    ];
+    let error = ParquetSink::create_folder(&folder, &descriptions).expect_err("`x` is there twice");
+    let file = folder.join("x.parquet");
+    assert!(
+        matches!(&error, ParquetFileError::DuplicateLabel { path, label, first: None } if *path == file && label == "x"),
+        "{error:?}"
+    );
+    assert_names(&error, &file);
+    assert!(!folder.0.exists());
+}
+
+#[test]
+fn two_labels_sharing_a_file_name_are_refused_before_writing() {
+    let folder = TemporaryFolder::new("file-name-taken");
+    let descriptions = [described("motion", None), described("Motion", None)];
+    let error = ParquetSink::create_folder(&folder, &descriptions).expect_err("one file for two");
+    let file = folder.join("Motion.parquet");
+    assert!(
+        matches!(
+            &error,
+            ParquetFileError::FileNameTaken { path, label, taken_by }
+                if *path == file && label == "Motion" && taken_by == "motion"
+        ),
+        "{error:?}"
+    );
+    assert_names(&error, &file);
+    assert!(!folder.0.exists());
+
+    // Only ASCII letters share a name: these are `%C3%A9` and `%C3%89`.
+    write_folder(&folder, &[described("é", None), described("É", None)], &[]);
+    assert_eq!(folder.names(), ["%C3%89.parquet", "%C3%A9.parquet"]);
+}
+
+#[test]
+fn a_chunk_refused_writes_to_no_file_of_the_folder() {
+    let folder = TemporaryFolder::new("refused-chunk");
+    let descriptions = [described("a", None), described("b", None)];
+    let mut sink = ParquetSink::create_folder(&folder, &descriptions).expect("it is created");
+
+    let mut unknown = chunk("a", vec![interval(1, Some(2))]);
+    unknown.insert("c".to_owned(), vec![interval(1, Some(2))]);
+    let error = sink.write_chunk(unknown).expect_err("`c` is not declared");
+    assert!(
+        matches!(&error, ParquetFileError::UnknownLabel { path, label } if *path == folder.0 && label == "c"),
+        "{error:?}"
+    );
+
+    let mut unfit = chunk("a", vec![interval(1, Some(2))]);
+    unfit.insert("b".to_owned(), vec![point(1, true)]);
+    let error = sink.write_chunk(unfit).expect_err("`b` holds intervals");
+    let file = folder.join("b.parquet");
+    assert!(
+        matches!(&error, ParquetFileError::EventsDoNotFit { path, label, .. } if *path == file && label == "b"),
+        "{error:?}"
+    );
+
+    sink.finish().expect("the files are finished");
+    let mut source = ParquetSource::open_folder(&folder).expect("the folder opens");
+    assert_eq!(read(&mut source), []);
+}
+
+#[test]
+fn a_foreign_parquet_file_in_a_folder_is_refused() {
+    let folder = TemporaryFolder::new("foreign-file");
+    write_folder(&folder, &[described("x", None)], &[]);
+    let foreign = folder.join("foreign.parquet");
+    write_foreign(&foreign, None, vec![("timestamp", integers(&[1]))]);
+
+    let error = open_folder_error(&folder, &foreign);
+    assert!(
+        matches!(&error, ParquetFileError::NotAStreamFile { path, .. } if *path == foreign),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn two_files_of_one_label_are_refused() {
+    let folder = TemporaryFolder::new("duplicate-file");
+    write_folder(&folder, &[described("x", None), described("y", None)], &[]);
+    let (copy, original) = (folder.join("copy.parquet"), folder.join("x.parquet"));
+    fs::copy(&original, &copy).expect("the file is copied");
+
+    let error = open_folder_error(&folder, &original);
+    assert_names(&error, &copy);
+    assert!(
+        matches!(
+            &error,
+            ParquetFileError::DuplicateLabel { path, label, first: Some(first) }
+                if *path == original && label == "x" && *first == copy
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_truncated_file_in_a_folder_is_named() {
+    let folder = TemporaryFolder::new("truncated-in-folder");
+    write_folder(&folder, &[described("x", None), described("y", None)], &[]);
+    let truncated = folder.join("y.parquet");
+    let whole = fs::read(&truncated).expect("the file is read");
+    fs::write(&truncated, &whole[..100]).expect("the file is truncated");
+
+    let error = open_folder_error(&folder, &truncated);
+    assert!(
+        matches!(&error, ParquetFileError::Parquet { path, .. } if *path == truncated),
+        "{error:?}"
+    );
 }

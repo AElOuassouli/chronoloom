@@ -1,7 +1,7 @@
 //! Writing streams to Parquet files.
 
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,16 +16,18 @@ use crate::io::{Chunk, ParquetFileError, Sink};
 use crate::primitives::DType;
 use crate::sequences::SequenceDescription;
 
-/// A [`Sink`] that writes a stream to a Parquet file, which a
-/// [`ParquetSource`] reads back. It needs the `parquet` feature.
+/// A [`Sink`] that writes a stream to a Parquet file, or several to a folder
+/// with a file for each, which a [`ParquetSource`] reads back. It needs the
+/// `parquet` feature.
 ///
-/// The sink is created with the description of its stream, takes its chunks,
-/// and writes the end of the file in [`finish`](Self::finish). A Parquet file
-/// is read from its end, so **a sink dropped without `finish` leaves a file
-/// that cannot be read**; dropping it finishes nothing. The same holds after
-/// an [`Io`](ParquetFileError::Io) or a [`Parquet`](ParquetFileError::Parquet)
-/// error: what the file holds is not known, so delete it. Nothing is ever
-/// overwritten: a file that exists is refused.
+/// The sink is created with the description of every stream it takes, takes
+/// their chunks, and writes the end of each file in [`finish`](Self::finish).
+/// A Parquet file is read from its end, so **a sink dropped without `finish`
+/// leaves files that cannot be read**; dropping it finishes nothing. The same
+/// holds after an [`Io`](ParquetFileError::Io) or a
+/// [`Parquet`](ParquetFileError::Parquet) error: what the files hold is not
+/// known, so delete them. Nothing is ever overwritten: a file that exists is
+/// refused, and so is a folder that is not empty.
 ///
 /// ```
 /// use chronoloom::io::{self, ParquetSink, ParquetSource};
@@ -76,6 +78,34 @@ use crate::sequences::SequenceDescription;
 /// [`Source`](crate::io::Source)). A stream never written to is a file with no
 /// row group. The columns are compressed with Snappy.
 ///
+/// # The folder
+///
+/// [`create_folder`](Self::create_folder) writes one such file per stream,
+/// directly in the folder. Every stream described gets its file when the sink
+/// is created, so a stream without events is in the folder too.
+///
+/// A file is named after the label of its stream, followed by `.parquet`.
+/// Every byte of the label other than an ASCII letter, a digit, `_` and `-` is
+/// written as `%` and two uppercase hexadecimal digits, and an empty label as
+/// `%` alone:
+///
+/// | label | file |
+/// |---|---|
+/// | `motion` | `motion.parquet` |
+/// | `door/open` | `door%2Fopen.parquet` |
+/// | `é` | `%C3%A9.parquet` |
+/// | the empty label | `%.parquet` |
+///
+/// The name only keeps the files apart: reading takes the label from the
+/// metadata. Labels such as `motion` and `Motion`, whose files would be one
+/// where the file system ignores case, are refused together.
+///
+/// Every file stays open until `finish`, so the operating system's limit on
+/// open files bounds the number of streams. The file system's limit on the
+/// length of a name, often 255 bytes, bounds the label, each byte written as
+/// `%XX` counting for three: a longer one is an [`Io`](ParquetFileError::Io)
+/// error, which may leave the files of other streams behind.
+///
 /// [`ParquetSource`]: crate::io::ParquetSource
 #[derive(Debug)]
 pub struct ParquetSink {
@@ -107,32 +137,74 @@ impl ParquetSink {
         })
     }
 
-    /// Write the end of the file, which makes it readable.
+    /// A sink writing the streams `descriptions` describe to the folder at
+    /// `path`, one file each; the folder is created if it is missing, but not
+    /// the folders above it.
     ///
     /// # Errors
     ///
-    /// [`ParquetFileError::Io`] or [`ParquetFileError::Parquet`] when it
-    /// cannot be written.
+    /// Nothing is written on any of these:
+    ///
+    /// - [`ParquetFileError::DuplicateLabel`] when two descriptions have the
+    ///   same label;
+    /// - [`ParquetFileError::FileNameTaken`] when the files of two labels have
+    ///   the same name, ignoring the case of ASCII letters;
+    /// - [`ParquetFileError::AlreadyExists`] when `path` is a folder that is
+    ///   not empty, or is not a folder.
+    ///
+    /// On these, the folder may hold some of the files:
+    ///
+    /// - [`ParquetFileError::Io`] when the folder or a file cannot be created;
+    /// - [`ParquetFileError::Parquet`] when the start of a file cannot be
+    ///   written.
+    pub fn create_folder(
+        path: impl AsRef<Path>,
+        descriptions: &[SequenceDescription],
+    ) -> Result<Self, ParquetFileError> {
+        let folder = path.as_ref();
+        let files = stream_paths(folder, descriptions)?;
+        create_empty_folder(folder)?;
+        let writers = files
+            .into_iter()
+            .map(|(path, description)| {
+                let writer = StreamWriter::create(&path, description)?;
+                Ok((description.label().to_owned(), writer))
+            })
+            .collect::<Result<_, ParquetFileError>>()?;
+        Ok(Self {
+            path: folder.to_owned(),
+            writers,
+        })
+    }
+
+    /// Write the end of every file, which makes it readable.
+    ///
+    /// # Errors
+    ///
+    /// [`ParquetFileError::Io`] or [`ParquetFileError::Parquet`] when one
+    /// cannot be written: the first failure, in label order, once every file
+    /// was tried.
     pub fn finish(self) -> Result<(), ParquetFileError> {
         self.writers
             .into_values()
-            .try_for_each(StreamWriter::finish)
+            .map(StreamWriter::finish)
+            .fold(Ok(()), Result::and)
     }
 }
 
 impl Sink for ParquetSink {
     type Error = ParquetFileError;
 
-    /// Write the events of `chunk` as one row group; a chunk without events
-    /// writes nothing.
+    /// Write the events of each label of `chunk` as one row group of its
+    /// file; a label without events writes nothing.
     ///
     /// # Errors
     ///
     /// - [`ParquetFileError::UnknownLabel`] when the chunk names a label the
     ///   sink was not created with, and [`ParquetFileError::EventsDoNotFit`]
-    ///   when its events are not of the stream's type: nothing of the chunk
+    ///   when events are not of their stream's type: nothing of the chunk
     ///   is written, and the sink can take others;
-    /// - [`ParquetFileError::Io`] or [`ParquetFileError::Parquet`] when the
+    /// - [`ParquetFileError::Io`] or [`ParquetFileError::Parquet`] when a
     ///   file cannot be written.
     fn write_chunk(&mut self, chunk: Chunk) -> Result<(), ParquetFileError> {
         // The whole chunk is checked before any of it is written.
@@ -162,6 +234,54 @@ impl Sink for ParquetSink {
                 .write_row_group(&batches)?;
         }
         Ok(())
+    }
+}
+
+/// The path in `folder` of the file of each of `descriptions`, in their
+/// order, no two of them equal ignoring case.
+fn stream_paths<'a>(
+    folder: &Path,
+    descriptions: &'a [SequenceDescription],
+) -> Result<Vec<(PathBuf, &'a SequenceDescription)>, ParquetFileError> {
+    let mut labels: BTreeMap<String, &str> = BTreeMap::new();
+    descriptions
+        .iter()
+        .map(|description| {
+            let label = description.label();
+            let name = stream_file::file_name(label);
+            let path = folder.join(&name);
+            match labels.insert(name.to_ascii_lowercase(), label) {
+                None => Ok((path, description)),
+                Some(taken_by) if taken_by == label => Err(ParquetFileError::DuplicateLabel {
+                    path,
+                    label: label.to_owned(),
+                    first: None,
+                }),
+                Some(taken_by) => Err(ParquetFileError::FileNameTaken {
+                    path,
+                    label: label.to_owned(),
+                    taken_by: taken_by.to_owned(),
+                }),
+            }
+        })
+        .collect()
+}
+
+/// Create the folder at `path`, or accept the empty one that is there.
+fn create_empty_folder(path: &Path) -> Result<(), ParquetFileError> {
+    let failed = |error| ParquetFileError::io(path, error);
+    match fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            if path.is_dir() && fs::read_dir(path).map_err(failed)?.next().is_none() {
+                Ok(())
+            } else {
+                Err(ParquetFileError::AlreadyExists {
+                    path: path.to_owned(),
+                })
+            }
+        }
+        Err(error) => Err(failed(error)),
     }
 }
 

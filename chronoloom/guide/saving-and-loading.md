@@ -94,7 +94,8 @@ into it, all or nothing per chunk, and widens it to the description's
 observation time. `io::export_sequence` and `io::import_sequence` do the same
 for one sequence. `MemorySink` keeps the chunks in memory and `MemorySource`
 gives them back. Behind the `parquet` feature, `ParquetSink` writes one stream
-to a Parquet file, with its description, and `ParquetSource` reads it back.
+to a Parquet file, with its description, or several to a folder with a file for
+each, and `ParquetSource` reads them back.
 
 ```rust
 use chronoloom::io::{self, MemorySink, MemorySource};

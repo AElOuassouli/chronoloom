@@ -4,12 +4,12 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
-use parquet::arrow::arrow_reader::{
+use ::parquet::arrow::arrow_reader::{
     ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
 
-use crate::io::stream_file;
-use crate::io::{Chunk, ParquetFileError, Source};
+use crate::io::parquet::{stream_file, ParquetFileError};
+use crate::io::{Chunk, Source};
 use crate::primitives::Event;
 use crate::sequences::SequenceDescription;
 
@@ -37,7 +37,7 @@ use crate::sequences::SequenceDescription;
 /// [`ParquetSink`] documents both, with the layout of a folder, and shows a
 /// round trip.
 ///
-/// [`ParquetSink`]: crate::io::ParquetSink
+/// [`ParquetSink`]: crate::io::parquet::ParquetSink
 /// [`export_system`]: crate::io::export_system
 /// [`import_sequence`]: crate::io::import_sequence
 /// [`import_system`]: crate::io::import_system

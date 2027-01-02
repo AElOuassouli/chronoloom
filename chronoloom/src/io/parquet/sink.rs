@@ -6,13 +6,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ::parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
+use ::parquet::basic::Compression;
+use ::parquet::file::properties::WriterProperties;
 use arrow_array::RecordBatch;
-use parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
-use parquet::basic::Compression;
-use parquet::file::properties::WriterProperties;
 
-use crate::io::stream_file;
-use crate::io::{Chunk, ParquetFileError, Sink};
+use crate::io::parquet::{stream_file, ParquetFileError};
+use crate::io::{Chunk, Sink};
 use crate::primitives::DType;
 use crate::sequences::SequenceDescription;
 
@@ -30,7 +30,8 @@ use crate::sequences::SequenceDescription;
 /// refused, and so is a folder that is not empty.
 ///
 /// ```
-/// use chronoloom::io::{self, ParquetSink, ParquetSource};
+/// use chronoloom::io;
+/// use chronoloom::io::parquet::{ParquetSink, ParquetSource};
 /// use chronoloom::{Sequence, TimePointEvent, TimePointSequence};
 ///
 /// let temperature = Sequence::from(TimePointSequence::from_events("temperature", vec![
@@ -109,7 +110,7 @@ use crate::sequences::SequenceDescription;
 /// `%XX` counting for three: a longer one is an [`Io`](ParquetFileError::Io)
 /// error, which may leave the files of other streams behind.
 ///
-/// [`ParquetSource`]: crate::io::ParquetSource
+/// [`ParquetSource`]: crate::io::parquet::ParquetSource
 #[derive(Debug)]
 pub struct ParquetSink {
     /// What the sink was created on.

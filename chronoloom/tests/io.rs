@@ -951,7 +951,7 @@ fn an_empty_or_never_observed_system_round_trips_through_a_json_description_and_
 
 #[cfg(feature = "parquet")]
 mod through_a_folder {
-    use chronoloom::io::ParquetSource;
+    use chronoloom::io::parquet::ParquetSource;
 
     use super::events::assert_same_chunks;
     use super::temporary_folder::TemporaryFolder;
@@ -962,9 +962,9 @@ mod through_a_folder {
         for_each_seed(property_cases(), |random, seed| {
             let system = drawn_system(random);
             let folder = TemporaryFolder::new(&format!("io-system-{seed}"));
-            io::save_system(&system, &folder)
+            io::parquet::save_system(&system, &folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
-            let back = io::load_system(&folder)
+            let back = io::parquet::load_system(&folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
             assert_same_system(&back, &system, &format!("seed {seed}"));
             let up = back.intervals("up").expect("the timeline is loaded");
@@ -981,9 +981,9 @@ mod through_a_folder {
                 .map(|label| system.get(label).expect("a listed label is held"))
                 .collect();
             let folder = TemporaryFolder::new(&format!("io-sequences-{seed}"));
-            io::save_sequences(streams.iter().copied(), &folder)
+            io::parquet::save_sequences(streams.iter().copied(), &folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
-            let back = io::load_sequences(&folder)
+            let back = io::parquet::load_sequences(&folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
             assert_eq!(back.len(), streams.len(), "seed {seed}");
             for (back, sequence) in back.iter().zip(streams) {
@@ -998,7 +998,7 @@ mod through_a_folder {
         for_each_seed(property_cases(), |random, seed| {
             let system = drawn_system(random);
             let folder = TemporaryFolder::new(&format!("io-chunks-{seed}"));
-            io::save_system(&system, &folder)
+            io::parquet::save_system(&system, &folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
             let mut source = ParquetSource::open_folder(&folder)
                 .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));

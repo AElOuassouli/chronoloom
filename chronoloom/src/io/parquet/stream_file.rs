@@ -1,19 +1,19 @@
 //! The format of a stream file: the columns of each type of sequence, the
 //! description in the file's metadata, and events to and from record batches.
-//! It is documented for users on [`ParquetSink`](crate::io::ParquetSink).
+//! It is documented for users on [`ParquetSink`](crate::io::parquet::ParquetSink).
 
 use std::path::Path;
 use std::sync::Arc;
 
+use ::parquet::file::metadata::KeyValue;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int64Type};
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray,
 };
 use arrow_schema::{DataType, Field, Schema};
-use parquet::file::metadata::KeyValue;
 
-use crate::io::ParquetFileError;
+use crate::io::parquet::ParquetFileError;
 use crate::primitives::{DType, Event, TimePointEvent, Value};
 use crate::sequences::{SequenceDescription, SequenceError};
 

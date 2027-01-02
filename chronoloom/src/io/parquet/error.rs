@@ -18,10 +18,10 @@ use crate::sequences::SequenceError;
 /// More variants may be added in a later version, so a `match` outside the
 /// crate needs a wildcard arm.
 ///
-/// [`ParquetSink`]: crate::io::ParquetSink
-/// [`ParquetSource`]: crate::io::ParquetSource
-/// [`load_system`]: crate::io::load_system
-/// [`save_system`]: crate::io::save_system
+/// [`ParquetSink`]: crate::io::parquet::ParquetSink
+/// [`ParquetSource`]: crate::io::parquet::ParquetSource
+/// [`load_system`]: crate::io::parquet::load_system
+/// [`save_system`]: crate::io::parquet::save_system
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ParquetFileError {

@@ -98,8 +98,8 @@ builds the system a description describes, records each chunk of a source
 into it, all or nothing per chunk, and widens it to the description's
 observation time. `io::export_sequence` and `io::import_sequence` do the same
 for one sequence. `MemorySink` keeps the chunks in memory and `MemorySource`
-gives them back; `ParquetSink` and `ParquetSource` do so with files (see
-[Parquet files](#parquet-files)).
+gives them back; `io::parquet::ParquetSink` and `io::parquet::ParquetSource` do
+so with files (see [Parquet files](#parquet-files)).
 
 ```rust
 use chronoloom::io::{self, MemorySink, MemorySource};
@@ -151,8 +151,9 @@ describes no system; a source that fails gives its own error, as
 ## Parquet files
 
 Behind the `parquet` feature, which turns `serde` on
-(`cargo add chronoloom --features parquet`), three pairs of functions of `io`
-save the description and the data together, and load them back:
+(`cargo add chronoloom --features parquet`), three pairs of functions of
+the `io::parquet` module save the description and the data together, and load
+them back:
 
 | save | load | on disk |
 | --- | --- | --- |

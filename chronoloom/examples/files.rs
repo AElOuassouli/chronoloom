@@ -100,7 +100,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let parent = fresh_folder()?;
 
     let folder = parent.join("room");
-    io::save_system(&room, &folder)?;
+    io::parquet::save_system(&room, &folder)?;
     let names = listing(&folder)?;
     println!("the room is saved in {}", folder.display());
     for name in &names {
@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ]
     );
 
-    let system = io::load_system(&folder)?;
+    let system = io::parquet::load_system(&folder)?;
     assert_eq!(system.description(), room.description());
     for label in room.labels() {
         let (back, sequence) = system.get(label).zip(room.get(label)).ok_or("no stream")?;
@@ -127,7 +127,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("loaded as a system: equal");
 
     // The sequences come in label order, as the labels of the room do.
-    let sequences = io::load_sequences(&folder)?;
+    let sequences = io::parquet::load_sequences(&folder)?;
     assert!(sequences.iter().map(Sequence::label).eq(room.labels()));
     for back in &sequences {
         assert_same(back, room.get(back.label()).ok_or("no stream")?);
@@ -136,8 +136,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let temperature = room.get("temperature").ok_or("no temperature")?;
     let file = parent.join("temperature.parquet");
-    io::save_sequence(temperature, &file)?;
-    let back = io::load_sequence(&file)?;
+    io::parquet::save_sequence(temperature, &file)?;
+    let back = io::parquet::load_sequence(&file)?;
     assert_same(&back, temperature);
     println!("temperature alone, in {}: equal", file.display());
 

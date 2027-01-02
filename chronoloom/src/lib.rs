@@ -145,8 +145,9 @@
 //! label, a [`Sink`](io::Sink) takes them, and
 //! [`io::import_system`] and [`io::export_system`] join them with a
 //! description. The chunks are kept in memory or, with the `parquet` feature,
-//! in a Parquet file for each stream; `io::save_system` and `io::load_system`
-//! save and load a whole system that way in one call.
+//! in a Parquet file for each stream; `io::parquet::save_system` and
+//! `io::parquet::load_system` save and load a whole system that way in one
+//! call.
 //!
 //! # Intervals are half-open
 //!

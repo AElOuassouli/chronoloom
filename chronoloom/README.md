@@ -53,12 +53,13 @@ assert_eq!(both.label(), "running ∩ watched");
 With the `parquet` feature (`cargo add chronoloom --features parquet`),
 sequences and systems are saved to Parquet files, and load back equal:
 
-- `io::save_sequence` writes one sequence to one file;
-- `io::save_sequences` writes several to a folder, with a file for each;
-- `io::save_system` writes a system to a folder, with a file for each stream and
-  the system's description in `description.json`.
+- `io::parquet::save_sequence` writes one sequence to one file;
+- `io::parquet::save_sequences` writes several to a folder, with a file for each;
+- `io::parquet::save_system` writes a system to a folder, with a file for each
+  stream and the system's description in `description.json`.
 
-`io::load_sequence`, `io::load_sequences` and `io::load_system` read them back.
+`io::parquet::load_sequence`, `io::parquet::load_sequences` and
+`io::parquet::load_system` read them back.
 
 ```rust
 use chronoloom::{io, StreamSystem, TimePointEvent, TimePointSequence};
@@ -70,8 +71,8 @@ room.insert_stream(TimePointSequence::from_events("temperature", vec![
 ])).unwrap();
 
 let folder = std::env::temp_dir().join(format!("chronoloom-room-{}", std::process::id()));
-io::save_system(&room, &folder).unwrap(); // description.json, temperature.parquet
-assert_eq!(io::load_system(&folder).unwrap(), room);
+io::parquet::save_system(&room, &folder).unwrap(); // description.json, temperature.parquet
+assert_eq!(io::parquet::load_system(&folder).unwrap(), room);
 std::fs::remove_dir_all(&folder).unwrap();
 ```
 

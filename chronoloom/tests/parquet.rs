@@ -18,10 +18,8 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
-use chronoloom::io::{
-    self, Chunk, ImportError, MemorySink, ParquetFileError, ParquetSink, ParquetSource, Sink,
-    Source,
-};
+use chronoloom::io::parquet::{ParquetFileError, ParquetSink, ParquetSource};
+use chronoloom::io::{self, Chunk, ImportError, MemorySink, Sink, Source};
 use chronoloom::{
     DType, DatasetMode, Event, ObservationTime, RecordError, Sequence, SequenceDescription,
     SequenceError, StreamSystem, SystemDescription, TimePointEvent, Unit, Value,
@@ -1137,7 +1135,7 @@ fn source_error<T: std::fmt::Debug>(
 /// Asserts that loading the system in `folder` fails, naming the stream
 /// `label`.
 fn assert_differs(folder: &TemporaryFolder, label: &str) {
-    let error = source_error(io::load_system(folder));
+    let error = source_error(io::parquet::load_system(folder));
     assert!(
         matches!(
             &error,
@@ -1167,8 +1165,8 @@ fn a_sequence_of_every_type_saves_and_loads_equal() {
     for reading in [21.5, f64::from_bits(0x7ff8_0000_dead_beef)] {
         for sequence in sequences(reading) {
             let path = TemporaryFile::new("save-sequence");
-            io::save_sequence(&sequence, &path).expect("the sequence is saved");
-            let back = io::load_sequence(&path).expect("the sequence is loaded");
+            io::parquet::save_sequence(&sequence, &path).expect("the sequence is saved");
+            let back = io::parquet::load_sequence(&path).expect("the sequence is loaded");
             assert_same_sequence(&back, &sequence, sequence.label());
         }
     }
@@ -1179,11 +1177,11 @@ fn sequences_save_in_any_order_and_load_equal_in_label_order() {
     for reading in [21.5, f64::from_bits(0x7ff8_0000_dead_beef)] {
         let folder = TemporaryFolder::new("save-sequences");
         let mut saved = sequences(reading);
-        io::save_sequences(&saved, &folder).expect("the sequences are saved");
+        io::parquet::save_sequences(&saved, &folder).expect("the sequences are saved");
         assert!(!folder.join("description.json").exists());
 
         // Each keeps its own observation time, or has none, as it was saved.
-        let back = io::load_sequences(&folder).expect("the sequences are loaded");
+        let back = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
         saved.sort_by(|left, right| left.label().cmp(right.label()));
         assert_eq!(labels(&back), labels(&saved));
         for (back, saved) in back.iter().zip(&saved) {
@@ -1205,7 +1203,7 @@ fn a_stream_written_in_several_chunks_loads_whole() {
             chunk("a", vec![interval(0, Some(4))]),
         ],
     );
-    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    let back = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
     assert_eq!(labels(&back), ["a", "b"]);
     assert_eq!(back[0].events(), [interval(0, Some(4))]);
     assert_eq!(back[1].events(), [point(2, 2), point(5, 1)]);
@@ -1214,9 +1212,9 @@ fn a_stream_written_in_several_chunks_loads_whole() {
 #[test]
 fn no_sequence_saves_as_an_empty_folder() {
     let folder = TemporaryFolder::new("save-no-sequence");
-    io::save_sequences([], &folder).expect("nothing is saved");
+    io::parquet::save_sequences([], &folder).expect("nothing is saved");
     assert!(folder.names().is_empty());
-    let back = io::load_sequences(&folder).expect("the folder is loaded");
+    let back = io::parquet::load_sequences(&folder).expect("the folder is loaded");
     assert_eq!(back, []);
 }
 
@@ -1226,7 +1224,7 @@ fn a_system_saves_and_loads_equal_and_as_a_set_of_sequences() {
         let folder = TemporaryFolder::new("save-system");
         let mut saved = system(reading);
         saved.set_mode(DatasetMode::Live);
-        io::save_system(&saved, &folder).expect("the system is saved");
+        io::parquet::save_system(&saved, &folder).expect("the system is saved");
         assert_eq!(
             folder.names(),
             [
@@ -1245,10 +1243,10 @@ fn a_system_saves_and_loads_equal_and_as_a_set_of_sequences() {
             serde_json::from_slice(&document).expect("the description parses");
         assert_eq!(description, saved.description());
 
-        let back = io::load_system(&folder).expect("the system is loaded");
+        let back = io::parquet::load_system(&folder).expect("the system is loaded");
         assert_same_system(&back, &saved, "the system");
 
-        let streams = io::load_sequences(&folder).expect("the sequences are loaded");
+        let streams = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
         assert!(saved.labels().eq(labels(&streams)));
         for stream in &streams {
             let held = saved.get(stream.label()).expect("the system holds it");
@@ -1269,8 +1267,8 @@ fn a_drawn_system_saves_and_loads_equal() {
             }
         }
         let folder = TemporaryFolder::new("save-drawn-system");
-        io::save_system(&system, &folder).expect("the system is saved");
-        let back = io::load_system(&folder).expect("the system is loaded");
+        io::parquet::save_system(&system, &folder).expect("the system is saved");
+        let back = io::parquet::load_system(&folder).expect("the system is loaded");
         assert_same_system(&back, &system, &format!("seed {seed}"));
     });
 }
@@ -1283,9 +1281,9 @@ fn a_system_with_no_stream_saves_as_its_description_alone() {
         .expect("nothing was observed yet");
     for system in [StreamSystem::batch(), observing] {
         let folder = TemporaryFolder::new("save-empty-system");
-        io::save_system(&system, &folder).expect("the system is saved");
+        io::parquet::save_system(&system, &folder).expect("the system is saved");
         assert_eq!(folder.names(), ["description.json"]);
-        let back = io::load_system(&folder).expect("the system is loaded");
+        let back = io::parquet::load_system(&folder).expect("the system is loaded");
         assert_eq!(back, system);
     }
 }
@@ -1293,7 +1291,7 @@ fn a_system_with_no_stream_saves_as_its_description_alone() {
 #[test]
 fn saving_never_overwrites() {
     let folder = TemporaryFolder::new("save-twice");
-    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    io::parquet::save_system(&system(21.5), &folder).expect("the system is saved");
     let contents = || -> Vec<(String, Vec<u8>)> {
         folder
             .names()
@@ -1309,9 +1307,12 @@ fn saving_never_overwrites() {
     let other = holding(&described("other", None), vec![interval(0, Some(1))]);
     let file = folder.join("lamp.parquet");
     for (saved, path) in [
-        (io::save_system(&StreamSystem::batch(), &folder), &folder.0),
-        (io::save_sequences([&other], &folder), &folder.0),
-        (io::save_sequence(&other, &file), &file),
+        (
+            io::parquet::save_system(&StreamSystem::batch(), &folder),
+            &folder.0,
+        ),
+        (io::parquet::save_sequences([&other], &folder), &folder.0),
+        (io::parquet::save_sequence(&other, &file), &file),
     ] {
         let error = saved.expect_err("there is something there");
         assert!(
@@ -1326,7 +1327,8 @@ fn saving_never_overwrites() {
 fn two_sequences_of_one_label_are_refused_before_writing() {
     let folder = TemporaryFolder::new("save-duplicate");
     let sequence = Sequence::from_description(&described("x", None));
-    let error = io::save_sequences([&sequence, &sequence], &folder).expect_err("`x` is twice");
+    let error =
+        io::parquet::save_sequences([&sequence, &sequence], &folder).expect_err("`x` is twice");
     assert!(
         matches!(&error, ParquetFileError::DuplicateLabel { label, .. } if label == "x"),
         "{error:?}"
@@ -1338,8 +1340,8 @@ fn two_sequences_of_one_label_are_refused_before_writing() {
 fn loading_what_is_not_there_is_an_error_naming_it() {
     let missing = TemporaryFolder::new("load-missing");
     for error in [
-        source_error(io::load_sequence(&missing)),
-        source_error(io::load_sequences(&missing)),
+        source_error(io::parquet::load_sequence(&missing)),
+        source_error(io::parquet::load_sequences(&missing)),
     ] {
         assert!(
             matches!(&error, ParquetFileError::Io { path, .. } if *path == missing.0),
@@ -1351,10 +1353,10 @@ fn loading_what_is_not_there_is_an_error_naming_it() {
 #[test]
 fn a_missing_or_broken_description_is_refused() {
     let folder = TemporaryFolder::new("broken-description");
-    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    io::parquet::save_system(&system(21.5), &folder).expect("the system is saved");
     let path = folder.join("description.json");
     let refused = || {
-        let error = source_error(io::load_system(&folder));
+        let error = source_error(io::parquet::load_system(&folder));
         assert!(
             matches!(&error, ParquetFileError::Description { path: named, .. } if *named == path),
             "{error:?}"
@@ -1376,7 +1378,7 @@ fn a_missing_or_broken_description_is_refused() {
         .source()
         .is_some_and(|source| source.is::<std::io::Error>()));
 
-    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    let back = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
     assert_eq!(back.len(), sequences(21.5).len());
 }
 
@@ -1384,11 +1386,11 @@ fn a_missing_or_broken_description_is_refused() {
 fn a_system_whose_stream_has_no_file_is_refused() {
     let folder = TemporaryFolder::new("deleted-stream");
     let saved = system(21.5);
-    io::save_system(&saved, &folder).expect("the system is saved");
+    io::parquet::save_system(&saved, &folder).expect("the system is saved");
     fs::remove_file(folder.join("motion.parquet")).expect("the file is removed");
     assert_differs(&folder, "motion");
 
-    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    let back = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
     assert!(saved
         .labels()
         .filter(|label| *label != "motion")
@@ -1399,12 +1401,12 @@ fn a_system_whose_stream_has_no_file_is_refused() {
 fn a_file_that_is_not_a_stream_of_the_system_is_refused() {
     let folder = TemporaryFolder::new("added-stream");
     let saved = system(21.5);
-    io::save_system(&saved, &folder).expect("the system is saved");
+    io::parquet::save_system(&saved, &folder).expect("the system is saved");
     let added = holding(&described("window", None), vec![interval(0, Some(1))]);
-    io::save_sequence(&added, folder.join("window.parquet")).expect("the file is added");
+    io::parquet::save_sequence(&added, folder.join("window.parquet")).expect("the file is added");
     assert_differs(&folder, "window");
 
-    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    let back = io::parquet::load_sequences(&folder).expect("the sequences are loaded");
     assert!(saved.labels().chain(["window"]).eq(labels(&back)));
     assert_eq!(back.last(), Some(&added));
 }
@@ -1412,7 +1414,7 @@ fn a_file_that_is_not_a_stream_of_the_system_is_refused() {
 #[test]
 fn the_first_label_that_differs_is_named() {
     let folder = TemporaryFolder::new("first-difference");
-    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    io::parquet::save_system(&system(21.5), &folder).expect("the system is saved");
     // A file without a stream comes after a stream without a file, then before.
     fs::remove_file(folder.join("lamp.parquet")).expect("the file is removed");
     write(
@@ -1448,7 +1450,7 @@ fn a_description_edited_away_from_the_files_is_refused() {
     ];
     for (label, edit) in edits {
         let folder = TemporaryFolder::new("edited-description");
-        io::save_system(&saved, &folder).expect("the system is saved");
+        io::parquet::save_system(&saved, &folder).expect("the system is saved");
         edit_description(&folder, edit);
         assert_differs(&folder, label);
     }
@@ -1458,14 +1460,14 @@ fn a_description_edited_away_from_the_files_is_refused() {
 fn the_order_of_the_streams_in_a_description_does_not_matter() {
     let folder = TemporaryFolder::new("reordered-description");
     let saved = system(21.5);
-    io::save_system(&saved, &folder).expect("the system is saved");
+    io::parquet::save_system(&saved, &folder).expect("the system is saved");
     edit_description(&folder, |document| {
         document["streams"]
             .as_array_mut()
             .expect("the streams are a list")
             .reverse();
     });
-    let back = io::load_system(&folder).expect("the system is loaded");
+    let back = io::parquet::load_system(&folder).expect("the system is loaded");
     assert_eq!(back, saved);
 }
 
@@ -1478,7 +1480,7 @@ fn data_outside_the_observation_time_of_its_file_is_refused() {
         &description,
         &[chunk("x", vec![interval(3, Some(9))])],
     );
-    let error = io::load_sequence(&path).expect_err("the data is outside");
+    let error = io::parquet::load_sequence(&path).expect_err("the data is outside");
     assert!(
         matches!(&error, ImportError::Record(RecordError::NotCovering { .. })),
         "{error:?}"

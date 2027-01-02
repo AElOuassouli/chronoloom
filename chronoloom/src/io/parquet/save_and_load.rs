@@ -6,10 +6,8 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use crate::io::{
-    export_sequence, export_system, import_sequence, import_system, ImportError, ParquetFileError,
-    ParquetSink, ParquetSource,
-};
+use crate::io::parquet::{ParquetFileError, ParquetSink, ParquetSource};
+use crate::io::{export_sequence, export_system, import_sequence, import_system, ImportError};
 use crate::sequences::{Sequence, SequenceDescription};
 use crate::stream_system::{StreamSystem, SystemDescription};
 
@@ -62,11 +60,11 @@ const DESCRIPTION_FILE: &str = "description.json";
 /// room.insert_stream(door)?;
 ///
 /// let folder = std::env::temp_dir().join(format!("room-{}", std::process::id()));
-/// io::save_system(&room, &folder)?;
-/// assert_eq!(io::load_system(&folder)?, room);
+/// io::parquet::save_system(&room, &folder)?;
+/// assert_eq!(io::parquet::load_system(&folder)?, room);
 ///
 /// // The folder of a system is also a set of streams.
-/// let streams = io::load_sequences(&folder)?;
+/// let streams = io::parquet::load_sequences(&folder)?;
 /// assert_eq!(streams[0].label(), "door/open");
 /// assert_eq!(Some(&streams[1]), room.get("temperature"));
 /// # std::fs::remove_dir_all(&folder)?;

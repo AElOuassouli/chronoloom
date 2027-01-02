@@ -259,7 +259,12 @@
   (`open_file`, `open_folder`, `descriptions()`) gives the same chunks back,
   those of a folder in label order. Both fail with `io::ParquetFileError`,
   which names the path and gives the underlying error, when there is one, as
-  its `source()`.
+  its `source()`. The files embed no Arrow schema, so pyarrow shows the
+  description in a table's metadata and keeps it when it writes the table
+  back. Every file of a folder stays open until the end, so the operating
+  system's limit on open files bounds the number of streams.
+- docs.rs documents the API behind every optional feature, `parquet`
+  included.
 - With the `parquet` feature, `io::save_system` and `io::load_system` save a
   `StreamSystem` to a folder, a file per stream and its `SystemDescription` in
   `description.json`, and load it back equal; `io::save_sequence` and

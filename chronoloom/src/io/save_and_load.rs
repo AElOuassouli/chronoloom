@@ -2,10 +2,10 @@
 //! one call each.
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use crate::io::parquet_error::Cause;
 use crate::io::{
     export_sequence, export_system, import_sequence, import_system, ImportError, ParquetFileError,
     ParquetSink, ParquetSource,
@@ -77,7 +77,15 @@ const DESCRIPTION_FILE: &str = "description.json";
 /// [`configuration`](crate::configuration) module documents it. Each stream
 /// file holds its stream's own description too, and [`load_system`] refuses a
 /// folder where the two disagree. [`ParquetSink`] documents the stream files,
-/// their names, and the limits on their number and on the length of a label.
+/// their names, and the limit on the length of a label.
+///
+/// Every stream file stays open until the last is written, and [`load_system`]
+/// keeps them all open too, so the operating system's limit on the files a
+/// process has open bounds the number of streams: it is 256 by default on
+/// macOS, for about 250 streams. A save that reaches it fails with
+/// [`ParquetFileError::Io`] and leaves files that cannot be read in the folder.
+/// Delete the folder before trying again: a second save to it fails with
+/// [`ParquetFileError::AlreadyExists`].
 ///
 /// These functions write and read everything in one call. To write or read
 /// chunk by chunk, use [`ParquetSink`] and [`ParquetSource`].
@@ -212,10 +220,10 @@ pub fn load_sequences(
 /// The description of the system saved in `folder`.
 fn read_description(folder: &Path) -> Result<SystemDescription, ParquetFileError> {
     let path = folder.join(DESCRIPTION_FILE);
-    let parsed = fs::read(&path)
-        .map_err(Cause::new)
-        .and_then(|document| serde_json::from_slice(&document).map_err(Cause::new));
-    parsed.map_err(|cause| ParquetFileError::Description { path, cause })
+    let parse = || -> Result<SystemDescription, Box<dyn Error + Send + Sync>> {
+        Ok(serde_json::from_slice(&fs::read(&path)?)?)
+    };
+    parse().map_err(|cause| ParquetFileError::Description { path, cause })
 }
 
 /// The first label, in label order, that only one of `left` and `right`

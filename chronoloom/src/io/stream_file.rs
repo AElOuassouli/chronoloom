@@ -13,7 +13,6 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Schema};
 use parquet::file::metadata::KeyValue;
 
-use crate::io::parquet_error::Cause;
 use crate::io::ParquetFileError;
 use crate::primitives::{DType, Event, TimePointEvent, Value};
 use crate::sequences::{SequenceDescription, SequenceError};
@@ -96,7 +95,7 @@ pub(super) fn read_description(
     let description: SequenceDescription = serde_json::from_str(document).map_err(|error| {
         refused(
             format!("its `{DESCRIPTION_KEY}` does not parse"),
-            Some(Cause::new(error)),
+            Some(Box::new(error)),
         )
     })?;
     let (expected, found) = (columns(&schema(description.dtype())), columns(found));

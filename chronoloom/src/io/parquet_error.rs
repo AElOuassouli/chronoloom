@@ -31,7 +31,7 @@ pub enum ParquetFileError {
         /// The file or the folder.
         path: PathBuf,
         /// The error of the operating system, given by [`Error::source`].
-        cause: Cause,
+        cause: Box<dyn Error + Send + Sync>,
     },
 
     /// A sink was asked to create a file that exists, or to write to a folder
@@ -49,7 +49,7 @@ pub enum ParquetFileError {
         /// The file.
         path: PathBuf,
         /// What was wrong, given by [`Error::source`].
-        cause: Cause,
+        cause: Box<dyn Error + Send + Sync>,
     },
 
     /// The file is a Parquet file, but not one holding a stream: its
@@ -62,7 +62,7 @@ pub enum ParquetFileError {
         reason: String,
         /// Why the description does not parse, given by [`Error::source`];
         /// `None` when it is missing or the columns do not match it.
-        cause: Option<Cause>,
+        cause: Option<Box<dyn Error + Send + Sync>>,
     },
 
     /// A chunk named a label the sink was not created with.
@@ -117,7 +117,7 @@ pub enum ParquetFileError {
         /// The path of the description.
         path: PathBuf,
         /// Why it could not be read, given by [`Error::source`].
-        cause: Cause,
+        cause: Box<dyn Error + Send + Sync>,
     },
 
     /// The description of a system and the stream files beside it do not
@@ -131,29 +131,12 @@ pub enum ParquetFileError {
     },
 }
 
-/// The error behind a [`ParquetFileError`], its type kept private: it is read
-/// through [`Error::source`].
-#[derive(Debug)]
-pub struct Cause(Box<dyn Error + Send + Sync>);
-
-impl Cause {
-    pub(super) fn new(error: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
-        Self(error.into())
-    }
-}
-
-impl fmt::Display for Cause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
 impl ParquetFileError {
     /// The operating system's `error` on `path`.
     pub(super) fn io(path: &Path, error: io::Error) -> Self {
         Self::Io {
             path: path.to_owned(),
-            cause: Cause::new(error),
+            cause: Box::new(error),
         }
     }
 
@@ -164,7 +147,7 @@ impl ParquetFileError {
     pub(super) fn parquet(path: &Path, error: impl Error + Send + Sync + 'static) -> Self {
         let path = path.to_owned();
         let system_failed = is_system_failure(&error);
-        let cause = Cause::new(error);
+        let cause: Box<dyn Error + Send + Sync> = Box::new(error);
         if system_failed {
             Self::Io { path, cause }
         } else {
@@ -269,7 +252,7 @@ impl Error for ParquetFileError {
             | Self::Description { cause, .. }
             | Self::NotAStreamFile {
                 cause: Some(cause), ..
-            } => Some(&*cause.0),
+            } => Some(&**cause),
             Self::EventsDoNotFit { error, .. } => Some(error),
             Self::NotAStreamFile { cause: None, .. }
             | Self::AlreadyExists { .. }

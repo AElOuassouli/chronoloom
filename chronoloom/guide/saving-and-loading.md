@@ -178,6 +178,8 @@ are a `timestamp` and a `value` column, intervals a `start` and an `end`
 column, `end` being null while the interval is not closed. The stream's
 description is in the file's metadata, as JSON under the key
 `chronoloom.description`, and it alone says which stream the file holds. The
+file embeds no Arrow schema, so pyarrow shows the description in a table's
+metadata, and keeps it when it writes the table back. The
 file name is only the label made safe for a file system: every byte other than
 an ASCII letter, a digit, `_` and `-` is written as `%` and two hexadecimal
 digits.
@@ -190,6 +192,13 @@ files do not agree, naming the label; `load_sequences` does not read
 `description.json`, so it also loads the folder of a system. The save functions
 fail with a `ParquetFileError`, which names the path, and the load functions
 with an `ImportError` that holds one when the files are at fault.
+
+Every stream file of a folder stays open until the save or the load ends, so
+the operating system's limit on open files bounds the number of streams: it is
+256 by default on macOS, for about 250 streams. A save that reaches it fails
+with `ParquetFileError::Io` and leaves files that cannot be read in the folder.
+Delete the folder before trying again: a second save to it fails with
+`ParquetFileError::AlreadyExists`.
 
 `ParquetSink` and `ParquetSource` read and write the same files chunk by chunk.
 The sink is created with the descriptions of its streams, writes each stream's

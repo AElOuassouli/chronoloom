@@ -36,6 +36,11 @@ parquet = ["serde", "dep:serde_json", "dep:parquet", "dep:arrow-array", "dep:arr
 [dev-dependencies]
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 
+# docs.rs documents the default build unless told otherwise, which would leave
+# out everything behind a feature.
+[package.metadata.docs.rs]
+all-features = true
+
 # It prints each expression's JSON form, so it needs `serde`.
 [[example]]
 name = "processing"

@@ -28,6 +28,7 @@ use chronoloom::{
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ArrowWriter;
+use parquet::errors::ParquetError;
 use parquet::file::metadata::KeyValue;
 
 use common::{for_each_seed, property_cases, Random};
@@ -348,6 +349,25 @@ fn a_file_has_the_columns_of_its_type_and_its_description() {
     }
 }
 
+#[test]
+fn a_file_embeds_no_arrow_schema() {
+    for dtype in TYPES {
+        let path = TemporaryFile::new("no-arrow-schema");
+        write(&path, &described("x", dtype), &[]);
+        let file = File::open(&path).expect("the file opens");
+        let reader = ParquetRecordBatchReaderBuilder::try_new(file).expect("the file is Parquet");
+        let keys: Vec<&str> = reader
+            .metadata()
+            .file_metadata()
+            .key_value_metadata()
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.key.as_str())
+            .collect();
+        assert_eq!(keys, [DESCRIPTION_KEY], "{dtype:?}");
+    }
+}
+
 // Chunks
 
 #[test]
@@ -635,7 +655,12 @@ fn a_truncated_file_is_refused() {
             matches!(&error, ParquetFileError::Parquet { path: named, .. } if *named == path.0),
             "{length} bytes: {error:?}"
         );
-        assert!(error.source().is_some(), "{length} bytes");
+        assert!(
+            error
+                .source()
+                .is_some_and(|source| source.is::<ParquetError>()),
+            "{length} bytes"
+        );
     }
 }
 
@@ -1335,17 +1360,21 @@ fn a_missing_or_broken_description_is_refused() {
             "{error:?}"
         );
         assert_names(&error, &path);
-        assert!(error.source().is_some(), "{error:?} has a source");
+        error
     };
 
     let twice =
         br#"{"mode":"batch","streams":[{"type":"bool","label":"x"},{"type":"bool","label":"x"}]}"#;
     for broken in [&b""[..], b"{", b"[]", b"\xff", twice] {
         fs::write(&path, broken).expect("the description is written");
-        refused();
+        assert!(refused()
+            .source()
+            .is_some_and(|source| source.is::<serde_json::Error>()));
     }
     fs::remove_file(&path).expect("the description is removed");
-    refused();
+    assert!(refused()
+        .source()
+        .is_some_and(|source| source.is::<std::io::Error>()));
 
     let back = io::load_sequences(&folder).expect("the sequences are loaded");
     assert_eq!(back.len(), sequences(21.5).len());

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use parquet::arrow::ArrowWriter;
+use parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 
@@ -70,7 +70,10 @@ use crate::sequences::SequenceDescription;
 /// The key `chronoloom.description` of the file's metadata holds the stream's
 /// [`SequenceDescription`] as JSON: its label, its type, its unit and its
 /// observation time. It is what says which stream the file holds: the name of
-/// the file says nothing.
+/// the file says nothing. The metadata holds no Arrow schema (the
+/// `ARROW:schema` key other writers add): the types of the columns are those of
+/// Parquet alone, and pyarrow shows the description in a table's metadata and
+/// keeps it when it writes the table back.
 ///
 /// The events of one chunk are one row group, whatever their number, so a
 /// [`ParquetSource`] gives back the chunks that were written, and an interval
@@ -313,8 +316,13 @@ impl StreamWriter {
             .set_compression(Compression::SNAPPY)
             .set_key_value_metadata(Some(vec![stream_file::description_metadata(description)]))
             .build();
+        // An embedded Arrow schema would hide the description from pyarrow, which
+        // then takes a table's metadata from that schema alone.
+        let options = ArrowWriterOptions::new()
+            .with_properties(properties)
+            .with_skip_arrow_metadata(true);
         let schema = Arc::new(stream_file::schema(description.dtype()));
-        let writer = ArrowWriter::try_new(file, schema, Some(properties))
+        let writer = ArrowWriter::try_new_with_options(file, schema, options)
             .map_err(|error| ParquetFileError::parquet(path, error))?;
         Ok(Self {
             path: path.to_owned(),

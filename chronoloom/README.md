@@ -77,7 +77,9 @@ std::fs::remove_dir_all(&folder).unwrap();
 
 Each stream file is an ordinary Parquet file, which pandas, polars and pyarrow
 read: a `timestamp` and a `value` column for points, a `start` and an `end`
-column for intervals.
+column for intervals. The guide's chapter on
+[saving and loading](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/saving-and-loading.md)
+describes the files.
 
 ## Documentation
 
@@ -94,6 +96,9 @@ column for intervals.
 - The [`processing` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/processing.rs)
   derives streams with expressions and prints them; it runs with
   `cargo run --features serde --example processing`.
+- The [`files` example](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/examples/files.rs)
+  saves a system to Parquet files and loads it back; it runs with
+  `cargo run --features parquet --example files`.
 
 ## Python
 
@@ -108,9 +113,9 @@ This crate must never depend on pyo3 — that is what makes it usable from any
 Rust project — and with default features it depends on nothing at all.
 
 Every `rust` block in this file and in the guide is compiled and run by
-`cargo test --all-features`; without the features, `cargo test` leaves out this
-file, whose example of saving to files needs `parquet`, and the guide's chapter
-on saving and loading, which needs `serde`.
+`cargo test --all-features`. A plain `cargo test` leaves out this file, which
+needs the `parquet` feature, and the guide's chapter on saving and loading,
+which needs `serde`.
 
 ## License
 

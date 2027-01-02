@@ -3,8 +3,10 @@
 //! `chronoloom` is a small library, with no dependencies unless an optional
 //! feature (`serde`, `json-schema`, `parquet`) is on, for reasoning about
 //! temporal data: instants, half-open intervals, the operations that combine
-//! them, and expressions that derive new sequences from points and intervals. This page names the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
-//! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
+//! them, and expressions that derive new sequences from points and intervals.
+//! This page names the types; the
+//! [guide](https://aelouassouli.github.io/chronoloom/guide/) on the
+//! [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
 //! pages, and the full guide, saving included, is in the
 //! [repository](https://github.com/AElOuassouli/chronoloom/blob/main/chronoloom/guide/).

@@ -39,9 +39,10 @@ What is open:
   data arrives, in either mode, so there is no live processing and no
   incremental evaluation.
 - Data is stored outside memory only as Parquet files, one per stream, with the
-  `parquet` feature. An existing file, or a folder that is not empty, is never added to,
-  and a Parquet file without the description `chronoloom` writes in its
-  metadata is not read.
+  `parquet` feature. An existing file, or a folder that is not empty, is never
+  added to, and a Parquet file without the description `chronoloom` writes in
+  its metadata is not read. Every file of a folder is open at once, so the
+  operating system's limit on open files bounds the streams a folder holds.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

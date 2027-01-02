@@ -259,12 +259,11 @@
   (`open_file`, `open_folder`, `descriptions()`) gives the same chunks back,
   those of a folder in label order. Both fail with `io::ParquetFileError`,
   which names the path and gives the underlying error, when there is one, as
-  its `source()`. The files embed no Arrow schema, so pyarrow shows the
+  its `source()`. Other tools read the files too, and pyarrow shows the
   description in a table's metadata and keeps it when it writes the table
-  back. Every file of a folder stays open until the end, so the operating
-  system's limit on open files bounds the number of streams.
-- docs.rs documents the API behind every optional feature, `parquet`
-  included.
+  back. Every file of a folder stays open until the sink is finished or the
+  source dropped, so the operating system's limit on open files bounds the
+  number of streams.
 - With the `parquet` feature, `io::save_system` and `io::load_system` save a
   `StreamSystem` to a folder, a file per stream and its `SystemDescription` in
   `description.json`, and load it back equal; `io::save_sequence` and
@@ -283,6 +282,8 @@
 - A runnable `files` example (`cargo run --features parquet --example files`):
   a system saved to a folder of Parquet files and loaded back, as a system and
   as a set of sequences, and one stream saved to a file of its own.
+- The API reference on docs.rs covers the optional features (`serde`,
+  `json-schema` and `parquet`).
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage. It publishes the guide's core chapters (primitives,
   sequences, stream systems) after Concepts pages that introduce the basic

@@ -177,12 +177,11 @@ A stream file is an ordinary Parquet file, which other tools can read. Points
 are a `timestamp` and a `value` column, intervals a `start` and an `end`
 column, `end` being null while the interval is not closed. The stream's
 description is in the file's metadata, as JSON under the key
-`chronoloom.description`, and it alone says which stream the file holds. The
-file embeds no Arrow schema, so pyarrow shows the description in a table's
-metadata, and keeps it when it writes the table back. The
-file name is only the label made safe for a file system: every byte other than
-an ASCII letter, a digit, `_` and `-` is written as `%` and two hexadecimal
-digits.
+`chronoloom.description`; pyarrow shows it in a table's metadata, and keeps it
+when it writes the table back. It alone says which stream the file holds: the
+name of a file in a folder is only the label made safe for a file system, every
+byte other than an ASCII letter, a digit, `_` and `-` written as `%` and two
+hexadecimal digits.
 
 Nothing is overwritten: saving refuses a file that exists and a folder that is
 not empty, with `ParquetFileError::AlreadyExists`. Saving to a folder also
@@ -200,7 +199,7 @@ with `ParquetFileError::Io` and leaves files that cannot be read in the folder.
 Delete the folder before trying again: a second save to it fails with
 `ParquetFileError::AlreadyExists`.
 
-`ParquetSink` and `ParquetSource` read and write the same files chunk by chunk.
+`ParquetSink` and `ParquetSource` write and read the same files chunk by chunk.
 The sink is created with the descriptions of its streams, writes each stream's
 events of a chunk as one row group, and must be ended with `finish`: dropped
 without it, it leaves files that cannot be read. The source gives one chunk per

@@ -143,7 +143,8 @@
 //! label, a [`Sink`](io::Sink) takes them, and
 //! [`io::import_system`] and [`io::export_system`] join them with a
 //! description. The chunks are kept in memory or, with the `parquet` feature,
-//! in a Parquet file for each stream.
+//! in a Parquet file for each stream; `io::save_system` and `io::load_system`
+//! save and load a whole system that way in one call.
 //!
 //! # Intervals are half-open
 //!
@@ -183,8 +184,9 @@
 
 /// Compiles and runs the README's examples under `cargo test`, so its code
 /// cannot drift away from the API it documents. Exists only during doctest
-/// collection, and never appears in the rendered documentation.
-#[cfg(doctest)]
+/// collection, and never appears in the rendered documentation. Its example of
+/// saving to files needs the `parquet` feature.
+#[cfg(all(doctest, feature = "parquet"))]
 #[doc = include_str!("../README.md")]
 struct Readme;
 

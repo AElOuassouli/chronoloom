@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::sequences::SequenceError;
 
-/// Why a [`ParquetSink`] or a [`ParquetSource`] failed.
+/// Why a [`ParquetSink`] or a [`ParquetSource`] failed, or a function that
+/// saves or loads with them, such as [`save_system`] and [`load_system`].
 ///
 /// Every variant names the path it concerns, and the label of the stream
 /// where there is one. An error of the operating system, or of a library
@@ -19,6 +20,8 @@ use crate::sequences::SequenceError;
 ///
 /// [`ParquetSink`]: crate::io::ParquetSink
 /// [`ParquetSource`]: crate::io::ParquetSource
+/// [`load_system`]: crate::io::load_system
+/// [`save_system`]: crate::io::save_system
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ParquetFileError {

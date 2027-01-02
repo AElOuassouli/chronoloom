@@ -139,6 +139,15 @@ impl ParquetSource {
     pub fn descriptions(&self) -> &[SequenceDescription] {
         &self.descriptions
     }
+
+    /// Each stream's description with a source reading that stream alone, from
+    /// its start, in label order.
+    pub(super) fn into_streams(self) -> impl Iterator<Item = (SequenceDescription, Self)> {
+        self.files
+            .into_iter()
+            .zip(self.descriptions)
+            .map(|(file, description)| (description.clone(), Self::new(vec![(file, description)])))
+    }
 }
 
 impl Source for ParquetSource {

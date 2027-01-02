@@ -259,6 +259,15 @@
   (`open_file`, `open_folder`, `descriptions()`) gives the same chunks back,
   those of a folder in label order. Both fail with `io::ParquetFileError`, which names the
   path and holds the underlying error as its `source()`.
+- With the `parquet` feature, `io::save_system` and `io::load_system` save a
+  `StreamSystem` to a folder, a file per stream and its `SystemDescription` in
+  `description.json`, and load it back equal; `io::save_sequence` and
+  `io::load_sequence` do so for one `Sequence` in one file, and
+  `io::save_sequences` and `io::load_sequences` for several in a folder, given
+  back in label order. `load_system` refuses a folder whose
+  `description.json` and files disagree on a stream
+  (`ParquetFileError::DescriptionDiffers`). The folder of a system also loads
+  with `load_sequences`.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two interval sequences recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.

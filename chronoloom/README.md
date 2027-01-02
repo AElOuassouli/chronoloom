@@ -48,6 +48,37 @@ assert_eq!(bounds, [(5, 10), (20, 25)]);
 assert_eq!(both.label(), "running ∩ watched");
 ```
 
+## Saving to files
+
+With the `parquet` feature (`cargo add chronoloom --features parquet`),
+sequences and systems are saved to Parquet files, and load back equal:
+
+- `io::save_sequence` writes one sequence to one file;
+- `io::save_sequences` writes several to a folder, with a file for each;
+- `io::save_system` writes a system to a folder, with a file for each stream and
+  the system's description in `description.json`.
+
+`io::load_sequence`, `io::load_sequences` and `io::load_system` read them back.
+
+```rust
+use chronoloom::{io, StreamSystem, TimePointEvent, TimePointSequence};
+
+let mut room = StreamSystem::batch();
+room.insert_stream(TimePointSequence::from_events("temperature", vec![
+    TimePointEvent::new(3, 21.5),
+    TimePointEvent::new(9, 22.0),
+])).unwrap();
+
+let folder = std::env::temp_dir().join(format!("chronoloom-room-{}", std::process::id()));
+io::save_system(&room, &folder).unwrap(); // description.json, temperature.parquet
+assert_eq!(io::load_system(&folder).unwrap(), room);
+std::fs::remove_dir_all(&folder).unwrap();
+```
+
+Each stream file is an ordinary Parquet file, which pandas, polars and pyarrow
+read: a `timestamp` and a `value` column for points, a `start` and an `end`
+column for intervals.
+
 ## Documentation
 
 - The [guide](https://aelouassouli.github.io/chronoloom/guide/) walks through
@@ -77,8 +108,9 @@ This crate must never depend on pyo3 — that is what makes it usable from any
 Rust project — and with default features it depends on nothing at all.
 
 Every `rust` block in this file and in the guide is compiled and run by
-`cargo test`; the guide's chapter on saving and loading needs the `serde`
-feature, and runs with `cargo test --all-features`.
+`cargo test --all-features`; without the features, `cargo test` leaves out this
+file, whose example of saving to files needs `parquet`, and the guide's chapter
+on saving and loading, which needs `serde`.
 
 ## License
 

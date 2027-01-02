@@ -38,10 +38,8 @@ What is open:
   `StreamSystem` holds and inserts their results: nothing is re-evaluated as
   data arrives, in either mode, so there is no live processing and no
   incremental evaluation.
-- Data is stored outside memory only as Parquet files, one per stream, through
-  `ParquetSink` and `ParquetSource`, with the `parquet` feature. A folder of
-  them holds the streams of a system but not the system's own description,
-  which is saved apart. An existing file is never added to, and a
+- Data is stored outside memory only as Parquet files, one per stream, with the
+  `parquet` feature. An existing file or folder is never added to, and a
   Parquet file that `chronoloom` did not write is not read.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.

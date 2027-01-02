@@ -1,6 +1,7 @@
 //! Parquet stream files: every type of sequence written to a file and read
 //! back, chunk for chunk and floats bit for bit, the format on disk, folders
-//! of stream files, and what the sink and the source refuse.
+//! of stream files, and what the sink and the source refuse. And sequences and
+//! systems saved and loaded in one call, equal, with what loading refuses.
 #![cfg(feature = "parquet")]
 
 #[path = "common/random.rs"]
@@ -16,11 +17,12 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use chronoloom::io::{
-    self, Chunk, MemorySink, ParquetFileError, ParquetSink, ParquetSource, Sink, Source,
+    self, Chunk, ImportError, MemorySink, ParquetFileError, ParquetSink, ParquetSource, Sink,
+    Source,
 };
 use chronoloom::{
-    DType, Event, ObservationTime, Sequence, SequenceDescription, SequenceError, StreamSystem,
-    TimePointEvent, Unit, Value,
+    DType, DatasetMode, Event, ObservationTime, RecordError, Sequence, SequenceDescription,
+    SequenceError, StreamSystem, SystemDescription, TimePointEvent, Unit, Value,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ArrowWriter;
@@ -174,13 +176,19 @@ fn assert_round_trips(path: &TemporaryFile, sequence: &Sequence, context: &str) 
     assert_eq!(source.descriptions(), [sequence.description()], "{context}");
     let description = source.descriptions()[0].clone();
     let back = io::import_sequence(&description, &mut source).expect("the sequence is imported");
+    assert_same_sequence(&back, sequence, context);
+}
+
+/// Asserts that `back` is equal to `sequence`, floats by their bits, so that a
+/// NaN is the same as itself.
+fn assert_same_sequence(back: &Sequence, sequence: &Sequence, context: &str) {
     assert_eq!(back.description(), sequence.description(), "{context}");
     assert!(
         same_events(&back.events(), &sequence.events()),
         "{context}: {back:?} is not {sequence:?}"
     );
     let holds_nan = sequence != &sequence.clone();
-    assert!(holds_nan || back == *sequence, "{context}");
+    assert!(holds_nan || back == sequence, "{context}");
 }
 
 /// A Parquet file written without `chronoloom`, with `metadata` and one
@@ -1059,6 +1067,443 @@ fn a_truncated_file_in_a_folder_is_named() {
     let error = open_folder_error(&folder, &truncated);
     assert!(
         matches!(&error, ParquetFileError::Parquet { path, .. } if *path == truncated),
+        "{error:?}"
+    );
+}
+
+// Saving and loading in one call
+
+/// The sequence `description` describes, holding `events`.
+fn holding(description: &SequenceDescription, events: Vec<Event>) -> Sequence {
+    let mut sequence = Sequence::from_description(description);
+    sequence.record_batch(events).expect("the events fit");
+    sequence
+}
+
+fn observed(start: i64, end: i64) -> ObservationTime {
+    ObservationTime::new(start, end).expect("the span is not empty")
+}
+
+/// A sequence of each type and an empty one, out of label order, some with a
+/// unit or an observation time wider than their data, no two alike; `reading`
+/// is among the floats.
+fn sequences(reading: f64) -> Vec<Sequence> {
+    let describe = SequenceDescription::new;
+    vec![
+        holding(
+            &describe(
+                "temperature",
+                Some(DType::Float),
+                None,
+                Some(observed(-10, 20)),
+            ),
+            vec![point(1, reading), point(4, f64::INFINITY)],
+        ),
+        holding(
+            &describe("door/open", None, None, Some(observed(-5, 40))),
+            vec![interval(0, Some(2)), interval(5, None)],
+        ),
+        holding(
+            &describe("motion", Some(DType::Text), Some(Unit::Milliseconds), None),
+            vec![point(3, "idle"), point(3, "")],
+        ),
+        holding(
+            &described("lamp", Some(DType::Bool)),
+            vec![point(7, true), point(8, false)],
+        ),
+        holding(
+            &described("count", Some(DType::Integer)),
+            vec![point(2, i64::MIN)],
+        ),
+        Sequence::from_description(&described("empty", Some(DType::Float))),
+        Sequence::from_description(&describe(
+            "silent",
+            None,
+            Some(Unit::Seconds),
+            Some(observed(0, 3)),
+        )),
+    ]
+}
+
+/// A system of [`sequences`], observed over more than they are.
+fn system(reading: f64) -> StreamSystem {
+    let mut system = StreamSystem::batch();
+    for sequence in sequences(reading) {
+        system
+            .insert_stream(sequence)
+            .expect("the labels are distinct");
+    }
+    system
+        .set_observation_time(observed(-100, 100))
+        .expect("the span covers the system");
+    system
+}
+
+/// Asserts that `back` is equal to `system`, floats by their bits.
+fn assert_same_system(back: &StreamSystem, system: &StreamSystem, context: &str) {
+    assert_eq!(back.description(), system.description(), "{context}");
+    for label in system.labels() {
+        let (back, stream) = (back.get(label), system.get(label));
+        let (back, stream) = back.zip(stream).expect("both hold the stream");
+        assert_same_sequence(back, stream, context);
+    }
+    let holds_nan = system != &system.clone();
+    assert!(holds_nan || back == system, "{context}");
+}
+
+/// The error of the files behind a load that failed.
+fn source_error<T: std::fmt::Debug>(
+    loaded: Result<T, ImportError<ParquetFileError>>,
+) -> ParquetFileError {
+    match loaded.expect_err("the load is refused") {
+        ImportError::Source(error) => error,
+        other => panic!("{other:?} is an error of the files"),
+    }
+}
+
+/// Asserts that loading the system in `folder` fails, naming the stream
+/// `label`.
+fn assert_differs(folder: &TemporaryFolder, label: &str) {
+    let error = source_error(io::load_system(folder));
+    assert!(
+        matches!(
+            &error,
+            ParquetFileError::DescriptionDiffers { path, label: named }
+                if *path == folder.0 && named == label
+        ),
+        "{error:?} names `{label}`"
+    );
+    assert_names(&error, &folder.0);
+}
+
+/// Change the `description.json` of `folder` with `edit`.
+fn edit_description(folder: &TemporaryFolder, edit: impl FnOnce(&mut serde_json::Value)) {
+    let path = folder.join("description.json");
+    let document = fs::read(&path).expect("the description is read");
+    let mut document = serde_json::from_slice(&document).expect("the description is JSON");
+    edit(&mut document);
+    fs::write(&path, document.to_string()).expect("the description is written");
+}
+
+fn labels(sequences: &[Sequence]) -> Vec<&str> {
+    sequences.iter().map(Sequence::label).collect()
+}
+
+#[test]
+fn a_sequence_of_every_type_saves_and_loads_equal() {
+    for reading in [21.5, f64::from_bits(0x7ff8_0000_dead_beef)] {
+        for sequence in sequences(reading) {
+            let path = TemporaryFile::new("save-sequence");
+            io::save_sequence(&sequence, &path).expect("the sequence is saved");
+            let back = io::load_sequence(&path).expect("the sequence is loaded");
+            assert_same_sequence(&back, &sequence, sequence.label());
+        }
+    }
+}
+
+#[test]
+fn sequences_save_in_any_order_and_load_equal_in_label_order() {
+    for reading in [21.5, f64::from_bits(0x7ff8_0000_dead_beef)] {
+        let folder = TemporaryFolder::new("save-sequences");
+        let mut saved = sequences(reading);
+        io::save_sequences(&saved, &folder).expect("the sequences are saved");
+        assert!(!folder.join("description.json").exists());
+
+        // Each keeps its own observation time, or has none, as it was saved.
+        let back = io::load_sequences(&folder).expect("the sequences are loaded");
+        saved.sort_by(|left, right| left.label().cmp(right.label()));
+        assert_eq!(labels(&back), labels(&saved));
+        for (back, saved) in back.iter().zip(&saved) {
+            assert_same_sequence(back, saved, saved.label());
+        }
+    }
+}
+
+#[test]
+fn a_stream_written_in_several_chunks_loads_whole() {
+    let folder = TemporaryFolder::new("load-several-chunks");
+    write_folder(
+        &folder,
+        &[described("a", None), described("b", Some(DType::Integer))],
+        &[
+            chunk("b", vec![point(5, 1)]),
+            chunk("a", vec![interval(0, None)]),
+            chunk("b", vec![point(2, 2)]),
+            chunk("a", vec![interval(0, Some(4))]),
+        ],
+    );
+    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    assert_eq!(labels(&back), ["a", "b"]);
+    assert_eq!(back[0].events(), [interval(0, Some(4))]);
+    assert_eq!(back[1].events(), [point(2, 2), point(5, 1)]);
+}
+
+#[test]
+fn no_sequence_saves_as_an_empty_folder() {
+    let folder = TemporaryFolder::new("save-no-sequence");
+    io::save_sequences([], &folder).expect("nothing is saved");
+    assert!(folder.names().is_empty());
+    let back = io::load_sequences(&folder).expect("the folder is loaded");
+    assert_eq!(back, []);
+}
+
+#[test]
+fn a_system_saves_and_loads_equal_and_as_a_set_of_sequences() {
+    for reading in [21.5, f64::from_bits(0x7ff8_0000_dead_beef)] {
+        let folder = TemporaryFolder::new("save-system");
+        let mut saved = system(reading);
+        saved.set_mode(DatasetMode::Live);
+        io::save_system(&saved, &folder).expect("the system is saved");
+        assert_eq!(
+            folder.names(),
+            [
+                "count.parquet",
+                "description.json",
+                "door%2Fopen.parquet",
+                "empty.parquet",
+                "lamp.parquet",
+                "motion.parquet",
+                "silent.parquet",
+                "temperature.parquet"
+            ]
+        );
+        let document = fs::read(folder.join("description.json")).expect("the file is read");
+        let description: SystemDescription =
+            serde_json::from_slice(&document).expect("the description parses");
+        assert_eq!(description, saved.description());
+
+        let back = io::load_system(&folder).expect("the system is loaded");
+        assert_same_system(&back, &saved, "the system");
+
+        let streams = io::load_sequences(&folder).expect("the sequences are loaded");
+        assert!(saved.labels().eq(labels(&streams)));
+        for stream in &streams {
+            let held = saved.get(stream.label()).expect("the system holds it");
+            assert_same_sequence(stream, held, stream.label());
+        }
+    }
+}
+
+#[test]
+fn a_drawn_system_saves_and_loads_equal() {
+    for_each_seed(property_cases(), |random, seed| {
+        let mut system = StreamSystem::batch();
+        for label in ["temperature (°C)", "door/open", "", "log"] {
+            if random.chance(2, 3) {
+                system
+                    .insert_stream(events::sequence(random, label))
+                    .expect("the labels are distinct");
+            }
+        }
+        let folder = TemporaryFolder::new("save-drawn-system");
+        io::save_system(&system, &folder).expect("the system is saved");
+        let back = io::load_system(&folder).expect("the system is loaded");
+        assert_same_system(&back, &system, &format!("seed {seed}"));
+    });
+}
+
+#[test]
+fn a_system_with_no_stream_saves_as_its_description_alone() {
+    let mut observing = StreamSystem::live();
+    observing
+        .set_observation_time(observed(0, 10))
+        .expect("nothing was observed yet");
+    for system in [StreamSystem::batch(), observing] {
+        let folder = TemporaryFolder::new("save-empty-system");
+        io::save_system(&system, &folder).expect("the system is saved");
+        assert_eq!(folder.names(), ["description.json"]);
+        let back = io::load_system(&folder).expect("the system is loaded");
+        assert_eq!(back, system);
+    }
+}
+
+#[test]
+fn saving_never_overwrites() {
+    let folder = TemporaryFolder::new("save-twice");
+    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    let contents = || -> Vec<(String, Vec<u8>)> {
+        folder
+            .names()
+            .into_iter()
+            .map(|name| {
+                let bytes = fs::read(folder.join(&name)).expect("the file is read");
+                (name, bytes)
+            })
+            .collect()
+    };
+    let before = contents();
+
+    let other = holding(&described("other", None), vec![interval(0, Some(1))]);
+    let file = folder.join("lamp.parquet");
+    for (saved, path) in [
+        (io::save_system(&StreamSystem::batch(), &folder), &folder.0),
+        (io::save_sequences([&other], &folder), &folder.0),
+        (io::save_sequence(&other, &file), &file),
+    ] {
+        let error = saved.expect_err("there is something there");
+        assert!(
+            matches!(&error, ParquetFileError::AlreadyExists { path: named } if named == path),
+            "{error:?}"
+        );
+    }
+    assert!(contents() == before, "the folder is unchanged");
+}
+
+#[test]
+fn two_sequences_of_one_label_are_refused_before_writing() {
+    let folder = TemporaryFolder::new("save-duplicate");
+    let sequence = Sequence::from_description(&described("x", None));
+    let error = io::save_sequences([&sequence, &sequence], &folder).expect_err("`x` is twice");
+    assert!(
+        matches!(&error, ParquetFileError::DuplicateLabel { label, .. } if label == "x"),
+        "{error:?}"
+    );
+    assert!(!folder.0.exists());
+}
+
+#[test]
+fn loading_what_is_not_there_is_an_error_naming_it() {
+    let missing = TemporaryFolder::new("load-missing");
+    for error in [
+        source_error(io::load_sequence(&missing)),
+        source_error(io::load_sequences(&missing)),
+    ] {
+        assert!(
+            matches!(&error, ParquetFileError::Io { path, .. } if *path == missing.0),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_or_broken_description_is_refused() {
+    let folder = TemporaryFolder::new("broken-description");
+    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    let path = folder.join("description.json");
+    let refused = || {
+        let error = source_error(io::load_system(&folder));
+        assert!(
+            matches!(&error, ParquetFileError::Description { path: named, .. } if *named == path),
+            "{error:?}"
+        );
+        assert_names(&error, &path);
+        assert!(error.source().is_some(), "{error:?} has a source");
+    };
+
+    let twice =
+        br#"{"mode":"batch","streams":[{"type":"bool","label":"x"},{"type":"bool","label":"x"}]}"#;
+    for broken in [&b""[..], b"{", b"[]", b"\xff", twice] {
+        fs::write(&path, broken).expect("the description is written");
+        refused();
+    }
+    fs::remove_file(&path).expect("the description is removed");
+    refused();
+
+    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    assert_eq!(back.len(), sequences(21.5).len());
+}
+
+#[test]
+fn a_system_whose_stream_has_no_file_is_refused() {
+    let folder = TemporaryFolder::new("deleted-stream");
+    let saved = system(21.5);
+    io::save_system(&saved, &folder).expect("the system is saved");
+    fs::remove_file(folder.join("motion.parquet")).expect("the file is removed");
+    assert_differs(&folder, "motion");
+
+    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    assert!(saved
+        .labels()
+        .filter(|label| *label != "motion")
+        .eq(labels(&back)));
+}
+
+#[test]
+fn a_file_that_is_not_a_stream_of_the_system_is_refused() {
+    let folder = TemporaryFolder::new("added-stream");
+    let saved = system(21.5);
+    io::save_system(&saved, &folder).expect("the system is saved");
+    let added = holding(&described("window", None), vec![interval(0, Some(1))]);
+    io::save_sequence(&added, folder.join("window.parquet")).expect("the file is added");
+    assert_differs(&folder, "window");
+
+    let back = io::load_sequences(&folder).expect("the sequences are loaded");
+    assert!(saved.labels().chain(["window"]).eq(labels(&back)));
+    assert_eq!(back.last(), Some(&added));
+}
+
+#[test]
+fn the_first_label_that_differs_is_named() {
+    let folder = TemporaryFolder::new("first-difference");
+    io::save_system(&system(21.5), &folder).expect("the system is saved");
+    // A file without a stream comes after a stream without a file, then before.
+    fs::remove_file(folder.join("lamp.parquet")).expect("the file is removed");
+    write(
+        folder.join("window.parquet"),
+        &described("window", None),
+        &[],
+    );
+    assert_differs(&folder, "lamp");
+    write(folder.join("alarm.parquet"), &described("alarm", None), &[]);
+    assert_differs(&folder, "alarm");
+}
+
+#[test]
+fn a_description_edited_away_from_the_files_is_refused() {
+    type Edit = fn(&mut serde_json::Value);
+
+    let saved = system(21.5);
+    // The streams are in label order: "motion" is at 4, "count" is the first.
+    let edits: [(&str, Edit); 4] = [
+        ("motion", |document| {
+            document["streams"][4]["unit"] = "seconds".into();
+        }),
+        ("motion", |document| {
+            document["streams"][4]["type"] = "integer".into();
+        }),
+        ("motion", |document| {
+            document["streams"][4]["label"] = "movement".into();
+        }),
+        // Every stream is observed over the system's observation time.
+        ("count", |document| {
+            document["observation_time"] = vec![-100, 101].into();
+        }),
+    ];
+    for (label, edit) in edits {
+        let folder = TemporaryFolder::new("edited-description");
+        io::save_system(&saved, &folder).expect("the system is saved");
+        edit_description(&folder, edit);
+        assert_differs(&folder, label);
+    }
+}
+
+#[test]
+fn the_order_of_the_streams_in_a_description_does_not_matter() {
+    let folder = TemporaryFolder::new("reordered-description");
+    let saved = system(21.5);
+    io::save_system(&saved, &folder).expect("the system is saved");
+    edit_description(&folder, |document| {
+        document["streams"]
+            .as_array_mut()
+            .expect("the streams are a list")
+            .reverse();
+    });
+    let back = io::load_system(&folder).expect("the system is loaded");
+    assert_eq!(back, saved);
+}
+
+#[test]
+fn data_outside_the_observation_time_of_its_file_is_refused() {
+    let path = TemporaryFile::new("load-not-covering");
+    let description = SequenceDescription::new("x", None, None, Some(observed(0, 5)));
+    write(
+        &path,
+        &description,
+        &[chunk("x", vec![interval(3, Some(9))])],
+    );
+    let error = io::load_sequence(&path).expect_err("the data is outside");
+    assert!(
+        matches!(&error, ImportError::Record(RecordError::NotCovering { .. })),
         "{error:?}"
     );
 }

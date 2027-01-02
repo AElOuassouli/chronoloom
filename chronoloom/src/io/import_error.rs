@@ -11,7 +11,8 @@ use crate::stream_system::RecordError;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImportError<E> {
-    /// The source failed to give its next chunk.
+    /// The source failed to give its next chunk or, when loading from files,
+    /// to open.
     Source(E),
 
     /// The description or the data was refused: a description that describes

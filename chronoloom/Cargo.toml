@@ -2,7 +2,7 @@
 name = "chronoloom"
 version = "0.3.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Set algebra over time points and intervals: events become timelines, and expressions run over a recording."
 license = "MIT"
 homepage = "https://aelouassouli.github.io/chronoloom/"
@@ -12,10 +12,13 @@ keywords = ["time-series", "temporal", "interval", "algebra"]
 categories = ["date-and-time", "data-structures"]
 
 # The default build has no dependencies: everything below is optional, behind
-# the `serde` and `json-schema` features. Never pyo3: Python bindings live in
-# ../chronoloompy/rust, which depends on this crate; nothing here may depend on
-# them. `make lint` asserts both invariants.
+# the `serde`, `json-schema` and `parquet` features. Never pyo3: Python
+# bindings live in ../chronoloompy/rust, which depends on this crate; nothing
+# here may depend on them. `make lint` asserts both invariants.
 [dependencies]
+arrow-array = { version = "60.3.0", default-features = false, optional = true }
+arrow-schema = { version = "60.3.0", default-features = false, optional = true }
+parquet = { version = "60.3.0", default-features = false, features = ["arrow", "snap"], optional = true }
 schemars = { version = "1.2.3", default-features = false, features = ["derive"], optional = true }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true, features = ["float_roundtrip"] }
@@ -23,10 +26,12 @@ serde_json = { version = "1.0.154", optional = true, features = ["float_roundtri
 # `json-schema` takes `dep:serde_json` for the schemas it returns as JSON:
 # `schemars` depends on `serde_json` already, so it adds no crate, and it turns
 # on `float_roundtrip`, so a caller of `json-schema` reading documents with
-# `serde_json` loads every float of a value or an event bit for bit.
+# `serde_json` loads every float of a value or an event bit for bit. `parquet`
+# takes `serde_json` for the description a stream file holds.
 [features]
 serde = ["dep:serde"]
 json-schema = ["serde", "dep:schemars", "dep:serde_json"]
+parquet = ["serde", "dep:serde_json", "dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
 
 [dev-dependencies]
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

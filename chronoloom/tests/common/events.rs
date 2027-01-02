@@ -133,13 +133,13 @@ pub fn batch(random: &mut Random, sequence: &Sequence) -> Vec<Event> {
     let open = sequence
         .as_time_interval()
         .and_then(TimeIntervalSequence::open_start);
-    if let Some(start) = open {
-        if random.chance(1, 2) {
-            events.push(Event::Interval {
-                start,
-                end: Some(start + random.between(1, 9)),
-            });
-        }
+    if let Some(start) = open
+        && random.chance(1, 2)
+    {
+        events.push(Event::Interval {
+            start,
+            end: Some(start + random.between(1, 9)),
+        });
     }
     if random.chance(1, 3) {
         for _ in 0..random.between(1, 3) {

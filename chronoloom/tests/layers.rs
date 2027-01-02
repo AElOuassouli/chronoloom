@@ -320,12 +320,12 @@ fn random_system(random: &mut Random) -> StreamSystem {
                 .expect("the labels are distinct");
         }
     }
-    if random.chance(1, 4) {
-        if let Some(observation_time) = observation_time(random) {
-            system
-                .observe(&observation_time)
-                .expect("observing never fails");
-        }
+    if random.chance(1, 4)
+        && let Some(observation_time) = observation_time(random)
+    {
+        system
+            .observe(&observation_time)
+            .expect("observing never fails");
     }
     system
 }

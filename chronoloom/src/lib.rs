@@ -1,9 +1,9 @@
 //! Set algebra over time points and intervals.
 //!
-//! `chronoloom` is a small library, with no dependencies unless the optional
-//! `serde` feature is on, for reasoning about temporal data: instants,
-//! half-open intervals, the operations that combine them, and expressions that
-//! derive new sequences from points and intervals. This page names the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
+//! `chronoloom` is a small library, with no dependencies unless an optional
+//! feature (`serde`, `json-schema`, `parquet`) is on, for reasoning about
+//! temporal data: instants, half-open intervals, the operations that combine
+//! them, and expressions that derive new sequences from points and intervals. This page names the types; the [guide](https://aelouassouli.github.io/chronoloom/guide/) on
 //! the [project site](https://aelouassouli.github.io/chronoloom/) walks through
 //! primitives, sequences and stream systems with examples, after its Concepts
 //! pages, and the full guide, saving included, is in the
@@ -142,7 +142,8 @@
 //! module apart: a [`Source`](io::Source) gives chunks of events by stream
 //! label, a [`Sink`](io::Sink) takes them, and
 //! [`io::import_system`] and [`io::export_system`] join them with a
-//! description, kept in memory for now.
+//! description. The chunks are kept in memory or, with the `parquet` feature,
+//! in a Parquet file for each stream.
 //!
 //! # Intervals are half-open
 //!

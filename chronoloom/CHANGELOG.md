@@ -249,6 +249,13 @@
   an open span recorded across that start only in one chunk, are never
   separated. Exported, then imported with its own description, a system or a
   sequence is equal to itself, a float NaN aside (as above).
+- The optional `parquet` feature (implies `serde`; adds `parquet`, two Arrow
+  crates and `serde_json`): a stream in a Parquet file. `io::ParquetSink`
+  (`create_file`, `finish`) writes one stream with its description in the
+  file's metadata, one row group per chunk, floats bit for bit, and never
+  overwrites a file; `io::ParquetSource` (`open_file`, `descriptions()`) gives
+  the same chunks back. Both fail with `io::ParquetFileError`, which names the
+  path and holds the underlying error as its `source()`.
 - A runnable `overview` example (`cargo run --example overview`): a system
   of two point sequences and two interval sequences recorded in one batch, then
   `running ∩ ¬door_open` read as active, inactive and unknown.
@@ -408,6 +415,8 @@
 - The crates.io page: the README's narrative moved to the guide, so the README
   is now a short introduction with links to the site, and the crate's
   description, which agrees with it, no longer claims online processing.
+- The minimum supported Rust version is 1.88, which the current `parquet`
+  crate needs.
 
 ## Removed
 
@@ -440,8 +449,8 @@
   `StreamSystem::points`, `Sequence::as_time_point` and
   `Sequence::into_time_point` are bounded by `PointValue`, so a wrong type is a
   compile error rather than `None`.
-- Support for Rust older than 1.85: the crate is now on the 2024 edition, and
-  its minimum supported Rust version is 1.85.
+- Support for Rust older than 1.88 (see Changed); the crate is now on the 2024
+  edition.
 
 # 0.3.1 - 2026-10-22
 

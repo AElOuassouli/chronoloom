@@ -5,16 +5,32 @@
 //! and [`import_sequence`] build what a description describes and record a
 //! source's chunks into it, [`export_system`] and [`export_sequence`] write
 //! the data to a sink. [`MemorySource`] and [`MemorySink`] keep the chunks in
-//! memory, the only backends there are; see [`Source`] for a round trip.
+//! memory; see [`Source`] for a round trip. With the `parquet` feature,
+//! `ParquetSink` writes a stream to a Parquet file and `ParquetSource` reads it
+//! back.
 
 mod chunk;
 mod import_error;
+#[cfg(feature = "parquet")]
+mod parquet_error;
+#[cfg(feature = "parquet")]
+mod parquet_sink;
+#[cfg(feature = "parquet")]
+mod parquet_source;
 mod sink;
 mod source;
+#[cfg(feature = "parquet")]
+mod stream_file;
 mod transfer;
 
 pub use chunk::Chunk;
 pub use import_error::ImportError;
+#[cfg(feature = "parquet")]
+pub use parquet_error::ParquetFileError;
+#[cfg(feature = "parquet")]
+pub use parquet_sink::ParquetSink;
+#[cfg(feature = "parquet")]
+pub use parquet_source::ParquetSource;
 pub use sink::{MemorySink, Sink};
 pub use source::{MemorySource, Source};
 pub use transfer::{export_sequence, export_system, import_sequence, import_system};

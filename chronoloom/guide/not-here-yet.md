@@ -38,10 +38,10 @@ What is open:
   `StreamSystem` holds and inserts their results: nothing is re-evaluated as
   data arrives, in either mode, so there is no live processing and no
   incremental evaluation.
-- Data has no file backend: `io` reads and writes chunks of events in memory
-  only, through `MemorySource` and `MemorySink`, so the data of a sequence or
-  a system is not stored anywhere outside memory. Only a description is saved,
-  with the `serde` feature.
+- Data is stored outside memory one stream at a time only, as a Parquet file
+  through `ParquetSink` and `ParquetSource`, with the `parquet` feature: a
+  system is not saved as a whole. An existing file is never added to, and a
+  Parquet file that `chronoloom` did not write is not read.
 - A point sequence of a system carries `bool`, `i64`, `f64` or `String`
   values only: no values of a type of your own, and no records of named fields.
 - Sequences have `range`, `nearest`, `slice` and `contains`, and no further

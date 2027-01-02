@@ -21,8 +21,8 @@ use crate::io::Chunk;
 /// before the closed span's end ([`IntervalError::StartBeforeLastEnd`]).
 /// [`export_system`] and [`export_sequence`] never separate such a pair.
 ///
-/// [`MemorySource`] is a source over chunks held in memory, and the only one
-/// there is: data is not stored outside memory yet.
+/// [`MemorySource`] is a source over chunks held in memory, and
+/// `ParquetSource`, behind the `parquet` feature, reads a Parquet file.
 ///
 /// ```
 /// use chronoloom::io::{self, MemorySink, MemorySource};

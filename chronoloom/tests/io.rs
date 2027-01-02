@@ -68,11 +68,11 @@ fn with_edge_values(
     }
     if dtype == DType::Float {
         for event in &mut events {
-            if let Event::Point(drawn) = event {
-                if random.chance(1, 6) {
-                    let value = NON_FINITE[random.below(3) as usize];
-                    *drawn = TimePointEvent::new(drawn.timestamp(), Value::from(value));
-                }
+            if let Event::Point(drawn) = event
+                && random.chance(1, 6)
+            {
+                let value = NON_FINITE[random.below(3) as usize];
+                *drawn = TimePointEvent::new(drawn.timestamp(), Value::from(value));
             }
         }
     }

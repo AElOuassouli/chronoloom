@@ -11,11 +11,12 @@ use crate::io::Chunk;
 /// [`export_sequence`] one sequence's, as the events of
 /// [`Sequence::events`]: one chunk per stream that holds data, in label
 /// order, so an interval not closed and a closed interval at the same start
-/// are always in one chunk. The description does not go with the data: save
+/// are always in one chunk. The description is not in the chunks: save
 /// it apart, and give it back to [`import_system`] or [`import_sequence`].
 ///
-/// [`MemorySink`] keeps the chunks in memory, and is the only sink there is:
-/// data is not stored outside memory yet. See [`Source`] for a round trip.
+/// [`MemorySink`] keeps the chunks in memory (see [`Source`] for a round
+/// trip), and `ParquetSink`, behind the `parquet` feature, writes a stream to a
+/// Parquet file, its description included.
 ///
 /// [`export_sequence`]: crate::io::export_sequence
 /// [`export_system`]: crate::io::export_system

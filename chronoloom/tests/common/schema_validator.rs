@@ -96,17 +96,17 @@ fn check(root: &Json, schema: &Json, instance: &Json, at: &str, problems: &mut V
             return;
         }
     }
-    if let Some(constant) = object.get("const") {
-        if constant != instance {
-            problems.push(format!(
-                "{at}: expected the constant {constant}, found {instance}"
-            ));
-        }
+    if let Some(constant) = object.get("const")
+        && constant != instance
+    {
+        problems.push(format!(
+            "{at}: expected the constant {constant}, found {instance}"
+        ));
     }
-    if let Some(Json::Array(options)) = object.get("enum") {
-        if !options.contains(instance) {
-            problems.push(format!("{at}: {instance} is none of {options:?}"));
-        }
+    if let Some(Json::Array(options)) = object.get("enum")
+        && !options.contains(instance)
+    {
+        problems.push(format!("{at}: {instance} is none of {options:?}"));
     }
 
     if let Json::Object(fields) = instance {
@@ -128,15 +128,15 @@ fn check(root: &Json, schema: &Json, instance: &Json, at: &str, problems: &mut V
     }
     if let Json::Array(items) = instance {
         let length = items.len() as u64;
-        if let Some(least) = object.get("minItems").and_then(Json::as_u64) {
-            if length < least {
-                problems.push(format!("{at}: {length} items, fewer than {least}"));
-            }
+        if let Some(least) = object.get("minItems").and_then(Json::as_u64)
+            && length < least
+        {
+            problems.push(format!("{at}: {length} items, fewer than {least}"));
         }
-        if let Some(most) = object.get("maxItems").and_then(Json::as_u64) {
-            if length > most {
-                problems.push(format!("{at}: {length} items, more than {most}"));
-            }
+        if let Some(most) = object.get("maxItems").and_then(Json::as_u64)
+            && length > most
+        {
+            problems.push(format!("{at}: {length} items, more than {most}"));
         }
     }
     if let (Json::Array(items), Some(each)) = (instance, object.get("items")) {
@@ -158,19 +158,19 @@ fn check(root: &Json, schema: &Json, instance: &Json, at: &str, problems: &mut V
             ));
         }
     }
-    if let Some(Json::Array(options)) = object.get("anyOf") {
-        if !options.iter().any(valid) {
-            problems.push(format!("{at}: none of the anyOf options match {instance}"));
-        }
+    if let Some(Json::Array(options)) = object.get("anyOf")
+        && !options.iter().any(valid)
+    {
+        problems.push(format!("{at}: none of the anyOf options match {instance}"));
     }
     if let Some(Json::Array(parts)) = object.get("allOf") {
         for part in parts {
             check(root, part, instance, at, problems);
         }
     }
-    if let Some(forbidden) = object.get("not") {
-        if valid(forbidden) {
-            problems.push(format!("{at}: {instance} matches what `not` forbids"));
-        }
+    if let Some(forbidden) = object.get("not")
+        && valid(forbidden)
+    {
+        problems.push(format!("{at}: {instance} matches what `not` forbids"));
     }
 }

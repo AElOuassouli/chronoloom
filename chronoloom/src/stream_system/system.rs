@@ -203,13 +203,13 @@ impl StreamSystem {
     ) -> Result<(), RecordError> {
         match self.mode {
             DatasetMode::Batch | DatasetMode::Live => {
-                if let Some(current) = self.observation_time {
-                    if !observation_time.covers(current.start(), current.end()) {
-                        return Err(RecordError::NotCovering {
-                            current,
-                            requested: observation_time,
-                        });
-                    }
+                if let Some(current) = self.observation_time
+                    && !observation_time.covers(current.start(), current.end())
+                {
+                    return Err(RecordError::NotCovering {
+                        current,
+                        requested: observation_time,
+                    });
                 }
                 self.observation_time = Some(observation_time);
                 self.share_observation_time();

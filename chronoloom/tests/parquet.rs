@@ -8,6 +8,8 @@
 mod common;
 #[path = "common/events.rs"]
 mod events;
+#[path = "common/temporary_folder.rs"]
+mod temporary_folder;
 
 use std::error::Error as _;
 use std::fs::{self, File};
@@ -29,7 +31,8 @@ use parquet::arrow::ArrowWriter;
 use parquet::file::metadata::KeyValue;
 
 use common::{for_each_seed, property_cases, Random};
-use events::same_events;
+use events::{assert_same_chunks, same_events};
+use temporary_folder::TemporaryFolder;
 
 /// The metadata key that holds a stream's description.
 const DESCRIPTION_KEY: &str = "chronoloom.description";
@@ -65,46 +68,6 @@ impl AsRef<Path> for TemporaryFile {
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
-    }
-}
-
-/// A path in the temporary folder, whose folder is removed when it is dropped.
-struct TemporaryFolder(PathBuf);
-
-impl TemporaryFolder {
-    /// A path named after `test`, with nothing there yet.
-    fn new(test: &str) -> Self {
-        let name = format!("chronoloom-parquet-{test}-{}", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        let _ = fs::remove_dir_all(&path);
-        Self(path)
-    }
-
-    fn join(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-
-    /// The names in the folder, sorted.
-    fn names(&self) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(&self.0)
-            .expect("the folder is listed")
-            .map(|entry| entry.expect("the entry is read").file_name())
-            .map(|name| name.into_string().expect("the name is text"))
-            .collect();
-        names.sort();
-        names
-    }
-}
-
-impl AsRef<Path> for TemporaryFolder {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TemporaryFolder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -147,21 +110,6 @@ fn write_folder(path: &TemporaryFolder, descriptions: &[SequenceDescription], ch
 /// Every chunk left in `source`.
 fn read(source: &mut ParquetSource) -> Vec<Chunk> {
     std::iter::from_fn(|| source.next_chunk().expect("the chunk is read")).collect()
-}
-
-/// Asserts that `back` holds the chunks of `written`, floats by their bits.
-fn assert_same_chunks(back: &[Chunk], written: &[Chunk], context: &str) {
-    assert_eq!(back.len(), written.len(), "{context}");
-    for (back, written) in back.iter().zip(written) {
-        assert!(
-            back.keys().eq(written.keys())
-                && back
-                    .values()
-                    .zip(written.values())
-                    .all(|(back, written)| same_events(back, written)),
-            "{context}: {back:?} is not {written:?}"
-        );
-    }
 }
 
 /// Asserts that `sequence`, exported to a file and imported back with the

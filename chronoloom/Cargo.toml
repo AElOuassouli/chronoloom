@@ -40,3 +40,8 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 [[example]]
 name = "processing"
 required-features = ["serde"]
+
+# It saves and loads Parquet files.
+[[example]]
+name = "files"
+required-features = ["parquet"]

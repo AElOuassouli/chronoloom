@@ -274,6 +274,9 @@
 - A runnable `home` example (`cargo run --example home`), the one the site's
   home page shows and draws: a temperature and two interval sequences recorded in one
   batch, then read back at one instant.
+- A runnable `files` example (`cargo run --features parquet --example files`):
+  a system saved to a folder of Parquet files and loaded back, as a system and
+  as a set of sequences, and one stream saved to a file of its own.
 - The project site, <https://aelouassouli.github.io/chronoloom/>, the
   crate's homepage. It publishes the guide's core chapters (primitives,
   sequences, stream systems) after Concepts pages that introduce the basic

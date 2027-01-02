@@ -3,7 +3,8 @@
 //! cut into chunks, and what an import refuses. With the `json-schema`
 //! feature, the full path too: the description saved as JSON and read back.
 //! And processing end to end: chunks imported, streams derived by
-//! expressions, and the derived streams exported.
+//! expressions, and the derived streams exported. With the `parquet` feature,
+//! the same systems through a folder of files, which agrees with memory.
 
 #[path = "common/random.rs"]
 mod common;
@@ -13,6 +14,9 @@ mod events;
 mod expressions;
 #[path = "common/open_spans.rs"]
 mod open_spans;
+#[cfg(feature = "parquet")]
+#[path = "common/temporary_folder.rs"]
+mod temporary_folder;
 #[cfg(feature = "json-schema")]
 #[path = "common/schema_validator.rs"]
 mod validator;
@@ -941,4 +945,66 @@ fn an_empty_or_never_observed_system_round_trips_through_a_json_description_and_
     let back = through_json_and_memory(&never_observed, "never observed");
     assert_eq!(back, never_observed);
     assert_eq!(back.observation_time(), None);
+}
+
+// Through a folder of Parquet files
+
+#[cfg(feature = "parquet")]
+mod through_a_folder {
+    use chronoloom::io::ParquetSource;
+
+    use super::events::assert_same_chunks;
+    use super::temporary_folder::TemporaryFolder;
+    use super::*;
+
+    #[test]
+    fn a_system_round_trips_through_a_folder() {
+        for_each_seed(property_cases(), |random, seed| {
+            let system = drawn_system(random);
+            let folder = TemporaryFolder::new(&format!("io-system-{seed}"));
+            io::save_system(&system, &folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            let back = io::load_system(&folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            assert_same_system(&back, &system, &format!("seed {seed}"));
+            let up = back.intervals("up").expect("the timeline is loaded");
+            assert_open_span_observed(up, &format!("seed {seed}"));
+        });
+    }
+
+    #[test]
+    fn the_streams_of_a_system_round_trip_through_a_folder_as_a_set() {
+        for_each_seed(property_cases(), |random, seed| {
+            let system = drawn_system(random);
+            let streams: Vec<&Sequence> = system
+                .labels()
+                .map(|label| system.get(label).expect("a listed label is held"))
+                .collect();
+            let folder = TemporaryFolder::new(&format!("io-sequences-{seed}"));
+            io::save_sequences(streams.iter().copied(), &folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            let back = io::load_sequences(&folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            assert_eq!(back.len(), streams.len(), "seed {seed}");
+            for (back, sequence) in back.iter().zip(streams) {
+                let context = format!("seed {seed}, `{}`", sequence.label());
+                assert_same_sequence(back, sequence, &context);
+            }
+        });
+    }
+
+    #[test]
+    fn a_saved_folder_gives_the_chunks_a_memory_sink_is_given() {
+        for_each_seed(property_cases(), |random, seed| {
+            let system = drawn_system(random);
+            let folder = TemporaryFolder::new(&format!("io-chunks-{seed}"));
+            io::save_system(&system, &folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            let mut source = ParquetSource::open_folder(&folder)
+                .unwrap_or_else(|error| panic!("seed {seed}: {error} for {system:?}"));
+            let chunks: Vec<Chunk> =
+                std::iter::from_fn(|| source.next_chunk().expect("the chunk is read")).collect();
+            assert_same_chunks(&chunks, &exported(&system), &format!("seed {seed}"));
+        });
+    }
 }
